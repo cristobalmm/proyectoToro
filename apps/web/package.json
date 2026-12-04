@@ -12,6 +12,8 @@
   "dependencies": {
     "@coach/agent": "workspace:*",
     "@coach/core": "workspace:*",
+    "@fontsource/big-shoulders-display": "^5.3.0",
+    "@fontsource/instrument-sans": "^5.3.0",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.0",
     "next": "15.5.29",

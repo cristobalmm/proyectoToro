@@ -1,5 +1,106 @@
 @import "tailwindcss";
 
+/*
+ * Identidad visual de proyectoToro (ADR 0007).
+ * Cada deporte es un TEMA: el atributo data-sport cambia las variables y
+ * toda la UI (fondos, tarjetas, botones) se adapta sin tocar componentes.
+ */
+
+/* Tema por defecto: natación (piscina, azulejo, agua) */
+:root,
+[data-sport="swimming"] {
+  --page: #f6fafb;
+  --ink: #0b3a53;
+  --muted: #3e6578;
+  --line: #dce9ec;
+  --day-active: #e3f4f8;
+  --card: #0b3a53;
+  --card-text: #cfe6ee;
+  --card-sub: #b9e4ef;
+  --btn: #8ed3e6;
+  --btn-text: #0b3a53;
+  --btn-2: #5c8195;
+  --done: #2a9dbf;
+}
+
+/* Tenis: cancha de arcilla, tiza blanca, pelota amarilla */
+[data-sport="tennis"] {
+  --page: #fbf7f4;
+  --ink: #3b1d10;
+  --muted: #6e4636;
+  --line: #ebddd4;
+  --day-active: #f6e4da;
+  --card: #3b1d10;
+  --card-text: #ebd5c8;
+  --card-sub: #f2c9b4;
+  --btn: #e9f06b;
+  --btn-text: #3b1d10;
+  --btn-2: #8a5a47;
+  --done: #c0582f;
+}
+
+@theme inline {
+  /* Colores que cambian con el tema → clases bg-page, text-ink, bg-btn, etc. */
+  --color-page: var(--page);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-day-active: var(--day-active);
+  --color-card: var(--card);
+  --color-card-text: var(--card-text);
+  --color-card-sub: var(--card-sub);
+  --color-btn: var(--btn);
+  --color-btn-text: var(--btn-text);
+  --color-btn-2: var(--btn-2);
+  --color-done: var(--done);
+
+  /* Colores fijos con significado (iguales en todos los temas) */
+  --color-buoy: #d7263d; /* no cumplido / honestidad */
+  --color-achievement: #f4b942; /* logros */
+
+  /* Tipografía: números como marcas pintadas en el borde de la piscina */
+  --font-display: "Big Shoulders Display", "Arial Narrow", sans-serif;
+  --font-sans: "Instrument Sans", system-ui, sans-serif;
+}
+
 body {
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: var(--page);
+  color: var(--ink);
+  transition: background-color 400ms ease, color 400ms ease;
+}
+
+:focus-visible {
+  outline: 3px solid #f4b942;
+  outline-offset: 2px;
+}
+
+/* Fondos con textura del deporte */
+.surface-tiles {
+  background-color: #e9f2f4;
+  background-image:
+    linear-gradient(#d3e3e7 1px, transparent 1px),
+    linear-gradient(90deg, #d3e3e7 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+.surface-clay {
+  background-color: #c0582f;
+  background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.05) 0 2px, transparent 2px 9px);
+}
+
+/* Movimiento: solo el que responde a lo que hace el usuario, más la ola */
+@keyframes drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.animate-wave { animation: drift 7s linear infinite; }
+.animate-wave-slow { animation: drift 11s linear infinite reverse; }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-wave,
+  .animate-wave-slow { animation: none; }
+  *,
+  *::before,
+  *::after { transition-duration: 0ms !important; }
 }

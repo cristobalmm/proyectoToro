@@ -1,0 +1,51 @@
+type Props = {
+  minutes: number;
+  goal: number;
+};
+
+const FLOATS = Array.from({ length: 20 }, (_, i) => (i % 5 === 0 ? "bg-buoy" : "bg-white"));
+
+/**
+ * Natación: la meta semanal es una piscina que se llena.
+ * La corchera (boyas rojas y blancas) marca la meta OMS.
+ */
+export function PoolProgress({ minutes, goal }: Props) {
+  const pct = Math.min(minutes / goal, 1);
+  // El agua sube como máximo hasta la corchera (≈ 81% del alto).
+  const waterHeight = `${Math.round(pct * 81)}%`;
+
+  return (
+    <div
+      className="surface-tiles relative h-[290px] overflow-hidden rounded-[28px] border-[6px] border-white shadow-[0_0_0_1.5px_#cfe0e4]"
+      role="img"
+      aria-label={`${minutes} de ${goal} minutos esta semana`}
+    >
+      <div className="absolute inset-x-0 top-[34px] flex h-3 items-center gap-[3px] px-1.5" aria-hidden="true">
+        {FLOATS.map((color, i) => (
+          <span key={i} className={`h-2.5 flex-1 rounded-full ${color}`} />
+        ))}
+      </div>
+      <p className="absolute right-3.5 top-3 text-xs font-semibold text-[#0b3a53]">Meta OMS {goal} min</p>
+
+      <div
+        className="absolute inset-x-0 bottom-0 transition-[height] duration-[1100ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+        style={{ height: waterHeight }}
+        aria-hidden="true"
+      >
+        <svg className="animate-wave-slow absolute -top-3.5 left-0 h-4 w-[200%]" viewBox="0 0 800 16" preserveAspectRatio="none">
+          <path d="M0 8 Q50 0 100 8 T200 8 T300 8 T400 8 T500 8 T600 8 T700 8 T800 8 V16 H0Z" fill="#b9e4ef" />
+        </svg>
+        <svg className="animate-wave absolute -top-2.5 left-0 h-3 w-[200%]" viewBox="0 0 800 12" preserveAspectRatio="none">
+          <path d="M0 6 Q40 0 80 6 T160 6 T240 6 T320 6 T400 6 T480 6 T560 6 T640 6 T720 6 T800 6 V12 H0Z" fill="#8ed3e6" />
+        </svg>
+        <div className="absolute inset-0 bg-[#8ed3e6]" />
+        <div className="absolute inset-x-0 bottom-0 h-[38%] bg-[#6cc3dc]" />
+      </div>
+
+      <div className="absolute bottom-[18px] left-5 text-[#0b3a53]" aria-hidden="true">
+        <p className="font-display text-[104px] font-extrabold leading-[0.85]">{minutes}</p>
+        <p className="mt-1.5 text-[15px] font-semibold">minutos esta semana</p>
+      </div>
+    </div>
+  );
+}
