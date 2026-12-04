@@ -6,3 +6,4 @@ export * from "./setup";
 export * from "./dates";
 export * from "./plan";
 export * from "./stats";
+export * from "./progress";

@@ -1,7 +1,9 @@
 import { fromAvailabilitySlots, type SetupInput } from "@coach/core";
 import Link from "next/link";
+import { signOut } from "@/app/auth/actions";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { BottomNav } from "@/components/nav/BottomNav";
 import { SetupForm, type CatalogSport } from "./SetupForm";
 
 export const metadata = { title: "Arma tu semana — proyectoToro" };
@@ -15,7 +17,6 @@ const PREVIEW_CATALOG: CatalogSport[] = [
 ];
 
 const EMPTY: SetupInput = { weeklyMinutesGoal: 150, sports: [], availability: [] };
-
 
 export default async function SetupPage() {
   let catalog = PREVIEW_CATALOG;
@@ -67,9 +68,16 @@ export default async function SetupPage() {
       <main className="mx-auto max-w-[430px]">
         <header className="px-6 pt-12">
           {!firstTime && (
-            <Link href="/" className="mb-4 inline-flex h-11 items-center text-sm font-semibold underline-offset-4 hover:underline">
-              Volver
-            </Link>
+            <div className="mb-4 flex items-center justify-between">
+              <Link href="/" className="inline-flex h-11 items-center text-sm font-semibold underline-offset-4 hover:underline">
+                Volver
+              </Link>
+              <form action={signOut}>
+                <button type="submit" className="h-11 text-sm text-muted underline-offset-4 hover:underline">
+                  Cerrar sesión
+                </button>
+              </form>
+            </div>
           )}
           <h1 className="font-display text-[40px] font-extrabold leading-none">Arma tu semana</h1>
           <p className="mt-2 text-[15px] leading-[1.45] text-muted">
@@ -86,9 +94,11 @@ export default async function SetupPage() {
             </p>
           </div>
         ) : (
-          <SetupForm catalog={catalog} initial={initial} canSave={canSave} />
+          <SetupForm catalog={catalog} initial={initial} canSave={canSave} withNav={!firstTime} />
         )}
+
       </main>
+      {!firstTime && <BottomNav />}
     </div>
   );
 }

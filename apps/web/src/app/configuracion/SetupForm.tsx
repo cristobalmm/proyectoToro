@@ -12,6 +12,8 @@ type Props = {
   catalog: CatalogSport[];
   initial: SetupInput;
   canSave: boolean;
+  /** Si la barra inferior está visible, la barra de guardar va encima de ella. */
+  withNav?: boolean;
 };
 
 const DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
@@ -28,7 +30,7 @@ function requirementText(reqs: string[]): string {
   return `Necesita ${list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]}`;
 }
 
-export function SetupForm({ catalog, initial, canSave }: Props) {
+export function SetupForm({ catalog, initial, canSave, withNav = false }: Props) {
   const [state, formAction] = useActionState<SetupState, FormData>(saveSetup, { errors: [] });
 
   const [durations, setDurations] = useState<Record<string, number | null>>(() =>
@@ -97,7 +99,7 @@ export function SetupForm({ catalog, initial, canSave }: Props) {
   ];
 
   return (
-    <form action={formAction} className="pb-52">
+    <form action={formAction} className={withNav ? "pb-72" : "pb-52"}>
       {/* 1. Deportes */}
       <section className="px-6 pt-8" aria-labelledby="sports-title">
         <h2 id="sports-title" className="font-display text-[26px] font-extrabold leading-none">
@@ -252,7 +254,7 @@ export function SetupForm({ catalog, initial, canSave }: Props) {
       </div>
 
       {/* Barra de guardado */}
-      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-page/95 backdrop-blur">
+      <div className={`fixed inset-x-0 border-t border-line bg-page/95 backdrop-blur ${withNav ? "bottom-[68px]" : "bottom-0"}`}>
         <div className="mx-auto max-w-[430px] px-6 pb-6 pt-3">
           <div id="setup-status" aria-live="polite" className={`mb-2 text-sm ${live.ok ? "text-buoy" : "text-muted"}`}>
             {messages.map((m) => (
