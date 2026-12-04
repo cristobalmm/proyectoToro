@@ -1,0 +1,94 @@
+import { fromAvailabilitySlots, type SetupInput } from "@coach/core";
+import Link from "next/link";
+import { isSupabaseConfigured } from "@/lib/env";
+import { createClient } from "@/lib/supabase/server";
+import { SetupForm, type CatalogSport } from "./SetupForm";
+
+export const metadata = { title: "Arma tu semana — proyectoToro" };
+
+/** Catálogo de respaldo para la vista previa sin Supabase (mismo contenido que las migraciones). */
+const PREVIEW_CATALOG: CatalogSport[] = [
+  { id: "swimming", name: "Natación", requirements: ["pool"], defaultDuration: 45 },
+  { id: "tennis", name: "Tenis", requirements: ["court", "partner"], defaultDuration: 60 },
+  { id: "running", name: "Trote", requirements: [], defaultDuration: 30 },
+  { id: "bodyweight", name: "Peso corporal", requirements: [], defaultDuration: 25 },
+];
+
+const EMPTY: SetupInput = { weeklyMinutesGoal: 150, sports: [], availability: [] };
+
+
+export default async function SetupPage() {
+  let catalog = PREVIEW_CATALOG;
+  let initial = EMPTY;
+  let firstTime = true;
+  let loadError = false;
+  let canSave = isSupabaseConfigured();
+
+  if (canSave) {
+    const supabase = await createClient();
+    // RLS: todas estas consultas solo pueden devolver filas del usuario actual (o el catálogo público).
+    const [sportsRes, profileRes, userSportsRes, availabilityRes] = await Promise.all([
+      supabase.from("sports").select("id, name, requirements, default_duration_min").order("name"),
+      supabase.from("profiles").select("weekly_minutes_goal, setup_completed_at").single(),
+      supabase.from("user_sports").select("sport_id, typical_duration_min"),
+      supabase.from("availability").select("weekday, start_time"),
+    ]);
+
+    // Si algo falla al cargar, NO se ofrece guardar: un formulario vacío pisaría la configuración real.
+    loadError = Boolean(sportsRes.error || profileRes.error || userSportsRes.error || availabilityRes.error);
+    if (loadError) {
+      console.error("[setup] error al cargar", sportsRes.error ?? profileRes.error ?? userSportsRes.error ?? availabilityRes.error);
+      canSave = false;
+    }
+
+    if (sportsRes.data?.length) {
+      catalog = sportsRes.data.map((s) => ({
+        id: s.id,
+        name: s.name,
+        requirements: s.requirements ?? [],
+        defaultDuration: s.default_duration_min,
+      }));
+    }
+    firstTime = !profileRes.data?.setup_completed_at;
+    initial = {
+      weeklyMinutesGoal: profileRes.data?.weekly_minutes_goal ?? 150,
+      sports: (userSportsRes.data ?? []).map((u) => ({
+        sportId: u.sport_id,
+        typicalDurationMin: u.typical_duration_min ?? 45,
+      })),
+      availability: fromAvailabilitySlots(
+        (availabilityRes.data ?? []).map((a) => ({ weekday: a.weekday, startTime: a.start_time })),
+      ),
+    };
+  }
+
+  return (
+    <div data-sport="swimming" className="min-h-dvh bg-page text-ink">
+      <main className="mx-auto max-w-[430px]">
+        <header className="px-6 pt-12">
+          {!firstTime && (
+            <Link href="/" className="mb-4 inline-flex h-11 items-center text-sm font-semibold underline-offset-4 hover:underline">
+              Volver
+            </Link>
+          )}
+          <h1 className="font-display text-[40px] font-extrabold leading-none">Arma tu semana</h1>
+          <p className="mt-2 text-[15px] leading-[1.45] text-muted">
+            {firstTime
+              ? "Con esto la app arma tu plan. Lo puedes cambiar cuando quieras desde Ajustes."
+              : "Cambia lo que necesites: tu plan se ajusta con lo que guardes."}
+          </p>
+        </header>
+        {loadError ? (
+          <div className="mx-6 mt-8 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line" role="alert">
+            <p className="text-[15px] leading-[1.45]">
+              No se pudo cargar tu configuración. Para no perder lo que ya tienes guardado, recarga la página antes de
+              hacer cambios.
+            </p>
+          </div>
+        ) : (
+          <SetupForm catalog={catalog} initial={initial} canSave={canSave} />
+        )}
+      </main>
+    </div>
+  );
+}

@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { TodayView } from "@/components/today/TodayView";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -25,7 +26,13 @@ export default async function Home({ searchParams }: Props) {
     } = await supabase.auth.getUser();
     if (user) {
       // RLS garantiza que esta consulta solo puede devolver el perfil del usuario actual.
-      const { data: profile } = await supabase.from("profiles").select("display_name").eq("id", user.id).single();
+      const { data: profile } = await supabase
+        .from("profiles")
+        .select("display_name, setup_completed_at")
+        .eq("id", user.id)
+        .single();
+      // Primera vez: antes de ver la semana, hay que armarla.
+      if (profile && !profile.setup_completed_at) redirect("/configuracion");
       account = <AccountMenu name={profile?.display_name ?? user.email ?? ""} />;
     }
   }

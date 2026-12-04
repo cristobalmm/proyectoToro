@@ -16,7 +16,7 @@ erDiagram
 
 | Tabla | Qué guarda | Notas |
 |---|---|---|
-| `profiles` | Nombre, zona horaria, meta semanal (min), nivel, `data_sources` | 1:1 con `auth.users`; ADR 0005 |
+| `profiles` | Nombre, zona horaria, meta semanal (30–600 min), `setup_completed_at`, `data_sources` | 1:1 con `auth.users`; ADR 0005 |
 | `sports` | Catálogo: natación, tenis, … con unidad de métrica y `requirements` (pool, court, partner) | Global, seed |
 | `user_sports` | Qué deportes practica el usuario, preferencia, duración típica | |
 | `availability` | Franjas disponibles por día de la semana | Fase 2: reemplazable por Google Calendar |
@@ -33,4 +33,7 @@ erDiagram
 | `session_feedback` | Tarjeta post-sesión (jsonb) | Para no regenerar ni gastar tokens |
 | `push_subscriptions` | Endpoint y llaves de Web Push | |
 
-El SQL está en `supabase/migrations/0001_init.sql` y `0002_calendar_motivation.sql` y `0003_sources_context.sql`.
+El SQL está en `supabase/migrations/` (`0001` a `0007`), en orden.
+
+## Funciones
+- `save_setup(goal, sports, slots)` (migración `0007`): guarda la configuración inicial en una sola transacción, con los permisos del usuario (RLS aplica).
