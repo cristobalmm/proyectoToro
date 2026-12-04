@@ -3,9 +3,10 @@
 
 export const publicEnv = {
   supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
-  supabaseAnonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
+  // Publishable key (sb_publishable_...): reemplaza a la antigua "anon key". Segura en el navegador; RLS protege los datos.
+  supabasePublishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "",
 };
 
 export function isSupabaseConfigured(): boolean {
-  return Boolean(publicEnv.supabaseUrl && publicEnv.supabaseAnonKey);
+  return Boolean(publicEnv.supabaseUrl && publicEnv.supabasePublishableKey);
 }

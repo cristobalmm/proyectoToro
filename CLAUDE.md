@@ -14,7 +14,7 @@ replanifica según cumplimiento. Lee `docs/ARCHITECTURE.md` antes de cambios gra
 ## Reglas del proyecto
 - Un plan SOLO se guarda si pasa `validatePlan()` de `@coach/core`. Sin excepciones.
 - Toda lógica numérica (carga, progresión, métricas) va en `packages/core` con tests.
-- El agente nunca recibe la service role key ni escribe a DB directamente: usa handlers.
+- El agente nunca recibe la secret key de Supabase ni escribe a DB directamente: usa handlers.
 - Textos de UI y respuestas del agente: español de Chile.
 - Código, nombres de variables y commits: inglés.
 

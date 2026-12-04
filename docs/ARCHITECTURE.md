@@ -133,7 +133,7 @@ Reglas iniciales (configurables en `core/src/rules.ts`):
 
 ## 6. Seguridad y privacidad
 - Supabase **RLS**: cada usuario solo lee/escribe sus filas (`user_id = auth.uid()`).
-- `ANTHROPIC_API_KEY` y `SUPABASE_SERVICE_ROLE_KEY` solo en el servidor (variables de Vercel).
+- `ANTHROPIC_API_KEY` y `SUPABASE_SECRET_KEY` solo en el servidor (variables de Vercel).
 - Endpoints de cron protegidos con `CRON_SECRET`.
 - Límite de mensajes de chat por usuario/día para controlar costo de tokens.
 
