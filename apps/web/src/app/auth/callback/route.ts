@@ -2,9 +2,9 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
 /**
- * El link mágico del correo termina aquí con `?code=...`.
+ * Google (vía Supabase) vuelve aquí con `?code=...` después de iniciar sesión.
  * Se cambia ese código por una sesión (cookies) y se entra a la app.
- * El código solo funciona en el mismo navegador donde se pidió el link (flujo PKCE).
+ * Flujo PKCE: el código solo es válido en el navegador donde se inició el login.
  */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
