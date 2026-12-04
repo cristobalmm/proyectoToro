@@ -1,6 +1,6 @@
 # ADR 0003 — Calendario como fuente principal de disponibilidad
 
-**Estado:** Aceptado
+**Estado:** Aceptado (actualizado: fuente principal = Outlook)
 
 ## Contexto
 El plan tiene que respetar la vida real del usuario. Que un bloque esté ocupado no basta:
@@ -10,9 +10,13 @@ no solo que tiene una hora tomada.
 ## Decisión
 1. **Calendario en modo solo lectura**, sincronizado periódicamente (cron + al abrir la app),
    detrás de una interfaz `CalendarProvider` con adaptadores:
-   - `google` (fase 2): Google Calendar API. Si el calendario de Outlook ya está suscrito
-     dentro de Google Calendar, sus eventos llegan por aquí sin integración extra.
-   - `outlook` (después, si hace falta): Microsoft Graph API.
+   - `outlook` (**fase 2, principal**): Microsoft Graph API (`Calendars.Read`, OAuth).
+     El usuario ve su calendario en la app Calendario del iPhone, pero los eventos
+     viven en su cuenta de Outlook: se leen en la fuente, no en el iPhone.
+   - `ics` (opcional, arranque rápido): URL de calendario publicado (.ics) desde Outlook.
+     Sin OAuth, pero la URL da acceso a quien la tenga: se guarda cifrada y es de solo lectura.
+   - `google` / `icloud` (si en el futuro hace falta). iCloud no tiene API oficial de
+     calendario (solo CalDAV con contraseña de app), y EventKit exige app nativa.
    Se leen **todos los calendarios que el usuario marque** en la configuración, no solo el principal.
 2. **El LLM clasifica cada evento en una categoría** (salida estructurada); el motor de reglas
    usa la categoría. El LLM *no* decide el plan a partir del calendario directamente.

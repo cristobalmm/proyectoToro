@@ -37,7 +37,7 @@ flowchart LR
 
     LLM[[Claude API]]
     PUSH[[Web Push]]
-    GCAL[[Google Calendar<br/>fase 2]]
+    GCAL[[Outlook Calendar<br/>Microsoft Graph · fase 2]]
 
     UI --> API
     API --> CORE
