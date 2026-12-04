@@ -30,6 +30,9 @@ La seguridad no puede depender solo del código de la app.
    (ej. `calendar_events.connection_id`), la política exige que la referenciada sea propia.
 7. **Falla cerrada en producción**: si faltan las variables de Supabase, el middleware responde 503
    en vez de dejar la app abierta sin login.
+9. **Permisos (GRANT) explícitos** (migración `0008`): RLS decide *qué filas*, pero sin `GRANT`
+   ningún rol puede operar sobre la tabla. No se depende de que Supabase los dé por defecto
+   (depende de cómo se creó el proyecto): cada migración declara los suyos.
 8. **Revisión independiente**: el subagente `code-reviewer` encontró que la primera versión dejaba
    escribir planes desde el navegador; se corrigió antes del merge.
 
@@ -38,5 +41,6 @@ La migración se probó en un Postgres de prueba con dos usuarios: cada uno ve s
 no puede insertar a nombre del otro, no puede crearse logros y no puede leer el secreto.
 
 ## Consecuencias
-- Toda tabla nueva DEBE activar RLS y definir políticas en la misma migración.
+- Toda tabla nueva DEBE, en la misma migración: activar RLS, definir políticas y dar los `GRANT`
+  mínimos a `authenticated` (y `service_role`).
 - Un bug en una consulta de la app no expone datos de otros usuarios: la base lo impide.

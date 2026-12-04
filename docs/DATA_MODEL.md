@@ -33,7 +33,7 @@ erDiagram
 | `session_feedback` | Tarjeta post-sesión (jsonb) | Para no regenerar ni gastar tokens |
 | `push_subscriptions` | Endpoint y llaves de Web Push | |
 
-El SQL está en `supabase/migrations/` (`0001` a `0007`), en orden.
+El SQL está en `supabase/migrations/` (`0001` a `0008`), en orden.
 
 ## Funciones
 - `save_setup(goal, sports, slots)` (migración `0007`): guarda la configuración inicial en una sola transacción, con los permisos del usuario (RLS aplica).
