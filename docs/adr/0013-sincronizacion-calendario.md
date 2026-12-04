@@ -43,3 +43,13 @@ un calendario roto o lento deje la app inutilizable.
   cerrar guardando en el plan la marca de calendario que se usó (`calendar_seen_at`).
 - Si rehacer el plan falla siempre (un bug del motor), se reintenta en cada carga sin espera creciente:
   se ve en los logs como `[plan] no se pudo replanificar`.
+
+## Conectar calendarios (Ajustes → Calendarios)
+- El servidor valida, revisa el límite (10) y el nombre repetido **antes** de salir a internet, prueba el link,
+  lo cifra y lo guarda. El usuario no puede escribir conexiones directamente (no tiene permiso de insert).
+- Al agregar o cambiar el tipo, se lee **solo** ese calendario y el plan se rehace de inmediato. Al quitarlo,
+  sus eventos se borran en cascada y el plan se rehace sin descargar nada.
+- Pendiente consciente: no hay límite de pruebas de link por usuario. Hoy la app es de un usuario; antes de
+  abrirla a más personas, agregar un límite (por ejemplo 5 pruebas cada 10 min) para que nadie use el servidor
+  para martillar iCloud u Outlook. El límite de 10 calendarios se revisa antes de insertar, no con una
+  restricción en la base (dos envíos simultáneos podrían pasar a 11).

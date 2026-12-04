@@ -86,6 +86,18 @@ export default async function SetupPage() {
               : "Cambia lo que necesites: tu plan se ajusta con lo que guardes."}
           </p>
         </header>
+        {!firstTime && (
+          <Link
+            href="/configuracion/calendarios"
+            className="mx-6 mt-6 flex min-h-[56px] items-center justify-between rounded-[18px] bg-white px-4 py-3 ring-[1.5px] ring-line"
+          >
+            <span>
+              <span className="block font-semibold">Calendarios</span>
+              <span className="block text-[13px] text-muted">Exámenes, horarios ocupados y vacaciones</span>
+            </span>
+            <span aria-hidden="true" className="text-xl">›</span>
+          </Link>
+        )}
         {loadError ? (
           <div className="mx-6 mt-8 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line" role="alert">
             <p className="text-[15px] leading-[1.45]">

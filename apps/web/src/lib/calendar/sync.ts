@@ -16,8 +16,16 @@ type Connection = ConnectionState & { id: number; kind: CalendarKind; encrypted_
  * Si algo relevante para el plan cambió, la RPC marca `profiles.calendar_changed_at` y `ensureWeekPlan` replanifica.
  * Un calendario que falla se registra con un código y se reintenta con espera creciente: nunca bloquea la app.
  */
-export async function syncCalendars(userId: string, today: string, tz: string, opts: { force?: boolean } = {}): Promise<void> {
-  if (!hasCalendarKey()) return;
+export type SyncOutcome = "synced" | "failed" | "skipped";
+
+export async function syncCalendars(
+  userId: string,
+  today: string,
+  tz: string,
+  opts: { force?: boolean; onlyId?: number } = {},
+): Promise<Record<number, SyncOutcome>> {
+  const outcomes: Record<number, SyncOutcome> = {};
+  if (!hasCalendarKey()) return outcomes;
   const admin = createAdminClient();
 
   const conns = await admin
@@ -26,8 +34,10 @@ export async function syncCalendars(userId: string, today: string, tz: string, o
     .eq("user_id", userId);
   if (conns.error) throw conns.error;
   const now = Date.now();
-  const due = ((conns.data ?? []) as Connection[]).filter((c) => isDue(c, now, opts.force));
-  if (due.length === 0) return;
+  const all = ((conns.data ?? []) as Connection[]).filter((c) => opts.onlyId === undefined || c.id === opts.onlyId);
+  for (const c of all) outcomes[c.id] = "skipped";
+  const due = all.filter((c) => isDue(c, now, opts.force));
+  if (due.length === 0) return outcomes;
 
   const rulesRes = await admin.from("calendar_rules").select("title_pattern, category").eq("user_id", userId);
   if (rulesRes.error) throw rulesRes.error;
@@ -55,13 +65,16 @@ export async function syncCalendars(userId: string, today: string, tz: string, o
       if (claimed.error || (claimed.data ?? []).length === 0) return;
       try {
         await syncOne(admin, userId, c, rules, window, tz);
+        outcomes[c.id] = "synced";
       } catch (e) {
+        outcomes[c.id] = "failed";
         const code = errorCode(e);
         console.error(`[calendar] conexión ${c.id}: ${code}`);
         await admin.from("calendar_connections").update({ fail_count: c.fail_count + 1, last_error: code }).eq("id", c.id);
       }
     }),
   );
+  return outcomes;
 }
 
 async function syncOne(
