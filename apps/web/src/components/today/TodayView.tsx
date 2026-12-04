@@ -1,138 +1,167 @@
 "use client";
 
-import { dominantSport } from "@coach/core";
-import { useState, type ReactNode } from "react";
+import { useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
 import { CourtProgress } from "@/components/progress/CourtProgress";
 import { PoolProgress } from "@/components/progress/PoolProgress";
-import type { DayStatus, MockWeek } from "@/lib/mock-week";
-import { themeFor, themeInfo } from "@/lib/sport-theme";
-
-type Status = "pending" | "done" | "skipped";
+import { honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
+import { themeInfo } from "@/lib/sport-theme";
 
 type Props = {
-  week: MockWeek;
+  model: TodayModel;
   dateLabel: string;
-  /** Saludo y botón de cerrar sesión (solo con usuario). */
+  /** Saludo, Ajustes y Salir (solo con usuario). */
   account?: ReactNode;
+  /** Vista previa sin Supabase: los toques cambian solo la pantalla. */
+  preview?: boolean;
 };
 
-const DOT: Record<Exclude<DayStatus, "today">, string> = {
+const DOT: Record<DayStatus, string> = {
   done: "bg-done border-done",
   missed: "bg-white border-buoy",
   planned: "bg-white border-ink",
   rest: "bg-line border-line",
 };
-
+const INTENSITY_LABEL = { easy: "Suave", moderate: "Moderado", hard: "Intenso" } as const;
 const DAY_LABEL: Record<DayStatus, string> = {
   done: "cumplido",
   missed: "no cumplido",
   planned: "planificado",
   rest: "descanso",
-  today: "hoy",
 };
 
-export function TodayView({ week, dateLabel, account }: Props) {
-  const [status, setStatus] = useState<Status>("pending");
+/** Aplica un cambio de estado a la vista, para mostrarlo antes de que responda el servidor. */
+function applyStatus(m: TodayModel, change: { id: string; status: CheckinStatus }): TodayModel {
+  const target = m.todaySessions.find((s) => s.id === change.id);
+  if (!target) return m;
+  const wasDone = target.status === "done";
+  const isDone = change.status === "done";
+  const minutes = m.minutes + (isDone && !wasDone ? target.durationMin : 0) - (wasDone && !isDone ? target.durationMin : 0);
+  const todaySessions = m.todaySessions.map((s) => (s.id === change.id ? { ...s, status: change.status } : s));
+  const todayStatus: DayStatus = todaySessions.some((s) => s.status === "done")
+    ? "done"
+    : todaySessions.some((s) => s.status === "skipped")
+      ? "missed"
+      : "planned";
+  return { ...m, minutes, todaySessions, days: m.days.map((d) => (d.isToday ? { ...d, status: todayStatus } : d)) };
+}
 
-  // Registrar la sesión de hoy puede cambiar qué deporte manda: el tema se recalcula en vivo.
-  const logs =
-    status === "done"
-      ? [...week.logs, { date: week.today.date, sportId: week.today.sportId, durationMin: week.today.minutes, source: "manual" as const }]
-      : week.logs;
-  const theme = themeFor(dominantSport(logs, week.weekStart));
-  const info = themeInfo(theme);
-  const minutes = logs.reduce((sum, l) => sum + l.durationMin, 0);
+export function TodayView({ model, dateLabel, account, preview = false }: Props) {
+  const [localModel, setLocalModel] = useState(model);
+  const [optimistic, addOptimistic] = useOptimistic(model, applyStatus);
+  const [, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
 
-  const todayDot =
-    status === "done" ? DOT.done : status === "skipped" ? DOT.missed : DOT.planned;
+  const m = preview ? localModel : optimistic;
+  const info = themeInfo(m.theme);
 
-  const note =
-    status === "done"
-      ? `Registrado. Sumaste ${week.today.minutes} minutos.`
-      : status === "skipped"
-        ? week.today.afterSkip
-        : week.today.where;
+  const change = (id: string, status: CheckinStatus) => {
+    setError(null);
+    if (preview) {
+      setLocalModel((cur) => applyStatus(cur, { id, status }));
+      return;
+    }
+    startTransition(async () => {
+      addOptimistic({ id, status });
+      const result = await setSessionStatus(id, status);
+      if (result.error) setError(result.error);
+    });
+  };
 
   return (
-    <div data-sport={theme} className="min-h-dvh bg-page text-ink transition-colors duration-[400ms]">
+    <div data-sport={m.theme} className="min-h-dvh bg-page text-ink transition-colors duration-[400ms]">
       <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col">
         <header className="flex items-end justify-between gap-3 px-6 pt-12">
           <div className="min-w-0 flex-1">
             <p className="text-sm text-muted">{dateLabel}</p>
-            <h1 className="mt-0.5 font-display text-[34px] font-extrabold leading-none tracking-[0.5px]">
-              {info.title}
-            </h1>
+            <h1 className="mt-0.5 font-display text-[34px] font-extrabold leading-none tracking-[0.5px]">{info.title}</h1>
           </div>
           {account}
         </header>
 
         <section className="mx-6 mt-5" aria-label="Avance de la semana">
           {info.progress === "court" ? (
-            <CourtProgress minutes={minutes} goal={week.goal} />
+            <CourtProgress minutes={m.minutes} goal={m.goal} />
           ) : (
-            <PoolProgress minutes={minutes} goal={week.goal} />
+            <PoolProgress minutes={m.minutes} goal={m.goal} />
           )}
         </section>
 
         <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
-          {week.honest[status]}
+          {honestText(m)}
         </p>
 
         <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana">
-          {week.days.map((d, i) => {
-            const isToday = d.status === "today";
-            const dot = d.status === "today" ? todayDot : DOT[d.status];
-            return (
-              <li
-                key={i}
-                className={`flex h-[62px] flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
-                  isToday ? "border-ink bg-day-active" : "border-line bg-white"
-                }`}
-              >
-                <span className="text-xs font-semibold text-muted">{d.letter}</span>
-                <span className={`size-3.5 rounded-full border-2 ${dot}`} />
-                <span className="sr-only">{DAY_LABEL[d.status]}</span>
-              </li>
-            );
-          })}
+          {m.days.map((d) => (
+            <li
+              key={d.date}
+              aria-current={d.isToday ? "date" : undefined}
+              className={`flex h-[62px] flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
+                d.isToday ? "border-ink bg-day-active" : "border-line bg-white"
+              }`}
+            >
+              <span className="text-xs font-semibold text-muted">{d.letter}</span>
+              <span className={`size-3.5 rounded-full border-2 ${DOT[d.status]}`} />
+              <span className="sr-only">{DAY_LABEL[d.status]}</span>
+            </li>
+          ))}
         </ol>
 
-        <section className="mx-6 mt-4 rounded-[22px] bg-card p-[18px] text-white transition-colors duration-[400ms]">
-          <div className="flex items-baseline justify-between">
-            <h2 className="font-display text-[26px] font-bold">{week.today.title}</h2>
-            <p className="text-[13px] text-card-sub">{week.today.intensity}</p>
-          </div>
-          <p className="mb-3.5 mt-1 text-sm text-card-text">{note}</p>
+        {m.todaySessions.length === 0 ? (
+          <section className="mx-6 mt-4 rounded-[22px] bg-card p-[18px] text-white transition-colors duration-[400ms]">
+            <h2 className="font-display text-[26px] font-bold">Hoy descansas</h2>
+            <p className="mt-1 text-sm text-card-text">
+              {m.next ? `Tu próxima sesión: ${m.next.when}, ${m.next.title.toLowerCase()}.` : "No quedan sesiones planificadas esta semana."}
+            </p>
+          </section>
+        ) : (
+          m.todaySessions.map((s) => (
+            <section key={s.id} className="mx-6 mt-4 rounded-[22px] bg-card p-[18px] text-white transition-colors duration-[400ms]">
+              <div className="flex items-baseline justify-between">
+                <h2 className="font-display text-[26px] font-bold">{s.title}</h2>
+                <p className="text-[13px] text-card-sub">{INTENSITY_LABEL[s.intensity]}</p>
+              </div>
+              <p className="mb-3.5 mt-1 text-sm text-card-text">
+                {s.status === "done"
+                  ? `Registrado. Sumaste ${s.durationMin} minutos.`
+                  : s.status === "skipped"
+                    ? "Quedó como no hecha."
+                    : "Planificada para hoy."}
+              </p>
+              {s.status === "pending" ? (
+                <div className="flex gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => change(s.id, "done")}
+                    className="h-12 flex-1 rounded-[14px] bg-btn text-base font-semibold text-btn-text transition-transform active:scale-[0.97]"
+                  >
+                    Lo hice
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => change(s.id, "skipped")}
+                    className="h-12 flex-1 rounded-[14px] border-[1.5px] border-btn-2 text-base font-semibold text-white transition-transform active:scale-[0.97]"
+                  >
+                    No pude
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => change(s.id, "pending")}
+                  className="h-11 rounded-[14px] border-[1.5px] border-btn-2 px-4 text-sm font-medium text-white"
+                >
+                  Deshacer
+                </button>
+              )}
+            </section>
+          ))
+        )}
 
-          {status === "pending" ? (
-            <div className="flex gap-2.5">
-              <button
-                type="button"
-                onClick={() => setStatus("done")}
-                className="h-12 flex-1 rounded-[14px] bg-btn text-base font-semibold text-btn-text transition-transform active:scale-[0.97]"
-              >
-                Lo hice
-              </button>
-              <button
-                type="button"
-                onClick={() => setStatus("skipped")}
-                className="h-12 flex-1 rounded-[14px] border-[1.5px] border-btn-2 text-base font-semibold text-white transition-transform active:scale-[0.97]"
-              >
-                No pude
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setStatus("pending")}
-              className="h-11 rounded-[14px] border-[1.5px] border-btn-2 px-4 text-sm font-medium text-white"
-            >
-              Deshacer
-            </button>
-          )}
-        </section>
-
-        <p className="mx-6 mb-8 mt-6 text-center text-xs text-muted">Vista previa con datos de ejemplo.</p>
+        <div aria-live="assertive" className="mx-6 mt-3 min-h-5 text-sm text-buoy">
+          {error}
+        </div>
+        {preview && <p className="mx-6 mb-8 mt-3 text-center text-xs text-muted">Vista previa con datos de ejemplo.</p>}
       </main>
     </div>
   );

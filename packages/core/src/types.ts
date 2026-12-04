@@ -17,7 +17,7 @@ export interface PlannedSession {
   status: SessionStatus;
 }
 
-export type DataSource = "manual" | "strava" | "garmin" | "apple_health" | "health_connect";
+export type DataSource = "manual" | "tap" | "chat" | "import" | "strava" | "garmin" | "apple_health" | "health_connect";
 
 export interface SessionLog {
   date: ISODate;
@@ -61,10 +61,16 @@ export interface WeekStatus {
 }
 
 export interface Constraints {
+  /** Lunes de la semana que se planifica. */
+  weekStart: ISODate;
+  /** Desde qué día se puede planificar (días anteriores ya pasaron y no se revisan). */
+  fromDate: ISODate;
   availableDates: ISODate[];
   maxWeeklyLoad: number;
   minRestDays: number;
   maxConsecutiveHardDays: number;
+  /** Días intensos seguidos con que terminó la semana anterior (para no encadenar más). */
+  carryHardStreak?: number;
 }
 
 export interface Violation {
