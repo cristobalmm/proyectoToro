@@ -639,3 +639,27 @@ describe("placeBoundSportsOf", () => {
     ])).toEqual(["swimming", "tennis"]);
   });
 });
+
+describe("semana de examen que aparece a mitad de semana", () => {
+  it("si lo ya hecho supera la nueva carga máxima, no se agrega nada y el plan sigue siendo válido", async () => {
+    const { generatePlan } = await import("./plan");
+    const { getConstraints, validatePlan } = await import("./rules");
+    const slots = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startTime: "07:00", endTime: "22:00" }));
+    const base = getConstraints(slots, [], "2026-12-07", "2026-12-10", 150);
+    const ctx = dayContexts([{ category: "exam", startDate: "2026-12-11", endDate: "2026-12-11", allDay: true }], datesOfWeekFrom("2026-12-07"));
+    const c = applyCalendar(base, ctx, slots);
+    const done = [
+      { date: "2026-12-07", sportId: "tennis", durationMin: 120, intensity: "hard" as const, status: "done" as const },
+      { date: "2026-12-08", sportId: "swimming", durationMin: 120, intensity: "hard" as const, status: "done" as const },
+    ];
+    const fresh = generatePlan({
+      goal: 150, minutesAlreadyDone: 240, sports: [{ sportId: "swimming", typicalDurationMin: 45 }], constraints: c, existingSessions: done,
+    });
+    expect(fresh).toEqual([]);
+    expect(validatePlan([...done, ...fresh], c)).toEqual({ ok: true });
+  });
+});
+
+function datesOfWeekFrom(monday: string): string[] {
+  return [0, 1, 2, 3, 4, 5, 6].map((i) => new Date(Date.parse(monday) + i * 864e5).toISOString().slice(0, 10));
+}

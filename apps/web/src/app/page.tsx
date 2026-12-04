@@ -4,6 +4,7 @@ import { AccountMenu } from "@/components/account/AccountMenu";
 import { TodayView } from "@/components/today/TodayView";
 import { isSupabaseConfigured } from "@/lib/env";
 import { longDateEs, todayIn } from "@/lib/plan/dates";
+import { syncCalendars } from "@/lib/calendar/sync";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { previewModel } from "@/lib/plan/preview";
 import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
@@ -44,6 +45,10 @@ export default async function Home({ searchParams }: Props) {
   if (!hasSecretKey()) {
     return <ErrorState message="Falta configurar SUPABASE_SECRET_KEY en el servidor para crear tu plan." />;
   }
+  // Calendario (ADR 0013): se lee si está desactualizado (descarga máx. 5 s + lectura acotada); si falla, se sigue con lo último que se sabía.
+  await syncCalendars(user.id, today, profile.timezone || "America/Santiago").catch((e) => {
+    console.error("[home] calendario", e instanceof Error ? e.message : e);
+  });
   try {
     await ensureWeekPlan(user.id, today);
   } catch (e) {
