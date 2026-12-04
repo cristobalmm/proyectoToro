@@ -3,5 +3,5 @@ import { publicEnv } from "@/lib/env";
 
 /** Cliente de Supabase para componentes que corren en el navegador. */
 export function createClient() {
-  return createBrowserClient(publicEnv.supabaseUrl, publicEnv.supabaseAnonKey);
+  return createBrowserClient(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey);
 }
