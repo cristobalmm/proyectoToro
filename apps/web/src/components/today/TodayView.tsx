@@ -1,7 +1,7 @@
 "use client";
 
 import { dominantSport } from "@coach/core";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { CourtProgress } from "@/components/progress/CourtProgress";
 import { PoolProgress } from "@/components/progress/PoolProgress";
 import type { DayStatus, MockWeek } from "@/lib/mock-week";
@@ -12,6 +12,8 @@ type Status = "pending" | "done" | "skipped";
 type Props = {
   week: MockWeek;
   dateLabel: string;
+  /** Saludo y botón de cerrar sesión (solo con usuario). */
+  account?: ReactNode;
 };
 
 const DOT: Record<Exclude<DayStatus, "today">, string> = {
@@ -29,7 +31,7 @@ const DAY_LABEL: Record<DayStatus, string> = {
   today: "hoy",
 };
 
-export function TodayView({ week, dateLabel }: Props) {
+export function TodayView({ week, dateLabel, account }: Props) {
   const [status, setStatus] = useState<Status>("pending");
 
   // Registrar la sesión de hoy puede cambiar qué deporte manda: el tema se recalcula en vivo.
@@ -61,6 +63,7 @@ export function TodayView({ week, dateLabel }: Props) {
               {info.title}
             </h1>
           </div>
+          {account}
         </header>
 
         <section className="mx-6 mt-5" aria-label="Avance de la semana">

@@ -4,13 +4,13 @@ import { publicEnv } from "@/lib/env";
 
 /**
  * Cliente de Supabase para Server Components, Server Actions y Route Handlers.
- * Usa la anon key + la sesión del usuario (cookies), así que RLS aplica.
- * La service role key NO se usa aquí (solo en tareas internas como el cron).
+ * Usa la publishable key + la sesión del usuario (cookies), así que RLS aplica.
+ * La secret key NO se usa aquí (solo en tareas internas como el cron).
  */
 export async function createClient() {
   const cookieStore = await cookies();
 
-  return createServerClient(publicEnv.supabaseUrl, publicEnv.supabaseAnonKey, {
+  return createServerClient(publicEnv.supabaseUrl, publicEnv.supabasePublishableKey, {
     cookies: {
       getAll() {
         return cookieStore.getAll();
