@@ -67,6 +67,12 @@ Es la pieza más importante de la arquitectura. El motor de reglas se puede test
 al 100% sin red ni LLM, y el agente queda acotado a **elegir dentro del espacio válido**
 y **explicar**. Si mañana cambias de modelo o de proveedor, las reglas no se tocan.
 
+### Requisitos clave del producto
+1. **Entender el calendario**: no solo horas ocupadas, también contexto
+   (vacaciones = fuera de casa, examen = semana pesada). Ver ADR 0003.
+2. **Motivación honesta**: después de cada sesión, qué trabajaste, por qué te hace bien
+   y cómo vas progresando, siempre basado en tus datos reales. Ver ADR 0004.
+
 ## 4. Flujos principales
 
 ### 4.1 Check-in rápido (sin LLM)
@@ -89,7 +95,20 @@ y **explicar**. Si mañana cambias de modelo o de proveedor, las reglas no se to
    - Se guarda nueva versión del plan + registro en `plan_changes` con la explicación.
 3. Push: "Moví tu natación del miércoles al jueves y bajé a 1.500 m. ¿Te sirve?"
 
-### 4.4 Planificación semanal (cron domingo)
+### 4.4 Sincronización del calendario
+1. Cron (cada pocas horas) + al abrir la app → leer eventos de las próximas 2 semanas (solo lectura).
+2. Eventos nuevos o cambiados → aplicar `calendar_rules` del usuario; si ninguna calza,
+   clasificar con un modelo pequeño (`busy · away · high_load · active · ignore`).
+3. `core.computeAvailability()` = franjas base − `busy` − días `away`, con ajuste por `high_load`.
+4. Si cambió la disponibilidad de días con sesiones planificadas → `replanWeek()` (4.3).
+
+### 4.5 Feedback motivacional post-sesión
+1. Tras registrar una sesión, `core` calcula progreso y logros nuevos (determinístico).
+2. El agente llama `get_progress` + `get_sport_knowledge` y devuelve la **tarjeta post-sesión**
+   (JSON estructurado, ver ADR 0004).
+3. La UI muestra la tarjeta; si hubo logro, se destaca.
+
+### 4.6 Planificación semanal (cron domingo)
 Igual que 4.3, pero con la semana completa: adherencia de la semana pasada
 → `core.nextWeekTargets()` decide si subir, mantener o bajar la carga.
 
