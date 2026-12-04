@@ -1,11 +1,5 @@
+import { addDays } from "./dates";
 import type { ISODate, SessionLog, SportId } from "./types";
-
-/** Suma `days` días a una fecha ISO (YYYY-MM-DD), en UTC para evitar líos de zona horaria. */
-function addDays(date: ISODate, days: number): ISODate {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + days);
-  return d.toISOString().slice(0, 10);
-}
 
 /**
  * Deporte que "manda" en la semana: define el tema visual de la pantalla Hoy (ADR 0007).

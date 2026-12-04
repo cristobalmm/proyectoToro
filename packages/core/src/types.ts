@@ -61,6 +61,10 @@ export interface WeekStatus {
 }
 
 export interface Constraints {
+  /** Lunes de la semana que se planifica. */
+  weekStart: ISODate;
+  /** Desde qué día se puede planificar (días anteriores ya pasaron y no se revisan). */
+  fromDate: ISODate;
   availableDates: ISODate[];
   maxWeeklyLoad: number;
   minRestDays: number;
