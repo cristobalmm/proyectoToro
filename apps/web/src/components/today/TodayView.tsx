@@ -2,8 +2,6 @@
 
 import { dominantSport } from "@coach/core";
 import { useState, type ReactNode } from "react";
-import Link from "next/link";
-import { BullLogo } from "@/components/brand/BullLogo";
 import { CourtProgress } from "@/components/progress/CourtProgress";
 import { PoolProgress } from "@/components/progress/PoolProgress";
 import type { DayStatus, MockWeek } from "@/lib/mock-week";
@@ -59,15 +57,6 @@ export function TodayView({ week, dateLabel, account }: Props) {
     <div data-sport={theme} className="min-h-dvh bg-page text-ink transition-colors duration-[400ms]">
       <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col">
         <header className="flex items-end justify-between gap-3 px-6 pt-12">
-          {/* El logo es el botón de inicio */}
-          <Link
-            href="/"
-            aria-label="Inicio"
-            aria-current="page"
-            className="-mb-1 -ml-1 shrink-0 rounded-xl p-1 text-ink focus-visible:ring-2 focus-visible:ring-ink"
-          >
-            <BullLogo size={44} />
-          </Link>
           <div className="min-w-0 flex-1">
             <p className="text-sm text-muted">{dateLabel}</p>
             <h1 className="mt-0.5 font-display text-[34px] font-extrabold leading-none tracking-[0.5px]">
