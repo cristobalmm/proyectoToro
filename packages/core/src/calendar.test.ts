@@ -1,0 +1,641 @@
+import { describe, expect, it } from "vitest";
+import { applyCalendar, classifyEvent, dayContexts, hasExamWeek, normalizeTitle, placeBoundSportsOf } from "./calendar";
+import type { BusyBlock, CalendarRule, DayContext, DayEvent, EventCategory, RawEvent } from "./calendar";
+import { RULES } from "./rules";
+import type { AvailabilitySlot, Constraints } from "./types";
+
+// Semana del lunes 2026-12-07 al domingo 2026-12-13.
+const WEEK = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
+const EMPTY: DayContext = { away: false, noHard: false, exam: false, busy: [] };
+
+const timed = (title: string): RawEvent => ({ title, allDay: false });
+const allDay = (title: string): RawEvent => ({ title, allDay: true });
+
+const dayEv = (category: DayEvent["category"], startDate: string, endDate = startDate): DayEvent => ({
+  category, startDate, endDate, allDay: true,
+});
+const timedEv = (
+  category: DayEvent["category"], startDate: string, startMin: number, endMin: number, endDate = startDate,
+): DayEvent => ({ category, startDate, endDate, allDay: false, startMin, endMin });
+
+describe("normalizeTitle", () => {
+  it("pasa a minúsculas y quita tildes", () => {
+    expect(normalizeTitle("Interrogación")).toBe("interrogacion");
+    expect(normalizeTitle("ÉXAMEN Cálculo")).toBe("examen calculo");
+  });
+  it("convierte ñ en n y quita otros diacríticos (ü)", () => {
+    expect(normalizeTitle("Cumpleaños Ñuñoa")).toBe("cumpleanos nunoa");
+    expect(normalizeTitle("Pingüino")).toBe("pinguino");
+  });
+  it("recorta espacios en los extremos y colapsa los internos", () => {
+    expect(normalizeTitle("  Viaje    a   Pucón  ")).toBe("viaje a pucon");
+    expect(normalizeTitle("Pega\t\tturno")).toBe("pega turno");
+  });
+  it("un título vacío o solo espacios queda vacío", () => {
+    expect(normalizeTitle("")).toBe("");
+    expect(normalizeTitle("   ")).toBe("");
+  });
+});
+
+describe("classifyEvent", () => {
+  describe("reglas del usuario", () => {
+    it("una regla que coincide por substring define la categoría", () => {
+      const rules: CalendarRule[] = [{ pattern: "futbol", category: "active" }];
+      expect(classifyEvent(timed("Partido de fútbol con amigos"), "mixed", rules)).toBe("active");
+    });
+    it("compara normalizando tanto el título como el patrón", () => {
+      const rules: CalendarRule[] = [{ pattern: "  CUMPLEAÑOS  ", category: "busy" }];
+      expect(classifyEvent(allDay("Cumpleanos Pedro"), "mixed", rules)).toBe("busy");
+    });
+    it("si varias reglas coinciden, gana el patrón más largo (sin importar el orden)", () => {
+      const rules: CalendarRule[] = [
+        { pattern: "viaje", category: "away" },
+        { pattern: "viaje de trabajo", category: "busy" },
+      ];
+      expect(classifyEvent(timed("Viaje de trabajo Concepción"), "mixed", rules)).toBe("busy");
+      expect(classifyEvent(timed("Viaje de trabajo Concepción"), "mixed", [...rules].reverse())).toBe("busy");
+    });
+    it("una regla manda incluso en calendarios exam y quiz", () => {
+      const rules: CalendarRule[] = [{ pattern: "ayudantia", category: "busy" }];
+      expect(classifyEvent(timed("Ayudantía IIC2154"), "exam", rules)).toBe("busy");
+      expect(classifyEvent(timed("Ayudantía IIC2154"), "quiz", rules)).toBe("busy");
+    });
+    it("una regla manda sobre las palabras clave", () => {
+      const rules: CalendarRule[] = [{ pattern: "examen de grado javi", category: "ignore" }];
+      expect(classifyEvent(timed("Examen de grado Javi"), "mixed", rules)).toBe("ignore");
+    });
+    it("un patrón vacío o solo espacios se ignora (no coincide con todo)", () => {
+      const rules: CalendarRule[] = [
+        { pattern: "", category: "away" },
+        { pattern: "   ", category: "away" },
+      ];
+      expect(classifyEvent(timed("Reunión"), "busy", rules)).toBe("busy");
+      expect(classifyEvent(allDay("Cumpleaños Pedro"), "mixed", rules)).toBe("ignore");
+    });
+    it("si ninguna regla coincide, sigue con el resto del orden", () => {
+      const rules: CalendarRule[] = [{ pattern: "tenis", category: "active" }];
+      expect(classifyEvent(timed("Cualquier cosa"), "exam", rules)).toBe("exam");
+    });
+    it("sin reglas (parámetro omitido) funciona igual", () => {
+      expect(classifyEvent(timed("Turno pega"), "busy")).toBe("busy");
+    });
+  });
+
+  describe("tipo de calendario", () => {
+    it("todo evento de un calendario exam es exam, sin importar título ni allDay", () => {
+      expect(classifyEvent(timed("Cálculo III"), "exam")).toBe("exam");
+      expect(allDayCase("exam")).toBe("exam");
+      expect(classifyEvent(timed("Vacaciones"), "exam")).toBe("exam");
+    });
+    it("todo evento de un calendario quiz es quiz, sin importar título ni allDay", () => {
+      expect(classifyEvent(timed("I2 Probabilidades"), "quiz")).toBe("quiz");
+      expect(allDayCase("quiz")).toBe("quiz");
+      expect(classifyEvent(timed("Examen final"), "quiz")).toBe("quiz");
+    });
+    function allDayCase(kind: "exam" | "quiz") {
+      return classifyEvent(allDay("Algo sin palabra clave"), kind);
+    }
+  });
+
+  describe("palabras clave (busy y mixed)", () => {
+    it.each(["busy", "mixed"] as const)("en %s: vacaciones, viaje y playa → away", (kind) => {
+      expect(classifyEvent(allDay("Vacaciones en el sur"), kind)).toBe("away");
+      expect(classifyEvent(allDay("VIAJE a Pucón"), kind)).toBe("away");
+      expect(classifyEvent(timed("Día de playa"), kind)).toBe("away");
+    });
+    it.each(["busy", "mixed"] as const)("en %s: examen → exam", (kind) => {
+      expect(classifyEvent(timed("Examen Cálculo"), kind)).toBe("exam");
+      expect(classifyEvent(allDay("EXÁMEN final"), kind)).toBe("exam");
+    });
+    it.each(["busy", "mixed"] as const)("en %s: interrogación (con o sin tilde) → quiz", (kind) => {
+      expect(classifyEvent(timed("Interrogación 2 IIC2154"), kind)).toBe("quiz");
+      expect(classifyEvent(allDay("interrogacion 1"), kind)).toBe("quiz");
+    });
+    it("si un título tiene away y examen, gana away", () => {
+      expect(classifyEvent(allDay("Viaje después del examen"), "mixed")).toBe("away");
+      expect(classifyEvent(timed("Examen y luego playa"), "busy")).toBe("away");
+    });
+  });
+
+  describe("por defecto", () => {
+    it("evento con horario sin palabra clave → busy", () => {
+      expect(classifyEvent(timed("Matrimonio Javi"), "mixed")).toBe("busy");
+      expect(classifyEvent(timed("Turno pega"), "busy")).toBe("busy");
+    });
+    it("evento de día completo sin palabra clave → ignore", () => {
+      expect(classifyEvent(allDay("Cumpleaños Pedro"), "mixed")).toBe("ignore");
+      expect(classifyEvent(allDay("Entrega tarea"), "busy")).toBe("ignore");
+    });
+  });
+});
+
+describe("dayContexts", () => {
+  it("sin eventos, devuelve un contexto vacío para cada fecha pedida", () => {
+    const c = dayContexts([], WEEK);
+    expect(Object.keys(c).sort()).toEqual(WEEK);
+    for (const d of WEEK) expect(c[d]).toEqual(EMPTY);
+  });
+
+  it("sin fechas pedidas, devuelve un objeto vacío", () => {
+    expect(dayContexts([dayEv("exam", "2026-12-09")], [])).toEqual({});
+  });
+
+  it("fechas de eventos fuera de las fechas pedidas no aparecen", () => {
+    const c = dayContexts([dayEv("away", "2026-12-20"), timedEv("busy", "2026-12-01", 600, 660)], WEEK);
+    expect(Object.keys(c).sort()).toEqual(WEEK);
+    for (const d of WEEK) expect(c[d]).toEqual(EMPTY);
+  });
+
+  describe("away", () => {
+    it("marca un día de viaje", () => {
+      const c = dayContexts([dayEv("away", "2026-12-09")], WEEK);
+      expect(c["2026-12-09"]).toEqual({ ...EMPTY, away: true });
+      expect(c["2026-12-08"]).toEqual(EMPTY);
+      expect(c["2026-12-10"]).toEqual(EMPTY);
+    });
+    it("vacaciones de varios días marcan todas las fechas de inicio a fin, inclusive", () => {
+      const c = dayContexts([dayEv("away", "2026-12-10", "2026-12-12")], WEEK);
+      expect(WEEK.filter((d) => c[d]!.away)).toEqual(["2026-12-10", "2026-12-11", "2026-12-12"]);
+    });
+    it("vacaciones que cruzan semanas marcan solo las fechas pedidas que caen dentro", () => {
+      const c = dayContexts([dayEv("away", "2026-12-04", "2026-12-08")], WEEK);
+      expect(WEEK.filter((d) => c[d]!.away)).toEqual(["2026-12-07", "2026-12-08"]);
+      expect(c["2026-12-04"]).toBeUndefined();
+    });
+    it("vacaciones que cruzan meses marcan todos los días", () => {
+      const dates = ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02"];
+      const c = dayContexts([dayEv("away", "2026-12-31", "2027-01-02")], dates);
+      expect(dates.map((d) => c[d]!.away)).toEqual([false, true, true, true]);
+    });
+    it("away no impone noHard ni exam", () => {
+      const c = dayContexts([dayEv("away", "2026-12-09")], WEEK);
+      expect(c["2026-12-09"]!.noHard).toBe(false);
+      expect(c["2026-12-09"]!.exam).toBe(false);
+    });
+  });
+
+  describe("exam", () => {
+    it("el día del examen tiene exam y noHard; el día anterior solo noHard", () => {
+      const c = dayContexts([dayEv("exam", "2026-12-10")], WEEK);
+      expect(c["2026-12-10"]).toEqual({ ...EMPTY, exam: true, noHard: true });
+      expect(c["2026-12-09"]).toEqual({ ...EMPTY, noHard: true });
+      expect(c["2026-12-08"]).toEqual(EMPTY);
+      expect(c["2026-12-11"]).toEqual(EMPTY);
+    });
+    it("examen de varios días: cada día tiene exam y el anterior al primero noHard", () => {
+      const c = dayContexts([dayEv("exam", "2026-12-10", "2026-12-11")], WEEK);
+      expect(WEEK.filter((d) => c[d]!.exam)).toEqual(["2026-12-10", "2026-12-11"]);
+      expect(WEEK.filter((d) => c[d]!.noHard)).toEqual(["2026-12-09", "2026-12-10", "2026-12-11"]);
+    });
+    it("examen el lunes marca noHard el domingo anterior si está entre las fechas pedidas", () => {
+      const dates = ["2026-12-06", ...WEEK];
+      const c = dayContexts([dayEv("exam", "2026-12-07")], dates);
+      expect(c["2026-12-06"]).toEqual({ ...EMPTY, noHard: true });
+      expect(c["2026-12-07"]).toEqual({ ...EMPTY, exam: true, noHard: true });
+    });
+    it("examen el lunes siguiente marca noHard el domingo de esta semana (aunque el examen no aparezca)", () => {
+      const c = dayContexts([dayEv("exam", "2026-12-14")], WEEK);
+      expect(c["2026-12-13"]).toEqual({ ...EMPTY, noHard: true });
+      expect(c["2026-12-14"]).toBeUndefined();
+    });
+    it("examen el 1 de un mes marca noHard el último día del mes anterior", () => {
+      const c = dayContexts([dayEv("exam", "2027-01-01")], ["2026-12-31", "2027-01-01"]);
+      expect(c["2026-12-31"]!.noHard).toBe(true);
+      expect(c["2026-12-31"]!.exam).toBe(false);
+    });
+    it("un examen con horario también marca exam y noHard", () => {
+      const c = dayContexts([timedEv("exam", "2026-12-10", 540, 720)], WEEK);
+      expect(c["2026-12-10"]!.exam).toBe(true);
+      expect(c["2026-12-10"]!.noHard).toBe(true);
+      expect(c["2026-12-09"]!.noHard).toBe(true);
+    });
+  });
+
+  describe("quiz", () => {
+    it("marca noHard ese día y el anterior, sin exam", () => {
+      const c = dayContexts([dayEv("quiz", "2026-12-09")], WEEK);
+      expect(c["2026-12-09"]).toEqual({ ...EMPTY, noHard: true });
+      expect(c["2026-12-08"]).toEqual({ ...EMPTY, noHard: true });
+      expect(c["2026-12-07"]).toEqual(EMPTY);
+      expect(c["2026-12-10"]).toEqual(EMPTY);
+    });
+  });
+
+  describe("busy", () => {
+    it("un evento con horario genera un bloque {startMin, endMin} ese día", () => {
+      const c = dayContexts([timedEv("busy", "2026-12-08", 540, 780)], WEEK);
+      expect(c["2026-12-08"]).toEqual({ ...EMPTY, busy: [{ startMin: 540, endMin: 780 }] });
+    });
+    it("los bloques quedan ordenados por inicio", () => {
+      const c = dayContexts(
+        [timedEv("busy", "2026-12-08", 900, 960), timedEv("busy", "2026-12-08", 480, 540)],
+        WEEK,
+      );
+      expect(c["2026-12-08"]!.busy).toEqual([
+        { startMin: 480, endMin: 540 },
+        { startMin: 900, endMin: 960 },
+      ]);
+    });
+    it("bloques que se solapan se fusionan", () => {
+      const c = dayContexts(
+        [timedEv("busy", "2026-12-08", 600, 720), timedEv("busy", "2026-12-08", 660, 780)],
+        WEEK,
+      );
+      expect(c["2026-12-08"]!.busy).toEqual([{ startMin: 600, endMin: 780 }]);
+    });
+    it("bloques que se tocan se fusionan", () => {
+      const c = dayContexts(
+        [timedEv("busy", "2026-12-08", 600, 660), timedEv("busy", "2026-12-08", 660, 720)],
+        WEEK,
+      );
+      expect(c["2026-12-08"]!.busy).toEqual([{ startMin: 600, endMin: 720 }]);
+    });
+    it("un bloque contenido en otro se absorbe", () => {
+      const c = dayContexts(
+        [timedEv("busy", "2026-12-08", 480, 1080), timedEv("busy", "2026-12-08", 600, 660)],
+        WEEK,
+      );
+      expect(c["2026-12-08"]!.busy).toEqual([{ startMin: 480, endMin: 1080 }]);
+    });
+    it("fusiona en cadena y deja separados los que no se tocan", () => {
+      const c = dayContexts(
+        [
+          timedEv("busy", "2026-12-08", 1200, 1260),
+          timedEv("busy", "2026-12-08", 540, 600),
+          timedEv("busy", "2026-12-08", 590, 650),
+          timedEv("busy", "2026-12-08", 650, 700),
+        ],
+        WEEK,
+      );
+      expect(c["2026-12-08"]!.busy).toEqual([
+        { startMin: 540, endMin: 700 },
+        { startMin: 1200, endMin: 1260 },
+      ]);
+    });
+    it("bloques de días distintos no se mezclan", () => {
+      const c = dayContexts(
+        [timedEv("busy", "2026-12-08", 540, 600), timedEv("busy", "2026-12-09", 570, 630)],
+        WEEK,
+      );
+      expect(c["2026-12-08"]!.busy).toEqual([{ startMin: 540, endMin: 600 }]);
+      expect(c["2026-12-09"]!.busy).toEqual([{ startMin: 570, endMin: 630 }]);
+    });
+    it("un evento que cruza medianoche se parte en dos días", () => {
+      const dates = ["2026-12-05", "2026-12-06"];
+      const c = dayContexts([timedEv("busy", "2026-12-05", 1320, 60, "2026-12-06")], dates);
+      expect(c["2026-12-05"]!.busy).toEqual([{ startMin: 1320, endMin: 1440 }]);
+      expect(c["2026-12-06"]!.busy).toEqual([{ startMin: 0, endMin: 60 }]);
+    });
+    it("busy de día completo bloquea el día entero, cada día del rango", () => {
+      const c = dayContexts([dayEv("busy", "2026-12-11", "2026-12-12")], WEEK);
+      expect(c["2026-12-11"]!.busy).toEqual([{ startMin: 0, endMin: 1440 }]);
+      expect(c["2026-12-12"]!.busy).toEqual([{ startMin: 0, endMin: 1440 }]);
+      expect(c["2026-12-13"]!.busy).toEqual([]);
+    });
+    it("un día completo busy absorbe los bloques con horario de ese día", () => {
+      const c = dayContexts(
+        [timedEv("busy", "2026-12-11", 600, 700), dayEv("busy", "2026-12-11")],
+        WEEK,
+      );
+      expect(c["2026-12-11"]!.busy).toEqual([{ startMin: 0, endMin: 1440 }]);
+    });
+    it("busy no impone away, noHard ni exam", () => {
+      const c = dayContexts([timedEv("busy", "2026-12-08", 540, 780)], WEEK);
+      const d = c["2026-12-08"]!;
+      expect([d.away, d.noHard, d.exam]).toEqual([false, false, false]);
+    });
+  });
+
+  describe("ignore y active", () => {
+    it("no tienen efecto en el contexto", () => {
+      const c = dayContexts(
+        [
+          dayEv("ignore", "2026-12-08"),
+          timedEv("ignore", "2026-12-09", 600, 700),
+          timedEv("active", "2026-12-10", 1080, 1140),
+          dayEv("active", "2026-12-11"),
+        ],
+        WEEK,
+      );
+      for (const d of WEEK) expect(c[d]).toEqual(EMPTY);
+    });
+  });
+
+  it("combina categorías distintas en la misma semana", () => {
+    const c = dayContexts(
+      [
+        dayEv("quiz", "2026-12-08"),
+        dayEv("exam", "2026-12-10"),
+        timedEv("busy", "2026-12-10", 840, 900),
+        dayEv("away", "2026-12-12", "2026-12-13"),
+      ],
+      WEEK,
+    );
+    expect(c["2026-12-07"]).toEqual({ ...EMPTY, noHard: true });
+    expect(c["2026-12-08"]).toEqual({ ...EMPTY, noHard: true });
+    expect(c["2026-12-09"]).toEqual({ ...EMPTY, noHard: true });
+    expect(c["2026-12-10"]).toEqual({ away: false, noHard: true, exam: true, busy: [{ startMin: 840, endMin: 900 }] });
+    expect(c["2026-12-11"]).toEqual(EMPTY);
+    expect(c["2026-12-12"]).toEqual({ ...EMPTY, away: true });
+    expect(c["2026-12-13"]).toEqual({ ...EMPTY, away: true });
+  });
+});
+
+describe("hasExamWeek", () => {
+  it("es true si algún día tiene examen", () => {
+    expect(hasExamWeek(dayContexts([dayEv("exam", "2026-12-11")], WEEK))).toBe(true);
+  });
+  it("es false si solo hay interrogaciones (noHard sin exam)", () => {
+    expect(hasExamWeek(dayContexts([dayEv("quiz", "2026-12-11")], WEEK))).toBe(false);
+  });
+  it("es false si el examen es el lunes siguiente (solo deja noHard el domingo)", () => {
+    expect(hasExamWeek(dayContexts([dayEv("exam", "2026-12-14")], WEEK))).toBe(false);
+  });
+  it("es false en una semana sin eventos o sin contextos", () => {
+    expect(hasExamWeek(dayContexts([], WEEK))).toBe(false);
+    expect(hasExamWeek({})).toBe(false);
+  });
+});
+
+describe("calendario — decisiones tomadas tras los tests", () => {
+  it("un examen con horario también ocupa ese bloque", () => {
+    const c = dayContexts(
+      [{ category: "exam", startDate: "2026-12-09", endDate: "2026-12-09", allDay: false, startMin: 540, endMin: 660 }],
+      ["2026-12-09"],
+    );
+    expect(c["2026-12-09"]).toMatchObject({ exam: true, noHard: true, busy: [{ startMin: 540, endMin: 660 }] });
+  });
+
+  it("un evento con horario de 3 días ocupa completos los días intermedios", () => {
+    const c = dayContexts(
+      [{ category: "busy", startDate: "2026-12-07", endDate: "2026-12-09", allDay: false, startMin: 1200, endMin: 120 }],
+      ["2026-12-07", "2026-12-08", "2026-12-09"],
+    );
+    expect(c["2026-12-07"]!.busy).toEqual([{ startMin: 1200, endMin: 1440 }]);
+    expect(c["2026-12-08"]!.busy).toEqual([{ startMin: 0, endMin: 1440 }]);
+    expect(c["2026-12-09"]!.busy).toEqual([{ startMin: 0, endMin: 120 }]);
+  });
+
+  it("en empate de largo entre reglas gana la primera", () => {
+    expect(classifyEvent({ title: "Paseo sur", allDay: true }, "mixed", [
+      { pattern: "paseo", category: "away" },
+      { pattern: "sur..", category: "ignore" },
+      { pattern: "o sur", category: "busy" },
+    ])).toBe("away");
+  });
+});
+
+describe("applyCalendar", () => {
+  // Semana del lunes 2026-12-07 (WEEK). Franja nocturna 18:00–22:00 todos los días.
+  const evening = (weekday: number): AvailabilitySlot => ({ weekday, startTime: "18:00", endTime: "22:00" });
+  const morning = (weekday: number): AvailabilitySlot => ({ weekday, startTime: "07:00", endTime: "12:00" });
+  const ALL_EVENINGS = [0, 1, 2, 3, 4, 5, 6].map(evening);
+  const TUE = "2026-12-08"; // weekday 1
+
+  const baseConstraints = (extra: Partial<Constraints> = {}): Constraints => ({
+    weekStart: WEEK[0]!,
+    fromDate: WEEK[0]!,
+    availableDates: [...WEEK],
+    maxWeeklyLoad: 1125,
+    minRestDays: 1,
+    maxConsecutiveHardDays: 2,
+    carryHardStreak: 0,
+    ...extra,
+  });
+  /** Contextos vacíos para la semana, con cambios puntuales por fecha. */
+  const contexts = (overrides: Record<string, Partial<DayContext>> = {}): Record<string, DayContext> => {
+    const c: Record<string, DayContext> = {};
+    for (const d of WEEK) c[d] = { ...EMPTY, busy: [] };
+    for (const [d, o] of Object.entries(overrides)) c[d] = { ...EMPTY, busy: [], ...o };
+    return c;
+  };
+  const busyOn = (date: string, ...blocks: BusyBlock[]) => contexts({ [date]: { busy: blocks } });
+  const hm = (h: number, m = 0) => h * 60 + m;
+
+  describe("sin eventos", () => {
+    it("devuelve las mismas fechas disponibles y la misma carga máxima, con awayDates y noHardDates vacíos", () => {
+      const c = baseConstraints();
+      const r = applyCalendar(c, contexts(), ALL_EVENINGS);
+      expect(r.availableDates).toEqual(c.availableDates);
+      expect(r.maxWeeklyLoad).toBe(c.maxWeeklyLoad);
+      expect(r.awayDates ?? []).toEqual([]);
+      expect(r.noHardDates ?? []).toEqual([]);
+    });
+
+    it("conserva el resto de las restricciones (semana, fromDate, descanso, racha)", () => {
+      const c = baseConstraints({ fromDate: "2026-12-09", carryHardStreak: 1, placeBoundSports: ["swimming"] });
+      const r = applyCalendar(c, contexts(), ALL_EVENINGS);
+      expect(r).toMatchObject({
+        weekStart: c.weekStart,
+        fromDate: c.fromDate,
+        minRestDays: c.minRestDays,
+        maxConsecutiveHardDays: c.maxConsecutiveHardDays,
+        carryHardStreak: 1,
+        placeBoundSports: ["swimming"],
+      });
+    });
+  });
+
+  it("no muta las restricciones de entrada", () => {
+    const c = baseConstraints({ awayDates: [], noHardDates: [] });
+    const snapshot = structuredClone(c);
+    const ctx = contexts({
+      [TUE]: { busy: [{ startMin: 0, endMin: 1440 }] },
+      "2026-12-10": { exam: true, noHard: true },
+      "2026-12-12": { away: true },
+    });
+    const r = applyCalendar(c, ctx, ALL_EVENINGS);
+    expect(c).toEqual(snapshot);
+    expect(r).not.toBe(c);
+  });
+
+  describe("bloques ocupados vs franjas disponibles", () => {
+    it(`se quita una fecha si dentro de su franja quedan menos de ${RULES.minFreeBlockMinutes} min libres (18:00–21:30 ocupado deja 30)`, () => {
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(18), endMin: hm(21, 30) }), ALL_EVENINGS);
+      expect(r.availableDates).not.toContain(TUE);
+      expect(r.availableDates).toEqual(WEEK.filter((d) => d !== TUE));
+    });
+
+    it("se mantiene si quedan 60 min libres seguidos (18:00–21:00 ocupado)", () => {
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(18), endMin: hm(21) }), ALL_EVENINGS);
+      expect(r.availableDates).toContain(TUE);
+    });
+
+    it("se mantiene si quedan exactamente 45 min libres seguidos (borde)", () => {
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(18), endMin: hm(21, 15) }), ALL_EVENINGS);
+      expect(r.availableDates).toContain(TUE);
+    });
+
+    it("se quita si quedan 44 min libres (justo bajo el mínimo)", () => {
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(18), endMin: hm(21, 16) }), ALL_EVENINGS);
+      expect(r.availableDates).not.toContain(TUE);
+    });
+
+    it("con dos franjas (mañana 07–12 y tarde 18–22), basta con que una tenga espacio: tarde ocupada entera → se mantiene", () => {
+      const availability = [...ALL_EVENINGS, morning(1)];
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(18), endMin: hm(22) }), availability);
+      expect(r.availableDates).toContain(TUE);
+    });
+
+    it("con dos franjas ocupadas ambas → se quita", () => {
+      const availability = [...ALL_EVENINGS, morning(1)];
+      const ctx = busyOn(TUE, { startMin: hm(7), endMin: hm(12) }, { startMin: hm(18), endMin: hm(22) });
+      const r = applyCalendar(baseConstraints(), ctx, availability);
+      expect(r.availableDates).not.toContain(TUE);
+    });
+
+    it("dos huecos de 30 min no suman: deben ser minutos seguidos → se quita", () => {
+      // Franja 18:00–22:00, ocupado 18:30–21:30: libres 18:00–18:30 y 21:30–22:00.
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(18, 30), endMin: hm(21, 30) }), ALL_EVENINGS);
+      expect(r.availableDates).not.toContain(TUE);
+    });
+
+    it("un hueco entre dos bloques dentro de la franja cuenta si es suficiente", () => {
+      // Ocupado 18:00–19:00 y 20:00–22:00: queda 19:00–20:00 (60 min).
+      const ctx = busyOn(TUE, { startMin: hm(18), endMin: hm(19) }, { startMin: hm(20), endMin: hm(22) });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS);
+      expect(r.availableDates).toContain(TUE);
+    });
+
+    it("un día completo ocupado {0, 1440} se quita", () => {
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: 0, endMin: 1440 }), ALL_EVENINGS);
+      expect(r.availableDates).not.toContain(TUE);
+    });
+
+    it("bloques fuera de la franja no afectan (ocupado en la mañana, franja en la tarde)", () => {
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(8), endMin: hm(17, 30) }), ALL_EVENINGS);
+      expect(r.availableDates).toContain(TUE);
+    });
+
+    it("solo usa las franjas del weekday de esa fecha (una franja libre de otro día no salva la fecha)", () => {
+      // El martes solo tiene franja de tarde (ocupada); la mañana libre es del miércoles.
+      const availability = [...ALL_EVENINGS, morning(2)];
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: hm(18), endMin: hm(22) }), availability);
+      expect(r.availableDates).not.toContain(TUE);
+    });
+
+    it("solo quita la fecha afectada; las demás quedan en el mismo orden", () => {
+      const r = applyCalendar(baseConstraints(), busyOn(TUE, { startMin: 0, endMin: 1440 }), ALL_EVENINGS);
+      expect(r.availableDates).toEqual(["2026-12-07", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"]);
+    });
+  });
+
+  describe("solo quita fechas, nunca agrega", () => {
+    it("una fecha que no estaba en availableDates no aparece aunque esté libre en el calendario", () => {
+      const c = baseConstraints({ availableDates: WEEK.filter((d) => d !== "2026-12-09") });
+      const r = applyCalendar(c, contexts(), ALL_EVENINGS);
+      expect(r.availableDates).not.toContain("2026-12-09");
+      expect(r.availableDates).toEqual(c.availableDates);
+    });
+
+    it("sin fechas disponibles de entrada, devuelve una lista vacía", () => {
+      const r = applyCalendar(baseConstraints({ availableDates: [] }), contexts(), ALL_EVENINGS);
+      expect(r.availableDates).toEqual([]);
+    });
+  });
+
+  describe("semana de examen", () => {
+    it(`con examen en la semana, la carga máxima es round(original × ${RULES.examWeekLoadFactor})`, () => {
+      const c = baseConstraints({ maxWeeklyLoad: 1125 });
+      const r = applyCalendar(c, contexts({ "2026-12-10": { exam: true, noHard: true } }), ALL_EVENINGS);
+      expect(r.maxWeeklyLoad).toBe(Math.round(1125 * RULES.examWeekLoadFactor));
+      expect(r.maxWeeklyLoad).toBe(788); // 787,5 redondeado
+    });
+
+    it("varios días de examen bajan la carga una sola vez (no se multiplica por cada examen)", () => {
+      const c = baseConstraints({ maxWeeklyLoad: 1000 });
+      const ctx = contexts({ "2026-12-09": { exam: true, noHard: true }, "2026-12-11": { exam: true, noHard: true } });
+      expect(applyCalendar(c, ctx, ALL_EVENINGS).maxWeeklyLoad).toBe(700);
+    });
+
+    it("sin examen (solo interrogación) la carga máxima no cambia", () => {
+      const c = baseConstraints({ maxWeeklyLoad: 1125 });
+      const r = applyCalendar(c, contexts({ "2026-12-08": { noHard: true }, "2026-12-09": { noHard: true } }), ALL_EVENINGS);
+      expect(r.maxWeeklyLoad).toBe(1125);
+    });
+
+    it("un examen fuera de la semana (en contextos extra) no baja la carga", () => {
+      const ctx = { ...contexts(), "2026-12-14": { ...EMPTY, exam: true, noHard: true } };
+      expect(applyCalendar(baseConstraints({ maxWeeklyLoad: 1125 }), ctx, ALL_EVENINGS).maxWeeklyLoad).toBe(1125);
+    });
+  });
+
+  describe("awayDates y noHardDates", () => {
+    it("completa awayDates y noHardDates con las fechas marcadas de la semana", () => {
+      const ctx = contexts({
+        "2026-12-09": { noHard: true },
+        "2026-12-10": { exam: true, noHard: true },
+        "2026-12-12": { away: true },
+        "2026-12-13": { away: true },
+      });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS);
+      expect([...(r.awayDates ?? [])].sort()).toEqual(["2026-12-12", "2026-12-13"]);
+      expect([...(r.noHardDates ?? [])].sort()).toEqual(["2026-12-09", "2026-12-10"]);
+    });
+
+    it("ignora fechas de contextos fuera de la semana de weekStart (lunes a domingo)", () => {
+      const ctx: Record<string, DayContext> = {
+        "2026-12-06": { ...EMPTY, away: true, noHard: true }, // domingo anterior
+        ...contexts({ "2026-12-13": { away: true, noHard: true } }),
+        "2026-12-14": { ...EMPTY, away: true, noHard: true, exam: true }, // lunes siguiente
+      };
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS);
+      expect(r.awayDates).toEqual(["2026-12-13"]);
+      expect(r.noHardDates).toEqual(["2026-12-13"]);
+    });
+
+    it("un día away sigue en availableDates (el generador decide qué deporte cabe)", () => {
+      const r = applyCalendar(baseConstraints(), contexts({ "2026-12-12": { away: true } }), ALL_EVENINGS);
+      expect(r.availableDates).toContain("2026-12-12");
+      expect(r.awayDates).toEqual(["2026-12-12"]);
+    });
+
+    it("un día noHard sigue en availableDates", () => {
+      const r = applyCalendar(baseConstraints(), contexts({ "2026-12-09": { noHard: true } }), ALL_EVENINGS);
+      expect(r.availableDates).toContain("2026-12-09");
+    });
+  });
+});
+
+describe("calendario — casos de la revisión", () => {
+  const D = (category: EventCategory, startDate: string, endDate: string, extra: Partial<DayEvent> = {}): DayEvent =>
+    ({ category, startDate, endDate, allDay: false, ...extra });
+
+  it("un examen de 21:00 a 00:00 no marca el día siguiente", () => {
+    const c = dayContexts([D("exam", "2026-12-09", "2026-12-10", { startMin: 1260, endMin: 0 })], ["2026-12-09", "2026-12-10"]);
+    expect(c["2026-12-09"]).toMatchObject({ exam: true, busy: [{ startMin: 1260, endMin: 1440 }] });
+    expect(c["2026-12-10"]).toMatchObject({ exam: false, noHard: false, busy: [] });
+  });
+
+  it("fechas inválidas se descartan sin lanzar; end < start cuenta como un día", () => {
+    expect(() => dayContexts([D("away", "no-es-fecha", "2026-12-09")], ["2026-12-09"])).not.toThrow();
+    const c = dayContexts([D("away", "2026-12-09", "2026-12-01", { allDay: true })], ["2026-12-08", "2026-12-09", "2026-12-10"]);
+    expect([c["2026-12-08"]!.away, c["2026-12-09"]!.away, c["2026-12-10"]!.away]).toEqual([false, true, false]);
+  });
+
+  it("un viaje largo que empezó hace más de un año igual marca la semana", () => {
+    const c = dayContexts([D("away", "2025-01-01", "2026-12-31", { allDay: true })], ["2026-12-09"]);
+    expect(c["2026-12-09"]!.away).toBe(true);
+  });
+
+  it("minutos fuera de rango se recortan a 0..1440", () => {
+    const c = dayContexts([D("busy", "2026-12-09", "2026-12-09", { startMin: -30, endMin: 2000 })], ["2026-12-09"]);
+    expect(c["2026-12-09"]!.busy).toEqual([{ startMin: 0, endMin: 1440 }]);
+  });
+
+  it("palabras clave por palabra completa", () => {
+    expect(classifyEvent({ title: "Clase en Playas del sur", allDay: false }, "mixed")).toBe("busy");
+    expect(classifyEvent({ title: "Playa Ancha con amigos", allDay: true }, "mixed")).toBe("away");
+  });
+});
+
+describe("placeBoundSportsOf", () => {
+  it("solo piscina o cancha cuentan como lugar", () => {
+    expect(placeBoundSportsOf([
+      { sportId: "swimming", requirements: ["pool"] },
+      { sportId: "tennis", requirements: ["court", "partner"] },
+      { sportId: "boxeo", requirements: ["partner"] },
+      { sportId: "running" },
+    ])).toEqual(["swimming", "tennis"]);
+  });
+});

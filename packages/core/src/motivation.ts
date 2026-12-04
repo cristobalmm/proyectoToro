@@ -1,7 +1,7 @@
 // Calendario y motivación — ADR 0003 y ADR 0004. Puro, sin I/O.
 import type { AvailabilitySlot, DataSource, ISODate, SessionLog, SportId } from "./types";
 
-export type EventCategory = "busy" | "away" | "high_load" | "active" | "ignore";
+import type { EventCategory } from "./calendar";
 
 export interface CalendarEvent {
   startsAt: string; // ISO datetime

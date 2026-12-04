@@ -33,9 +33,10 @@ erDiagram
 | `session_feedback` | Tarjeta post-sesión (jsonb) | Para no regenerar ni gastar tokens |
 | `push_subscriptions` | Endpoint y llaves de Web Push | |
 
-El SQL está en `supabase/migrations/` (`0001` a `0009`), en orden.
+El SQL está en `supabase/migrations/` (`0001` a `0010`), en orden.
 
 ## Funciones
 - `save_setup(goal, sports, slots)` (migración `0007`): guarda la configuración inicial en una sola transacción, con los permisos del usuario (RLS aplica).
 - `save_week_plan(...)` (migración `0009`): guarda una versión del plan en una transacción. Solo el servidor (`service_role`), después de `validatePlan()`.
 - `set_session_status(session, status)` (migración `0009`): check-in del usuario sobre su plan vigente (hecha, no hecha, deshacer).
+- Migración `0010`: categorías `exam` y `quiz` en `event_category`, y `calendar_connections.kind` (`exam`, `quiz`, `busy`, `mixed`; ADR 0012). El usuario puede leer y cambiar `kind`, nunca `encrypted_secret`.
