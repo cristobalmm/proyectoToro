@@ -1,0 +1,282 @@
+"use client";
+
+import { validateSetup, type DayPart, type SetupInput } from "@coach/core";
+import { useActionState, useMemo, useState } from "react";
+import { useFormStatus } from "react-dom";
+import { setupMessage } from "@/lib/setup-messages";
+import { saveSetup, type SetupState } from "./actions";
+
+export type CatalogSport = { id: string; name: string; requirements: string[]; defaultDuration: number };
+
+type Props = {
+  catalog: CatalogSport[];
+  initial: SetupInput;
+  canSave: boolean;
+};
+
+const DAYS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
+const PARTS: { id: DayPart; label: string; hint: string }[] = [
+  { id: "morning", label: "Mañana", hint: "7 a 12" },
+  { id: "afternoon", label: "Tarde", hint: "12 a 18" },
+  { id: "evening", label: "Noche", hint: "18 a 22" },
+];
+
+function requirementText(reqs: string[]): string {
+  if (reqs.length === 0) return "Lo puedes hacer en cualquier lugar";
+  const names: Record<string, string> = { pool: "piscina", court: "cancha", partner: "compañero" };
+  const list = reqs.map((r) => names[r] ?? r);
+  return `Necesita ${list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]}`;
+}
+
+export function SetupForm({ catalog, initial, canSave }: Props) {
+  const [state, formAction] = useActionState<SetupState, FormData>(saveSetup, { errors: [] });
+
+  const [durations, setDurations] = useState<Record<string, number | null>>(() =>
+    Object.fromEntries(
+      catalog.map((s) => [s.id, initial.sports.find((x) => x.sportId === s.id)?.typicalDurationMin ?? null]),
+    ),
+  );
+  // Mientras el usuario escribe, se guarda el texto tal cual (puede quedar vacío un momento).
+  const [durationText, setDurationText] = useState<Record<string, string>>({});
+  const [goal, setGoal] = useState(initial.weeklyMinutesGoal);
+  const [slots, setSlots] = useState<Set<string>>(
+    () => new Set(initial.availability.flatMap((d) => d.parts.map((p) => `${d.weekday}_${p}`))),
+  );
+
+  // La misma validación que corre en el servidor, en vivo: el usuario ve la verdad antes de guardar.
+  const live = useMemo(() => {
+    const input: SetupInput = {
+      weeklyMinutesGoal: goal,
+      sports: Object.entries(durations)
+        .filter(([, d]) => d !== null)
+        .map(([sportId, d]) => ({ sportId, typicalDurationMin: d as number })),
+      availability: Array.from({ length: 7 }, (_, weekday) => ({
+        weekday,
+        parts: PARTS.map((p) => p.id).filter((p) => slots.has(`${weekday}_${p}`)),
+      })),
+    };
+    return validateSetup(input);
+  }, [goal, durations, slots]);
+
+  const toggleSport = (sport: CatalogSport) =>
+    setDurations((d) => ({ ...d, [sport.id]: d[sport.id] === null ? sport.defaultDuration : null }));
+  const clamp = (n: number) => Math.min(240, Math.max(10, Math.round(n)));
+  const dropText = (id: string) =>
+    setDurationText((t) => {
+      const next = { ...t };
+      delete next[id];
+      return next;
+    });
+  const stepDuration = (id: string, delta: number) => {
+    dropText(id);
+    setDurations((d) => ({ ...d, [id]: clamp((d[id] ?? 0) + delta) }));
+  };
+  const commitDuration = (id: string) => {
+    const text = durationText[id];
+    if (text === undefined) return;
+    const n = Number(text);
+    setDurations((d) => ({ ...d, [id]: Number.isFinite(n) && text.trim() !== "" ? clamp(n) : (d[id] ?? 45) }));
+    dropText(id);
+  };
+  const toggleSlot = (key: string) =>
+    setSlots((s) => {
+      const next = new Set(s);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+
+  // Lo que se muestra: si el formulario tiene errores, los actuales (en vivo); si no, lo que
+  // solo el servidor puede saber (deporte desconocido, fallo al guardar). Sin duplicados.
+  const messages = [
+    ...new Set(
+      live.ok
+        ? [...state.errors.map(setupMessage), state.saveError].filter((m): m is string => Boolean(m))
+        : live.errors.map(setupMessage),
+    ),
+  ];
+
+  return (
+    <form action={formAction} className="pb-52">
+      {/* 1. Deportes */}
+      <section className="px-6 pt-8" aria-labelledby="sports-title">
+        <h2 id="sports-title" className="font-display text-[26px] font-extrabold leading-none">
+          Tus deportes
+        </h2>
+        <p className="mt-1.5 text-sm text-muted">Marca los que practicas y cuánto dura una sesión normal.</p>
+        <ul className="mt-4 flex flex-col gap-2.5">
+          {catalog.map((sport) => {
+            const duration = durations[sport.id] ?? null;
+            const checked = duration !== null;
+            return (
+              <li
+                key={sport.id}
+                className={`rounded-[18px] border-[1.5px] p-4 transition-colors ${checked ? "border-ink bg-day-active" : "border-line bg-white"}`}
+              >
+                <label className="flex cursor-pointer items-center gap-3">
+                  <input
+                    type="checkbox"
+                    name="sport"
+                    value={sport.id}
+                    checked={checked}
+                    onChange={() => toggleSport(sport)}
+                    className="size-5 accent-[var(--ink)]"
+                  />
+                  <span className="flex-1">
+                    <span className="block text-base font-semibold">{sport.name}</span>
+                    <span className="block text-[13px] text-muted">{requirementText(sport.requirements)}</span>
+                  </span>
+                </label>
+                {checked && (
+                  <div className="mt-3 flex items-center gap-2 pl-8">
+                    <span className="mr-auto text-sm" aria-hidden="true">
+                      Duración
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => stepDuration(sport.id, -5)}
+                      aria-label={`Restar 5 minutos a ${sport.name}`}
+                      className="size-11 rounded-xl border-[1.5px] border-line bg-white text-lg font-semibold"
+                    >
+                      −
+                    </button>
+                    <input
+                      name={`duration_${sport.id}`}
+                      type="number"
+                      inputMode="numeric"
+                      min={10}
+                      max={240}
+                      step={5}
+                      value={durationText[sport.id] ?? String(duration)}
+                      aria-label={`Duración de ${sport.name}, en minutos`}
+                      onChange={(e) => setDurationText((t) => ({ ...t, [sport.id]: e.target.value }))}
+                      onBlur={() => commitDuration(sport.id)}
+                      className="h-11 w-16 rounded-xl border-[1.5px] border-line bg-white text-center font-display text-xl font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => stepDuration(sport.id, 5)}
+                      aria-label={`Sumar 5 minutos a ${sport.name}`}
+                      className="size-11 rounded-xl border-[1.5px] border-line bg-white text-lg font-semibold"
+                    >
+                      +
+                    </button>
+                    <span className="text-sm text-muted">min</span>
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      {/* 2. Meta */}
+      <section className="px-6 pt-9" aria-labelledby="goal-title">
+        <h2 id="goal-title" className="font-display text-[26px] font-extrabold leading-none">
+          Tu meta semanal
+        </h2>
+        <div className="mt-3 flex items-baseline gap-2">
+          <output htmlFor="goal" className="font-display text-[72px] font-extrabold leading-[0.85]">
+            {goal}
+          </output>
+          <span className="text-base font-semibold">minutos por semana</span>
+        </div>
+        <input
+          id="goal"
+          name="goal"
+          type="range"
+          min={30}
+          max={600}
+          step={5}
+          value={goal}
+          onChange={(e) => setGoal(Number(e.target.value))}
+          aria-label="Meta semanal en minutos"
+          className="mt-4 w-full accent-[var(--ink)]"
+        />
+        <p className="mt-1 text-[13px] text-muted">La OMS recomienda entre 150 y 300 minutos de actividad moderada a la semana.</p>
+      </section>
+
+      {/* 3. Horarios */}
+      <section className="px-6 pt-9" aria-labelledby="slots-title">
+        <h2 id="slots-title" className="font-display text-[26px] font-extrabold leading-none">
+          Cuándo puedes entrenar
+        </h2>
+        <p className="mt-1.5 text-sm text-muted">Marca las franjas en que normalmente tienes tiempo.</p>
+        <div className="mt-4 flex flex-col gap-2">
+          {DAYS.map((day, weekday) => (
+            <fieldset key={day} className="grid grid-cols-[88px_repeat(3,minmax(0,1fr))] items-center gap-2">
+              <legend className="sr-only">{day}</legend>
+              <span className="text-sm font-semibold" aria-hidden="true">
+                {day}
+              </span>
+              {PARTS.map((part) => {
+                const key = `${weekday}_${part.id}`;
+                const on = slots.has(key);
+                return (
+                  <label
+                    key={part.id}
+                    className={`flex h-12 cursor-pointer flex-col items-center justify-center rounded-xl border-[1.5px] text-[13px] font-semibold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942] ${on ? "border-card bg-card text-white" : "border-line bg-white text-ink"}`}
+                  >
+                    <input
+                      type="checkbox"
+                      name={`slot_${key}`}
+                      checked={on}
+                      onChange={() => toggleSlot(key)}
+                      className="sr-only"
+                    />
+                    {part.label}
+                    <span className={`text-[11px] font-normal ${on ? "text-card-text" : "text-muted"}`}>{part.hint}</span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          ))}
+        </div>
+      </section>
+
+      {/* Honestidad en vivo: advertencias que no bloquean */}
+      <div aria-live="polite">
+        {live.warnings.length > 0 && (
+          <section className="mx-6 mt-8 flex gap-3 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line">
+            <span className="mt-1.5 size-3 shrink-0 rounded-full bg-buoy" aria-hidden="true" />
+            <div>
+              <h2 className="text-base font-semibold">Siendo directo</h2>
+              {live.warnings.map((w) => (
+                <p key={w.code} className="mt-1 text-[15px] leading-[1.45]">
+                  {setupMessage(w)}
+                </p>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+
+      {/* Barra de guardado */}
+      <div className="fixed inset-x-0 bottom-0 border-t border-line bg-page/95 backdrop-blur">
+        <div className="mx-auto max-w-[430px] px-6 pb-6 pt-3">
+          <div id="setup-status" aria-live="polite" className={`mb-2 text-sm ${live.ok ? "text-buoy" : "text-muted"}`}>
+            {messages.map((m) => (
+              <p key={m}>{m}</p>
+            ))}
+          </div>
+          <SubmitButton disabled={!canSave} />
+          {!canSave && <p className="mt-2 text-xs text-muted">Vista previa: conecta Supabase para guardar.</p>}
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function SubmitButton({ disabled }: { disabled: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <button
+      type="submit"
+      disabled={disabled || pending}
+      aria-describedby="setup-status"
+      className="h-12 w-full rounded-[14px] bg-card text-base font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
+    >
+      {pending ? "Guardando…" : "Guardar mi semana"}
+    </button>
+  );
+}

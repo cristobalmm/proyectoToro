@@ -42,7 +42,7 @@ Comandos útiles: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
    5. Supabase → *Authentication → URL Configuration*:
       - **Site URL**: `http://localhost:3000` (luego, la URL de Vercel).
       - **Redirect URLs**: `http://localhost:3000/auth/callback` y `https://<tu-proyecto>.vercel.app/auth/callback`.
-6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql`. Puede ir antes o después de tu
+6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql` y luego `0007_save_setup.sql`. Puede ir antes o después de tu
    primer login con Google: un trigger actualiza el nombre cuando Google lo entrega.
 
 ## 3. Vercel
