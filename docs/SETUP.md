@@ -42,14 +42,19 @@ Comandos útiles: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
    5. Supabase → *Authentication → URL Configuration*:
       - **Site URL**: `http://localhost:3000` (luego, la URL de Vercel).
       - **Redirect URLs**: `http://localhost:3000/auth/callback` y `https://<tu-proyecto>.vercel.app/auth/callback`.
-6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql` luego `0007_save_setup.sql` y `0008_explicit_grants.sql`. Puede ir antes o después de tu
+6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql` luego `0007_save_setup.sql`, `0008_explicit_grants.sql` y `0009_plans_and_checkin.sql`. Puede ir antes o después de tu
    primer login con Google: un trigger actualiza el nombre cuando Google lo entrega.
+
+7. **Secret key (para que el servidor arme tus planes)**: Supabase → *Project Settings → API Keys* →
+   copia la **Secret key** (`sb_secret_...`) en `apps/web/.env.local` como `SUPABASE_SECRET_KEY=...`.
+   Esta llave salta la seguridad por filas: **nunca** lleva `NEXT_PUBLIC_`, nunca va al código ni a GitHub.
 
 ## 3. Vercel
 1. https://vercel.com → **Add New → Project** → importar `cristobalmm/proyectoToro`.
 2. **Root Directory**: `apps/web` (Vercel detecta Next.js y pnpm).
 3. **Environment Variables**: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
-   y `NEXT_PUBLIC_SITE_URL` (la URL de Vercel). Si antes cargaste `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+   y `NEXT_PUBLIC_SITE_URL` (la URL de Vercel). Agrega también `SUPABASE_SECRET_KEY` marcada como **Secret** (sensible).
+   Si antes cargaste `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
    bórrala y crea la nueva. Las variables `NEXT_PUBLIC_*` se fijan al compilar: después de
    cambiarlas, haz **Redeploy**. Sin ellas, la app responde 503 a propósito (falla cerrada).
 4. Deploy → abrir `https://<tu-proyecto>.vercel.app/api/health` desde el celular.

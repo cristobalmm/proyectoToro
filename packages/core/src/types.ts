@@ -17,7 +17,7 @@ export interface PlannedSession {
   status: SessionStatus;
 }
 
-export type DataSource = "manual" | "strava" | "garmin" | "apple_health" | "health_connect";
+export type DataSource = "manual" | "tap" | "chat" | "import" | "strava" | "garmin" | "apple_health" | "health_connect";
 
 export interface SessionLog {
   date: ISODate;

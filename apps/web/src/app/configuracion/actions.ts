@@ -3,6 +3,9 @@
 import { toAvailabilitySlots, validateSetup, type DayPart, type SetupInput, type SetupIssue } from "@coach/core";
 import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/env";
+import { todayIn } from "@/lib/plan/dates";
+import { replanWeek } from "@/lib/plan/plan-service";
+import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 export type SetupState = { errors: SetupIssue[]; saveError?: string };
@@ -56,6 +59,20 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
   if (error) {
     console.error("[setup] save_setup falló", error);
     return { errors: [], saveError: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo." };
+  }
+
+  // Con la nueva configuración, el plan se rehace desde hoy (el pasado se conserva).
+  if (hasSecretKey()) {
+    const { data: profile } = await supabase.from("profiles").select("timezone").single();
+    try {
+      await replanWeek(user.id, todayIn(profile?.timezone));
+    } catch (e) {
+      console.error("[setup] no se pudo replanificar", e);
+      return {
+        errors: [],
+        saveError: "Tu configuración se guardó, pero no se pudo actualizar el plan de esta semana. Vuelve a tocar Guardar.",
+      };
+    }
   }
 
   redirect("/");

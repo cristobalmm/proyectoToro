@@ -38,6 +38,18 @@ La primera versión pasó sus 47 tests, pero el subagente `code-reviewer` encont
 datos mal formados que saltaban el control de carga, fechas sin validar, el pasado que impedía replanificar,
 carga calculada distinto en generación y validación, y sin tope diario. Todos tienen tests (66 en total).
 
+## Guardado y check-in (fase 1c-b)
+- **Guardar un plan** (`save_week_plan`): solo el servidor, después de `validatePlan()`. Si el plan
+  generado no pasa la validación, **no se guarda nada** y sigue vigente el anterior.
+- **Carreras:** el servidor envía el plan vigente que leyó; si cambió entre la lectura y el guardado
+  (por ejemplo, un check-in en otra pestaña), se rechaza y se reintenta con datos frescos. El check-in usa el mismo candado.
+- **Sesiones conservadas** viajan con su id anterior y sus registros se reenlazan por id
+  (no por fecha + deporte, que es ambiguo si hay dos sesiones iguales el mismo día).
+- **Check-in** (`set_session_status`): solo sesiones del plan vigente de la semana actual, nunca
+  de días futuros ni sesiones movidas. Maneja solo el registro "por toque"; los registros de otras
+  fuentes (chat, reloj) tendrán su propio camino cuando existan.
+- "Hoy" se calcula con la zona horaria del perfil, que el usuario no puede cambiar directo.
+
 ## Consecuencias
 - En la fase 3 el agente propondrá planes que pasan por este mismo `validatePlan()`.
 - La intensidad del plan v1 es siempre moderada. La progresión (`nextWeekTargets`) queda para la fase 3.
