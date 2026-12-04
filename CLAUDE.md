@@ -9,6 +9,7 @@ replanifica según cumplimiento. Lee `docs/ARCHITECTURE.md` antes de cambios gra
 - `packages/core` — motor de reglas y métricas. **Puro: sin I/O, sin fetch, sin DB.**
 - `packages/agent` — tools y loop del agente (Claude API).
 - `supabase/migrations` — SQL. Nunca editar una migración ya aplicada; crear una nueva.
+  Toda tabla nueva: RLS + políticas + `GRANT` mínimos en la misma migración (ADR 0008).
 - `docs/` — arquitectura, modelo de datos, agente, ADRs, roadmap.
 
 ## Reglas del proyecto
