@@ -1,3 +1,5 @@
+import { Wordmark } from "@/components/brand/Wordmark";
+
 type Props = {
   minutes: number;
   goal: number;
@@ -41,8 +43,10 @@ export function CourtProgress({ minutes, goal }: Props) {
       role="img"
       aria-label={`${minutes} de ${goal} minutos esta semana: cancha trazada al ${Math.round(pct * 100)}%`}
     >
-      {/* La cancha ocupa solo la franja superior: el número nunca la tapa. */}
-      <svg className="absolute left-0 top-1.5 h-[146px] w-full" viewBox="0 0 330 190" aria-hidden="true">
+      {/* La marca escrita con tiza sobre la arcilla, como en la pared de la piscina */}
+      <Wordmark decorative variant="chalk" className="absolute left-3.5 top-2.5" />
+      {/* La cancha va bajo la marca y sobre el número: nada se tapa. */}
+      <svg className="absolute left-0 top-[44px] h-[110px] w-full" viewBox="0 0 330 190" aria-hidden="true">
         {LINES.map((l, i) => (
           <g key={i}>
             <path d={l.d} pathLength={100} fill="none" stroke="#fff" strokeOpacity={0.22} strokeWidth={3} />
