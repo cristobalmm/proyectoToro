@@ -1,44 +1,71 @@
 import "server-only";
 import {
   addDays,
+  applyCalendar,
+  dayContexts,
+  datesOfWeek,
   generatePlan,
   getConstraints,
   isActive,
   loadHistory,
+  placeBoundSportsOf,
   plannedLoad,
   validatePlan,
   weekMinutes,
   weekStartOf,
   type AvailabilitySlot,
+  type EventCategory,
   type PlannedSession,
   type SessionLog,
 } from "@coach/core";
+import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
-type Trigger = "initial" | "setup_changed";
+type Trigger = "initial" | "setup_changed" | "calendar_changed";
 
-/** Crea el plan de la semana si todavía no existe (no toca uno existente). */
+/**
+ * Deja listo el plan de la semana:
+ * - si no existe, lo crea;
+ * - si el calendario cambió después de crearlo (`profiles.calendar_changed_at`), lo rehace desde hoy.
+ *   Si rehacerlo falla, se registra y se mantiene el plan anterior; se vuelve a intentar en la próxima carga
+ *   (la marca sigue siendo más nueva que el plan, así que el cambio nunca se pierde).
+ */
 export async function ensureWeekPlan(userId: string, today: string): Promise<void> {
-  // (Rápido: si ya existe, no se arma nada.)
   const admin = createAdminClient();
   const weekStart = weekStartOf(today);
-  const { data: existing, error } = await admin
-    .from("weekly_plans")
-    .select("id")
-    .eq("user_id", userId)
-    .eq("week_start", weekStart)
-    .eq("is_current", true)
-    .maybeSingle();
-  if (error) throw error;
-  if (existing) return;
-  await withRetry(() => createPlanVersion(admin, userId, today, "initial", true));
+  const [planRes, profileRes] = await Promise.all([
+    admin
+      .from("weekly_plans")
+      .select("id, created_at")
+      .eq("user_id", userId)
+      .eq("week_start", weekStart)
+      .eq("is_current", true)
+      .maybeSingle(),
+    admin.from("profiles").select("calendar_changed_at").eq("id", userId).single(),
+  ]);
+  if (planRes.error) throw planRes.error;
+  if (profileRes.error) throw profileRes.error;
+
+  const plan = planRes.data;
+  if (!plan) {
+    await withRetry(() => createPlanVersion(admin, userId, today, "initial", true));
+    return;
+  }
+  const changedAt = profileRes.data.calendar_changed_at as string | null;
+  if (changedAt && new Date(changedAt) > new Date(plan.created_at as string)) {
+    try {
+      await withRetry(() => createPlanVersion(admin, userId, today, "calendar_changed", false));
+    } catch (e) {
+      console.error("[plan] no se pudo replanificar por cambios del calendario; se mantiene el plan anterior", e instanceof Error ? e.message : e);
+    }
+  }
 }
 
-/** Rehace el plan desde hoy (ej. el usuario cambió su configuración). Conserva el pasado. */
-export async function replanWeek(userId: string, today: string): Promise<void> {
+/** Rehace el plan desde hoy (cambió la configuración o el calendario). Conserva el pasado. */
+export async function replanWeek(userId: string, today: string, trigger: Exclude<Trigger, "initial"> = "setup_changed"): Promise<void> {
   const admin = createAdminClient();
-  await withRetry(() => createPlanVersion(admin, userId, today, "setup_changed", false));
+  await withRetry(() => createPlanVersion(admin, userId, today, trigger, false));
 }
 
 /** Si el plan cambió entre la lectura y el guardado (otra pestaña, un check-in), reintenta con datos frescos. */
@@ -57,8 +84,14 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
   const weekStart = weekStartOf(today);
   const historyFrom = addDays(weekStart, -14);
 
-  const [profileRes, sportsRes, slotsRes, logsRes, currentRes] = await Promise.all([
-    admin.from("profiles").select("weekly_minutes_goal").eq("id", userId).single(),
+  const profileRes = await admin.from("profiles").select("weekly_minutes_goal, timezone").eq("id", userId).single();
+  if (profileRes.error) throw profileRes.error;
+  const tz: string = profileRes.data.timezone || "America/Santiago";
+  // Eventos que tocan la semana (más el lunes siguiente: un examen ahí deja el domingo sin intensidad).
+  const calFrom = zonedToInstant(weekStart, 0, tz).toISOString();
+  const calTo = zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString();
+
+  const [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes] = await Promise.all([
     admin.from("user_sports").select("sport_id, typical_duration_min, preference").eq("user_id", userId),
     admin.from("availability").select("weekday, start_time, end_time").eq("user_id", userId),
     admin
@@ -74,8 +107,15 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
+    admin.from("sports").select("id, requirements"),
+    admin
+      .from("calendar_events")
+      .select("starts_at, ends_at, all_day, category")
+      .eq("user_id", userId)
+      .lt("starts_at", calTo)
+      .gt("ends_at", calFrom),
   ]);
-  for (const r of [profileRes, sportsRes, slotsRes, logsRes, currentRes]) if (r.error) throw r.error;
+  for (const r of [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes]) if (r.error) throw r.error;
 
   const goal: number = profileRes.data!.weekly_minutes_goal;
   const sports = (sportsRes.data ?? [])
@@ -100,10 +140,22 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
   }));
   const kept = currentSessions.filter((s) => s.date < today || s.status !== "pending");
 
-  const constraints = getConstraints(slots, history, weekStart, today, goal);
+  // Calendario (ADR 0012): días fuera, sin intensidad, semana de examen y bloques ocupados.
+  const events = (eventsRes.data ?? []).map((e) =>
+    toDayEvent({ allDay: e.all_day, startsAt: e.starts_at, endsAt: e.ends_at, category: e.category as EventCategory }, tz),
+  );
+  const contexts = dayContexts(events, datesOfWeek(weekStart));
+  const constraints = {
+    ...applyCalendar(getConstraints(slots, history, weekStart, today, goal), contexts, slots),
+    placeBoundSports: placeBoundSportsOf(
+      (catalogRes.data ?? []).map((s) => ({ sportId: s.id as string, requirements: (s.requirements as string[]) ?? [] })),
+    ),
+  };
   const fresh = generatePlan({ goal, minutesAlreadyDone: minutesDone, sports, constraints, existingSessions: kept });
 
   const sessions: PlannedSession[] = [...kept, ...fresh];
+  // Sin plan previo, cualquier versión es la inicial (aunque la haya disparado un cambio).
+  const effectiveTrigger: Trigger = currentRes.data ? trigger : "initial";
   // Regla central (CLAUDE.md): solo se guarda un plan que pase validatePlan().
   // Si no pasa, NO se guarda nada (el plan anterior sigue vigente): un plan generado inválido es un bug del motor.
   const check = validatePlan(sessions, constraints);
@@ -117,11 +169,13 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
     p_target_minutes: goal,
     p_target_load: sessions.filter(isActive).reduce((s, x) => s + plannedLoad(x), 0),
     p_rationale:
-      trigger === "initial"
+      effectiveTrigger === "initial"
         ? "Plan inicial: sesiones repartidas en tus días disponibles, alternando deportes, con al menos un día de descanso."
-        : "Plan actualizado desde hoy por cambios en tu configuración.",
+        : effectiveTrigger === "calendar_changed"
+          ? "Plan actualizado desde hoy por cambios en tu calendario."
+          : "Plan actualizado desde hoy por cambios en tu configuración.",
     p_sessions: sessions,
-    p_trigger: trigger,
+    p_trigger: effectiveTrigger,
     p_expected_plan: currentRes.data?.id ?? null,
     p_only_if_missing: onlyIfMissing,
   });
