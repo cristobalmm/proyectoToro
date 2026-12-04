@@ -25,3 +25,10 @@ export function weekStartOf(date: ISODate): ISODate {
 export function datesOfWeek(weekStart: ISODate): ISODate[] {
   return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 }
+
+/** ¿Es una fecha real en formato YYYY-MM-DD? (rechaza "2026-02-30" y texto extra) */
+export function isIsoDate(value: unknown): value is ISODate {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}

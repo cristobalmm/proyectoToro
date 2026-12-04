@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, weekdayOf, weekStartOf } from "./dates";
+import { addDays, isIsoDate, weekdayOf, weekStartOf } from "./dates";
 import { generatePlan, weekOutlook } from "./plan";
 import { computeWeekStatus, getConstraints, RULES, sessionLoad, validatePlan } from "./rules";
 import type { AvailabilitySlot, PlannedSession, SessionLog } from "./types";
@@ -46,11 +46,32 @@ describe("getConstraints", () => {
     expect(c.weekStart).toBe(MON);
     expect(c.minRestDays).toBe(RULES.minRestDaysPerWeek);
   });
-  it("sin historial, la carga máxima se basa en la meta; con historial, sube como máximo 10%", () => {
+  it("sin historial, la carga máxima se basa en la meta (con holgura)", () => {
     const sinHistoria = getConstraints([slot(0)], [], MON, MON, 150);
-    expect(sinHistoria.maxWeeklyLoad).toBeGreaterThanOrEqual(150 * RULES.defaultRpe);
-    const conHistoria = getConstraints([slot(0)], [{ weekStart: "2026-11-16", load: 500 }, { weekStart: "2026-11-23", load: 700 }], MON, MON, 150);
-    expect(conHistoria.maxWeeklyLoad).toBe(Math.round(600 * 1.1));
+    expect(sinHistoria.maxWeeklyLoad).toBe(Math.round(150 * RULES.defaultRpe * RULES.noHistoryLoadFactor));
+  });
+  it("con historial: promedio de las 2 semanas anteriores +10%, pero la meta del usuario siempre cabe", () => {
+    const alto = getConstraints([slot(0)], [{ weekStart: "2026-11-16", load: 1000 }, { weekStart: "2026-11-23", load: 1200 }], MON, MON, 150);
+    expect(alto.maxWeeklyLoad).toBe(Math.round(1100 * 1.1));
+    const bajo = getConstraints([slot(0)], [{ weekStart: "2026-11-16", load: 100 }, { weekStart: "2026-11-23", load: 100 }], MON, MON, 150);
+    expect(bajo.maxWeeklyLoad).toBe(150 * RULES.defaultRpe);
+  });
+  it("ignora historial de la semana actual, semanas viejas y suma semanas repetidas", () => {
+    const c = getConstraints(
+      [slot(0)],
+      [
+        { weekStart: MON, load: 50 }, // semana actual: se ignora
+        { weekStart: "2025-01-06", load: 9000 }, // vieja: se ignora
+        { weekStart: "2026-11-16", load: 600 },
+        { weekStart: "2026-11-23", load: 700 },
+        { weekStart: "2026-11-23", load: 700 }, // repetida: se suma
+      ],
+      MON, MON, 150,
+    );
+    expect(c.maxWeeklyLoad).toBe(Math.round(((600 + 1400) / 2) * 1.1));
+  });
+  it("limita la meta a 30–600 para calcular la carga", () => {
+    expect(getConstraints([slot(0)], [], MON, MON, 100000).maxWeeklyLoad).toBe(Math.round(600 * RULES.defaultRpe * RULES.noHistoryLoadFactor));
   });
 });
 
@@ -141,7 +162,8 @@ describe("generatePlan", () => {
 
   it("no ocupa días que ya tienen sesión (bloqueados)", () => {
     const c = getConstraints(allDays, [], MON, MON, 150);
-    const plan = generatePlan({ goal: 150, minutesAlreadyDone: 0, sports, constraints: c, blockedDates: [MON, "2026-12-02"] });
+    const existing = [session(MON, "swimming", 45, { status: "done" }), session("2026-12-02", "tennis", 60, { status: "skipped" })];
+    const plan = generatePlan({ goal: 150, minutesAlreadyDone: 45, sports, constraints: c, existingSessions: existing });
     expect(plan.some((s) => s.date === MON || s.date === "2026-12-02")).toBe(false);
   });
 });
@@ -177,5 +199,116 @@ describe("weekOutlook", () => {
       goal: 150, done: 45, plannedRemaining: 105, projected: 150, reachable: true, missing: 0,
     });
     expect(weekOutlook(150, 30, [session("2026-12-06", "tennis", 60)]).missing).toBe(60);
+  });
+});
+
+describe("validatePlan — entradas mal formadas (es la única puerta de entrada)", () => {
+  const c = getConstraints([0, 1, 2, 3, 4, 5, 6].map(slot), [], MON, MON, 150);
+  const rulesOf = (r: ReturnType<typeof validatePlan>) => (r.ok ? [] : r.violations.map((v) => v.rule));
+
+  it("rechaza intensidad o estado desconocidos", () => {
+    expect(rulesOf(validatePlan([session(MON, "swimming", 45, { intensity: "extreme" as never })], c))).toContain("invalid_session");
+    expect(rulesOf(validatePlan([session(MON, "swimming", 45, { status: "maybe" as never })], c))).toContain("invalid_session");
+  });
+
+  it("rechaza fechas mal formadas o inexistentes", () => {
+    expect(rulesOf(validatePlan([session("2026-11-30x")], c))).toContain("invalid_session");
+    expect(rulesOf(validatePlan([session("2026-02-30")], c))).toContain("invalid_session");
+  });
+
+  it("rechaza restricciones inválidas (semana que no parte en lunes, carga no finita)", () => {
+    expect(rulesOf(validatePlan([session(MON)], { ...c, weekStart: "2026-12-01" }))).toContain("invalid_constraints");
+    expect(rulesOf(validatePlan([session(MON)], { ...c, maxWeeklyLoad: Number.NaN }))).toContain("invalid_constraints");
+  });
+
+  it("limita lo que se puede hacer en un solo día", () => {
+    const sameDay = [session(MON, "swimming", 120), session(MON, "tennis", 120)];
+    expect(rulesOf(validatePlan(sameDay, c))).toContain("too_much_in_one_day");
+  });
+
+  it("las sesiones 'moved' no cuentan como activas", () => {
+    const all = [0, 1, 2, 3, 4, 5].map((i) => session(addDays(MON, i), "swimming", 20));
+    all.push(session(addDays(MON, 6), "swimming", 20, { status: "moved" }));
+    expect(validatePlan(all, c)).toEqual({ ok: true });
+  });
+
+  it("detecta días intensos seguidos que vienen de la semana anterior", () => {
+    const withCarry = { ...c, carryHardStreak: 2 };
+    expect(rulesOf(validatePlan([session(MON, "swimming", 30, { intensity: "hard" })], withCarry))).toContain("too_many_consecutive_hard_days");
+  });
+});
+
+describe("validatePlan — el pasado no bloquea replanificar", () => {
+  it("si lo ya hecho excede la carga, se puede guardar un plan sin sesiones nuevas", () => {
+    const c = { ...getConstraints([0, 1, 2, 3, 4, 5, 6].map(slot), [], MON, "2026-12-04", 150), maxWeeklyLoad: 500 };
+    const past = [session(MON, "swimming", 100, { status: "done" }), session("2026-12-02", "tennis", 100, { status: "done" })];
+    expect(validatePlan(past, c)).toEqual({ ok: true });
+    // …pero no se puede AGREGAR más carga encima
+    expect(validatePlan([...past, session("2026-12-05", "swimming", 45)], c).ok).toBe(false);
+  });
+});
+
+describe("generatePlan — robustez", () => {
+  const allDays = [0, 1, 2, 3, 4, 5, 6].map(slot);
+
+  it("existentes (incluso intensas) + generadas pasan validatePlan", () => {
+    const c = getConstraints(allDays, [], MON, "2026-12-03", 150);
+    const existing = [session(MON, "swimming", 60, { status: "done", intensity: "hard" }), session("2026-12-02", "tennis", 30, { status: "skipped" })];
+    const fresh = generatePlan({ goal: 150, minutesAlreadyDone: 60, sports, constraints: c, existingSessions: existing });
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(validatePlan([...existing, ...fresh], c)).toEqual({ ok: true });
+  });
+
+  it("si un deporte es muy pesado para la carga que queda, prueba con uno más liviano", () => {
+    const c = { ...getConstraints(allDays, [], MON, MON, 150), maxWeeklyLoad: 600 };
+    const plan = generatePlan({ goal: 150, minutesAlreadyDone: 0, sports: [{ sportId: "tennis", typicalDurationMin: 200 }, { sportId: "swimming", typicalDurationMin: 30 }], constraints: c });
+    expect(plan.length).toBeGreaterThan(0);
+    expect(plan.every((s) => s.sportId === "swimming")).toBe(true);
+  });
+
+  it("ignora o recorta duraciones inválidas (0, negativas, sobre el máximo)", () => {
+    const c = getConstraints(allDays, [], MON, MON, 150);
+    expect(generatePlan({ goal: 150, minutesAlreadyDone: 0, sports: [{ sportId: "x", typicalDurationMin: 0 }], constraints: c })).toEqual([]);
+    const big = generatePlan({ goal: 150, minutesAlreadyDone: 0, sports: [{ sportId: "x", typicalDurationMin: 500 }], constraints: c });
+    expect(big.every((s) => s.durationMin <= RULES.maxSessionMinutes)).toBe(true);
+    expect(validatePlan(big, c)).toEqual({ ok: true });
+  });
+
+  it("fechas de otras semanas no reducen la capacidad", () => {
+    const c = getConstraints(allDays, [], MON, MON, 600);
+    const existing = ["2026-12-07", "2026-12-08", "2026-12-09"].map((d) => session(d, "swimming", 45, { status: "done" }));
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports, constraints: c, existingSessions: existing });
+    expect(plan.length).toBe(6);
+  });
+
+  it("con disponibilidad salteada, evita días seguidos cuando hay alternativa", () => {
+    const c = getConstraints([0, 1, 4, 5].map(slot), [], MON, MON, 90);
+    const days = generatePlan({ goal: 90, minutesAlreadyDone: 0, sports, constraints: c }).map((s) => weekdayOf(s.date));
+    expect(days).toHaveLength(2);
+    expect(days[1]! - days[0]!).toBeGreaterThanOrEqual(2);
+  });
+
+  it("si fromDate es después del domingo, no planifica nada", () => {
+    const c = getConstraints(allDays, [], MON, "2026-12-07", 150);
+    expect(generatePlan({ goal: 150, minutesAlreadyDone: 0, sports, constraints: c })).toEqual([]);
+  });
+});
+
+describe("computeWeekStatus — solo la semana", () => {
+  it("no muestra como pendientes sesiones de otra semana", () => {
+    const plan = { weekStart: MON, targetMinutes: 150, targetLoad: 0, sessions: [session("2026-12-04"), session("2026-12-09")] };
+    expect(computeWeekStatus(plan, [], MON).remainingSessions.map((s) => s.date)).toEqual(["2026-12-04"]);
+  });
+});
+
+describe("fechas — cambio de año y validación", () => {
+  it("weekStartOf y addDays cruzan el año", () => {
+    expect(weekStartOf("2026-01-01")).toBe("2025-12-29");
+    expect(addDays("2025-12-31", 1)).toBe("2026-01-01");
+  });
+  it("isIsoDate acepta solo fechas reales YYYY-MM-DD", () => {
+    expect(isIsoDate("2026-12-04")).toBe(true);
+    expect(isIsoDate("2026-02-30")).toBe(false);
+    expect(isIsoDate("2026-12-04x")).toBe(false);
   });
 });

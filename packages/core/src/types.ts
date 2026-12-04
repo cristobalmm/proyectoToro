@@ -69,6 +69,8 @@ export interface Constraints {
   maxWeeklyLoad: number;
   minRestDays: number;
   maxConsecutiveHardDays: number;
+  /** Días intensos seguidos con que terminó la semana anterior (para no encadenar más). */
+  carryHardStreak?: number;
 }
 
 export interface Violation {
