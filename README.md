@@ -13,9 +13,8 @@ sola** cuando no cumples. Proyecto personal para aprender Claude Code y agentes 
 ## Stack
 Next.js · TypeScript · Supabase (Postgres + Auth) · Claude API · Vercel · pnpm workspaces
 
-## Estado
-Fase 0 — esqueleto y arquitectura. `apps/web` se genera en la fase 0 con:
+## Empezar
+Ver [docs/SETUP.md](docs/SETUP.md) (local, Supabase, Vercel y CI).
 
-```bash
-pnpm create next-app apps/web --ts --tailwind --app --eslint
-```
+## Estado
+Fase 0 — esqueleto, app web mínima, health check y CI.
