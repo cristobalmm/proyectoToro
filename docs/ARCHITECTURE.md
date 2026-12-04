@@ -70,8 +70,11 @@ y **explicar**. Si mañana cambias de modelo o de proveedor, las reglas no se to
 ### Requisitos clave del producto
 1. **Entender el calendario**: no solo horas ocupadas, también contexto
    (vacaciones = fuera de casa, examen = semana pesada). Ver ADR 0003.
-2. **Motivación honesta**: después de cada sesión, qué trabajaste, por qué te hace bien
-   y cómo vas progresando, siempre basado en tus datos reales. Ver ADR 0004.
+2. **Honestidad estricta + motivación**: después de cada sesión, qué trabajaste, por qué te hace
+   bien y cómo vas progresando, solo con datos reales y sin adular. Ver ADR 0004.
+3. **Funciona con o sin reloj inteligente**: fuentes de datos configurables. Ver ADR 0005.
+4. **El usuario corrige su contexto conversando o con un toque** (vacaciones con piscina,
+   examen sin sobrecarga). Ver ADR 0006.
 
 ## 4. Flujos principales
 

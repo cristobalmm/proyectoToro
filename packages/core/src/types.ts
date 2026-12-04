@@ -17,6 +17,8 @@ export interface PlannedSession {
   status: SessionStatus;
 }
 
+export type DataSource = "manual" | "strava" | "garmin" | "apple_health" | "health_connect";
+
 export interface SessionLog {
   date: ISODate;
   sportId: SportId;
@@ -24,6 +26,16 @@ export interface SessionLog {
   distanceM?: number;
   /** Esfuerzo percibido 1–10 */
   rpe?: number;
+  source: DataSource;
+  /** Campos opcionales que solo llegan con reloj (ADR 0005) */
+  watch?: {
+    avgHr?: number;
+    maxHr?: number;
+    calories?: number;
+    poolLengthM?: number;
+    strokes?: number;
+    swolf?: number;
+  };
 }
 
 export interface WeeklyPlan {

@@ -1,5 +1,5 @@
 // Calendario y motivación — ADR 0003 y ADR 0004. Puro, sin I/O.
-import type { AvailabilitySlot, ISODate, SessionLog, SportId } from "./types";
+import type { AvailabilitySlot, DataSource, ISODate, SessionLog, SportId } from "./types";
 
 export type EventCategory = "busy" | "away" | "high_load" | "active" | "ignore";
 
@@ -13,16 +13,33 @@ export interface CalendarEvent {
 export interface DayAvailability {
   date: ISODate;
   away: boolean;          // fuera de casa → solo deportes sin requisitos
+  availableFacilities: SportRequirement[]; // ej. vacaciones con piscina → ['pool']
   highLoad: boolean;      // semana/día pesado → bajar intensidad
+  preference?: string;    // ej. 'sesiones cortas'
   freeSlots: { start: string; end: string }[];
 }
 
 export type SportRequirement = "pool" | "court" | "partner";
 
-/** Franjas base − eventos busy − días away (ADR 0003). */
+/** Ajuste del usuario por rango de fechas (ADR 0006). `undefined` = no sobreescribe. */
+export interface ContextOverride {
+  from: ISODate;
+  to: ISODate;
+  away?: boolean;
+  availableFacilities?: SportRequirement[];
+  load?: "normal" | "high";
+  preference?: string;
+  note?: string;
+}
+
+/**
+ * Franjas base − eventos busy − días away (ADR 0003), aplicando overrides con prioridad:
+ * override del usuario > calendar_rules > clasificación IA > por defecto (ADR 0006).
+ */
 export function computeAvailability(
   base: AvailabilitySlot[],
   events: CalendarEvent[],
+  overrides: ContextOverride[],
   from: ISODate,
   to: ISODate,
 ): DayAvailability[] {
@@ -44,6 +61,20 @@ export interface ProgressSummary {
   /** Natación: segundos por 100 m (menor = mejor) */
   paceTrend?: { from: number; to: number; weeks: number };
   personalRecords: { metric: string; value: number; date: ISODate }[];
+}
+
+/** Qué campos necesita cada métrica: sin reloj, las métricas de pulso no existen (ADR 0005). */
+export const METRIC_REQUIREMENTS = {
+  weeklyMinutes: [],
+  pacePer100m: ["distanceM"],
+  load: ["rpe"],
+  hrZones: ["watch.avgHr"],
+  swimEfficiency: ["watch.swolf"],
+} as const;
+
+export function availableMetrics(sources: DataSource[]): (keyof typeof METRIC_REQUIREMENTS)[] {
+  // TODO(fase 3): con solo 'manual' → weeklyMinutes, pacePer100m, load
+  throw new Error("not implemented");
 }
 
 /** Métricas de progreso que el agente DEBE usar para motivar (ADR 0004). */
@@ -77,6 +108,8 @@ export function detectAchievements(
 /** Tarjeta post-sesión que produce el agente (salida estructurada). */
 export interface SessionFeedbackCard {
   headline: string;
+  /** Verdad directa sobre la sesión/semana, aunque no sea agradable (ADR 0004) */
+  honestTake: string;
   worked: string[];        // músculos / capacidades
   whyItMatters: string;
   progress: string;        // debe citar un dato real

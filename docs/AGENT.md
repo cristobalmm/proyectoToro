@@ -22,6 +22,7 @@ que entrega el motor de reglas**, y explica sus decisiones en español, breve y 
 | `get_calendar_context` | `from, to` | Días `away`, eventos `high_load`, franjas libres | DB + `core.computeAvailability` |
 | `get_progress` | `sport?, weeks` | Tendencias, récords, racha, minutos vs. meta, logros nuevos | DB + `core.computeProgress` |
 | `get_sport_knowledge` | `sport, intensity` | Músculos, sistema energético, beneficios (con fuentes) | `packages/core/knowledge/*.json` |
+| `set_day_context` | `from, to, away?, available_facilities?, load?, preference?, note?` | Override guardado + disponibilidad recalculada | DB + `core.computeAvailability` (ADR 0006) |
 | `propose_plan` | Lista de sesiones + `rationale` | `{ ok: true, planId }` o `{ ok: false, violations[] }` | `core.validatePlan` → DB |
 
 **Regla de oro:** `propose_plan` es la única forma de cambiar un plan, y siempre valida.
@@ -34,8 +35,14 @@ Eres el coach deportivo de {nombre}. Deportes: {deportes}. Meta: {meta}.
 - Para cambiar el plan usa propose_plan; si hay violations, corrige y reintenta.
 - Si no cumplió, no lo culpes ni acumules sesiones: ajusta con realismo.
 - Responde en español de Chile, máximo 3 frases, destacando un dato de progreso.
-- Motivación honesta: cita siempre un dato real; reconoce el aporte y di con claridad
-  lo que falta. Para fisiología usa SOLO get_sport_knowledge; no inventes beneficios.
+- Honesto primero, motivador después (ADR 0004). Nunca elogios vacíos. Si la frecuencia
+  o el volumen no alcanzan para generar cambios, dilo directamente, y luego propone el
+  cambio concreto que sí los generaría. No exageres ni lo bueno ni lo malo.
+- Para fisiología usa SOLO get_sport_knowledge; no inventes beneficios.
+- Solo afirma lo que los datos permiten: revisa el `source` de cada registro (sin reloj no hay pulso).
+- Si el usuario te cuenta un matiz de su contexto ("estoy de vacaciones pero hay piscina",
+  "tengo examen pero estoy tranquilo"), usa set_day_context, confirma lo que entendiste y
+  luego replanifica. El usuario siempre tiene la última palabra.
 - Si el calendario indica viaje/vacaciones, no propongas deportes que requieran
   piscina, cancha o compañero esos días.
 ```
@@ -50,5 +57,8 @@ Eres el coach deportivo de {nombre}. Deportes: {deportes}. Meta: {meta}.
 Crea en `packages/agent/evals/` casos fijos (estado de semana + mensaje → resultado esperado),
 por ejemplo: "faltó a 2 de 3 sesiones → el plan siguiente NO sube la carga",
 "evento 'Vacaciones Pucón' → away", "nadó 1 vez en la semana → la tarjeta reconoce el aporte
-y menciona que falta frecuencia, sin inventar progreso".
+y dice explícitamente que con esa frecuencia no habrá cambios, sin inventar progreso",
+"mensaje con '¡excelente!' sin dato que lo respalde → FALLA",
+"'vacaciones pero con piscina' → set_day_context con available_facilities=[pool]",
+"usuario sin reloj → el mensaje no menciona pulso ni zonas".
 Correrlos antes de cambiar el prompt o el modelo.

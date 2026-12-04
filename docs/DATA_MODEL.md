@@ -16,20 +16,21 @@ erDiagram
 
 | Tabla | Qué guarda | Notas |
 |---|---|---|
-| `profiles` | Nombre, zona horaria, meta semanal (min), nivel | 1:1 con `auth.users` |
+| `profiles` | Nombre, zona horaria, meta semanal (min), nivel, `data_sources` | 1:1 con `auth.users`; ADR 0005 |
 | `sports` | Catálogo: natación, tenis, … con unidad de métrica y `requirements` (pool, court, partner) | Global, seed |
 | `user_sports` | Qué deportes practica el usuario, preferencia, duración típica | |
 | `availability` | Franjas disponibles por día de la semana | Fase 2: reemplazable por Google Calendar |
 | `weekly_plans` | Plan de una semana: objetivo de minutos y carga, `version`, `rationale` | Una fila por versión |
 | `planned_sessions` | Sesión planificada: fecha, deporte, duración/distancia, intensidad, `status` | `pending · done · skipped · moved` |
-| `session_logs` | Lo que realmente hiciste: duración, distancia, RPE, notas, `source` | Puede existir sin sesión planificada |
+| `session_logs` | Lo que realmente hiciste: duración, distancia, RPE, notas, `source`; opcional de reloj: pulso, calorías, SWOLF | Puede existir sin sesión planificada |
 | `plan_changes` | Antes/después (jsonb), motivo, explicación del agente | Auditoría |
 | `agent_runs` | Tokens, tools usadas, latencia, errores de validación | Observabilidad y costo |
 | `calendar_connections` | Proveedor, token cifrado (solo lectura), última sincronización | ADR 0003 |
 | `calendar_events` | `event_id`, inicio, fin, hash del título, categoría, confianza, `overridden` | Sin descripciones ni invitados |
 | `calendar_rules` | Patrón de título → categoría (correcciones del usuario) | Se aplica antes del LLM |
+| `context_overrides` | Ajustes del usuario por rango de fechas (away, instalaciones, carga, preferencia, nota) | Máxima prioridad (ADR 0006) |
 | `achievements` | Logro, fecha, sesión que lo gatilló | Calculados en `core` |
 | `session_feedback` | Tarjeta post-sesión (jsonb) | Para no regenerar ni gastar tokens |
 | `push_subscriptions` | Endpoint y llaves de Web Push | |
 
-El SQL está en `supabase/migrations/0001_init.sql` y `0002_calendar_motivation.sql`.
+El SQL está en `supabase/migrations/0001_init.sql` y `0002_calendar_motivation.sql` y `0003_sources_context.sql`.
