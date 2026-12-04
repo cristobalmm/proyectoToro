@@ -1,4 +1,4 @@
-import { BullLogo } from "@/components/brand/BullLogo";
+import { Wordmark } from "@/components/brand/Wordmark";
 
 type Props = {
   minutes: number;
@@ -13,8 +13,8 @@ const FLOATS = Array.from({ length: 20 }, (_, i) => (i % 5 === 0 ? "bg-buoy" : "
  */
 export function PoolProgress({ minutes, goal }: Props) {
   const pct = Math.min(minutes / goal, 1);
-  // El agua sube como máximo hasta la corchera (≈ 81% del alto).
-  const waterHeight = `${Math.round(pct * 81)}%`;
+  // El agua sube como máximo hasta la corchera (≈ 74% del alto; arriba queda la marca).
+  const waterHeight = `${Math.round(pct * 74)}%`;
 
   return (
     <div
@@ -22,14 +22,14 @@ export function PoolProgress({ minutes, goal }: Props) {
       role="img"
       aria-label={`${minutes} de ${goal} minutos esta semana`}
     >
-      <div className="absolute inset-x-0 top-[34px] flex h-3 items-center gap-[3px] px-1.5" aria-hidden="true">
+      {/* La marca pintada en la pared de la piscina, sobre la corchera */}
+      <Wordmark decorative className="absolute left-3.5 top-2.5" />
+      <p className="absolute right-3.5 top-[46px] text-xs font-semibold text-[#0b3a53]">Meta OMS {goal} min</p>
+      <div className="absolute inset-x-0 top-[64px] flex h-3 items-center gap-[3px] px-1.5" aria-hidden="true">
         {FLOATS.map((color, i) => (
           <span key={i} className={`h-2.5 flex-1 rounded-full ${color}`} />
         ))}
       </div>
-      {/* El toro pintado en la pared, sobre la corchera */}
-      <BullLogo size={28} className="absolute left-3 top-1 text-[#0b3a53]" lens="#2a9dbf" hole="#e9f2f4" />
-      <p className="absolute right-3.5 top-3 text-xs font-semibold text-[#0b3a53]">Meta OMS {goal} min</p>
 
       <div
         className="absolute inset-x-0 bottom-0 transition-[height] duration-[1100ms] ease-[cubic-bezier(.2,.8,.2,1)]"

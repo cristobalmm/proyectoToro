@@ -1,4 +1,4 @@
-import { BullLogo } from "@/components/brand/BullLogo";
+import { Wordmark } from "@/components/brand/Wordmark";
 import { signInWithGoogle } from "./actions";
 import { GoogleButton } from "./GoogleButton";
 
@@ -20,8 +20,8 @@ export default async function LoginPage({ searchParams }: Props) {
     <div data-sport="swimming" className="min-h-dvh bg-page text-ink">
       <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col">
         <div className="surface-tiles relative h-[300px] overflow-hidden border-b-[6px] border-white">
-          {/* El toro pintado en la pared de la piscina */}
-          <BullLogo size={92} className="absolute left-5 top-8 text-[#0b3a53]" lens="#2a9dbf" hole="#e9f2f4" />
+          {/* La marca pintada en la pared de la piscina */}
+          <Wordmark as="h1" size="lg" className="absolute left-6 top-[62px]" />
           <div className="absolute inset-x-0 top-[148px] flex h-3 items-center gap-[3px] px-1.5" aria-hidden="true">
             {Array.from({ length: 20 }, (_, i) => (
               <span key={i} className={`h-2.5 flex-1 rounded-full ${i % 5 === 0 ? "bg-buoy" : "bg-white"}`} />
@@ -32,9 +32,6 @@ export default async function LoginPage({ searchParams }: Props) {
               <path d="M0 6 Q40 0 80 6 T160 6 T240 6 T320 6 T400 6 T480 6 T560 6 T640 6 T720 6 T800 6 V12 H0Z" fill="#8ed3e6" />
             </svg>
           </div>
-          <h1 className="absolute bottom-7 left-6 font-display text-[60px] font-extrabold leading-none text-[#0b3a53]">
-            proyectoToro
-          </h1>
         </div>
 
         <div className="px-6 pb-10 pt-8">
