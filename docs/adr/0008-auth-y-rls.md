@@ -8,7 +8,7 @@ de Supabase es pública por diseño: cualquiera que la tenga puede llamar a la A
 La seguridad no puede depender solo del código de la app.
 
 ## Decisión
-1. **Login con link mágico** (Supabase Auth, `signInWithOtp`): sin contraseñas que guardar,
+1. ~~**Login con link mágico**~~ (reemplazado por Google, ver ADR 0009) (Supabase Auth, `signInWithOtp`): sin contraseñas que guardar,
    olvidar o filtrar. El link usa el flujo PKCE, así que se abre en el mismo navegador donde se pidió.
 2. **Middleware** (`src/middleware.ts`) en cada request: refresca la sesión y redirige a `/login`
    si no hay usuario. Públicas: `/login`, `/auth/*`, `/api/health`.

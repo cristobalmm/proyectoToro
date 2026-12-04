@@ -1,3 +1,5 @@
+import { BullLogo } from "@/components/brand/BullLogo";
+
 type Props = {
   minutes: number;
   goal: number;
@@ -25,6 +27,8 @@ export function PoolProgress({ minutes, goal }: Props) {
           <span key={i} className={`h-2.5 flex-1 rounded-full ${color}`} />
         ))}
       </div>
+      {/* El toro pintado en la pared, sobre la corchera */}
+      <BullLogo size={28} className="absolute left-3 top-1 text-[#0b3a53]" lens="#2a9dbf" hole="#e9f2f4" />
       <p className="absolute right-3.5 top-3 text-xs font-semibold text-[#0b3a53]">Meta OMS {goal} min</p>
 
       <div

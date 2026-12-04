@@ -26,12 +26,24 @@ Comandos útiles: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 4. Verificar: `pnpm dev` y abrir http://localhost:3000/api/health →
    `{"app":"ok","database":"ok"}`.
 
-5. **Login (link mágico)** → *Authentication → URL Configuration*:
-   - **Site URL**: la URL de producción (ej. `https://<tu-proyecto>.vercel.app`).
-   - **Redirect URLs**: agregar `http://localhost:3000/auth/callback` y `https://<tu-proyecto>.vercel.app/auth/callback`.
-   Sin esto, el link del correo no vuelve a la app.
-   > El correo de Supabase por defecto tiene un límite bajo de envíos por hora: suficiente
-   > para uso personal. Si hace falta más, se configura un SMTP propio.
+5. **Login con Google** (gratis, ADR 0009):
+   1. Entra a https://console.cloud.google.com y crea un proyecto (ej. `proyectoToro`).
+   2. **APIs y servicios → Pantalla de consentimiento de OAuth** (Google Auth Platform):
+      tipo **Externo**, nombre de la app `proyectoToro`, tu correo como soporte y contacto.
+      Mientras esté en modo **Prueba**, solo pueden entrar los correos que agregues como
+      *usuarios de prueba*: agrégate. Para que entre cualquiera, cámbiala a **En producción**
+      (con solo nombre y correo no se pide verificación de Google).
+   3. **Credenciales → Crear credenciales → ID de cliente de OAuth** → tipo **Aplicación web**.
+      En **URIs de redireccionamiento autorizados** pega la *Callback URL* que muestra Supabase
+      en *Authentication → Sign In / Providers → Google* (tiene la forma
+      `https://<tu-proyecto>.supabase.co/auth/v1/callback`).
+   4. Copia el **ID de cliente** y el **secreto** en Supabase → *Authentication → Sign In / Providers →
+      Google*, activa el proveedor y guarda.
+   5. Supabase → *Authentication → URL Configuration*:
+      - **Site URL**: `http://localhost:3000` (luego, la URL de Vercel).
+      - **Redirect URLs**: `http://localhost:3000/auth/callback` y `https://<tu-proyecto>.vercel.app/auth/callback`.
+6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql`. Puede ir antes o después de tu
+   primer login con Google: un trigger actualiza el nombre cuando Google lo entrega.
 
 ## 3. Vercel
 1. https://vercel.com → **Add New → Project** → importar `cristobalmm/proyectoToro`.
