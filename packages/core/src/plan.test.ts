@@ -1,8 +1,9 @@
+import { placeBoundSportsOf } from "./calendar";
 import { describe, expect, it } from "vitest";
 import { addDays, isIsoDate, weekdayOf, weekStartOf } from "./dates";
 import { generatePlan, weekOutlook } from "./plan";
 import { computeWeekStatus, getConstraints, RULES, sessionLoad, validatePlan } from "./rules";
-import type { AvailabilitySlot, PlannedSession, SessionLog } from "./types";
+import type { AvailabilitySlot, Constraints, PlannedSession, SessionLog } from "./types";
 
 const MON = "2026-11-30"; // lunes
 const slot = (weekday: number): AvailabilitySlot => ({ weekday, startTime: "18:00", endTime: "22:00" });
@@ -310,5 +311,75 @@ describe("fechas — cambio de año y validación", () => {
     expect(isIsoDate("2026-12-04")).toBe(true);
     expect(isIsoDate("2026-02-30")).toBe(false);
     expect(isIsoDate("2026-12-04x")).toBe(false);
+  });
+});
+
+describe("generatePlan — calendario (días fuera de casa)", () => {
+  const allDays = [0, 1, 2, 3, 4, 5, 6].map(slot);
+  // Jueves a sábado fuera de casa (semana del lunes 2026-11-30).
+  const AWAY = ["2026-12-03", "2026-12-04", "2026-12-05"];
+  const withCalendar = (goal: number, extra: Partial<Constraints> = {}): Constraints => ({
+    ...getConstraints(allDays, [], MON, MON, goal),
+    awayDates: AWAY,
+    placeBoundSports: ["swimming", "tennis"],
+    ...extra,
+  });
+
+  it("los deportes de placeBoundSports nunca caen en un día fuera de casa", () => {
+    const c = withCalendar(600);
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports, constraints: c });
+    expect(plan.length).toBeGreaterThan(0);
+    expect(plan.filter((s) => AWAY.includes(s.date))).toEqual([]);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+
+  it("placeBoundSportsOf deriva los deportes con lugar de sus requisitos, y el plan resultante pasa validatePlan", () => {
+    const catalog = [
+      { sportId: "padel", requirements: ["court"] },
+      { sportId: "running", requirements: [] },
+      { sportId: "frontón", requirements: ["partner"] },
+    ];
+    const c = withCalendar(600, { placeBoundSports: placeBoundSportsOf(catalog) });
+    expect(c.placeBoundSports).toEqual(["padel"]);
+    const padel = [{ sportId: "padel", typicalDurationMin: 60 }];
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports: padel, constraints: c });
+    expect(plan.length).toBeGreaterThan(0);
+    expect(plan.filter((s) => AWAY.includes(s.date))).toEqual([]);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+
+  it("solo natación y tenis con 3 días fuera: usa solo días en casa y puede quedar bajo la meta", () => {
+    const c = withCalendar(600);
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports, constraints: c });
+    const home = c.availableDates.filter((d) => !AWAY.includes(d));
+    expect(plan.every((s) => home.includes(s.date))).toBe(true);
+    expect(plan.length).toBeLessThanOrEqual(home.length);
+    const total = plan.reduce((s, x) => s + x.durationMin, 0);
+    expect(total).toBeLessThan(600);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+
+  it("si todos los días disponibles son fuera de casa y solo hay deportes con lugar, no planifica nada", () => {
+    const c = withCalendar(150, { awayDates: [...getConstraints(allDays, [], MON, MON, 150).availableDates] });
+    expect(generatePlan({ goal: 150, minutesAlreadyDone: 0, sports, constraints: c })).toEqual([]);
+  });
+
+  it("un deporte sin requisitos (running) puede ir en un día fuera de casa", () => {
+    // Solo hay días fuera de casa: si running se planifica, tiene que ser ahí.
+    const c = withCalendar(90, { availableDates: AWAY });
+    const running = [{ sportId: "running", typicalDurationMin: 45 }];
+    const plan = generatePlan({ goal: 90, minutesAlreadyDone: 0, sports: running, constraints: c });
+    expect(plan.length).toBeGreaterThan(0);
+    expect(plan.every((s) => AWAY.includes(s.date) && s.sportId === "running")).toBe(true);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+
+
+  it("mezclando deportes: en días fuera solo va running; natación y tenis quedan en casa", () => {
+    const c = withCalendar(600);
+    const mixed = [...sports, { sportId: "running", typicalDurationMin: 40 }];
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports: mixed, constraints: c });
+    for (const s of plan) if (AWAY.includes(s.date)) expect(s.sportId).toBe("running");
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
   });
 });

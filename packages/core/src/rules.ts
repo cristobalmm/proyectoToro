@@ -27,6 +27,10 @@ export const RULES = {
   maxSessionsPerDay: 2,
   goalMin: 30,
   goalMax: 600,
+  /** En semana de examen, la carga máxima se multiplica por este factor (ADR 0012). */
+  examWeekLoadFactor: 0.7,
+  /** Minutos libres seguidos dentro de una franja para que el día cuente como disponible. */
+  minFreeBlockMinutes: 45,
 } as const;
 
 /** RPE estimado de una sesión planificada según su intensidad. */
@@ -141,6 +145,9 @@ export function validatePlan(sessions: PlannedSession[], constraints: Constraint
 
   const weekEnd = addDays(constraints.weekStart, 7);
   const available = new Set(constraints.availableDates);
+  const noHard = new Set(constraints.noHardDates ?? []);
+  const away = new Set(constraints.awayDates ?? []);
+  const placeBound = new Set(constraints.placeBoundSports ?? []);
 
   sessions.forEach((s, i) => {
     const shapeOk =
@@ -160,6 +167,15 @@ export function validatePlan(sessions: PlannedSession[], constraints: Constraint
     }
     if (s.date >= constraints.fromDate && isActive(s) && !available.has(s.date)) {
       violations.push({ rule: "date_not_available", message: `El ${s.date} no tienes horario disponible.`, sessionIndex: i });
+    }
+    // Calendario (ADR 0012): solo sesiones por hacer; lo ya hecho es un hecho, no un plan.
+    if (s.date >= constraints.fromDate && s.status === "pending") {
+      if (s.intensity === "hard" && noHard.has(s.date)) {
+        violations.push({ rule: "no_hard_day", message: `El ${s.date} tienes evaluación cerca: nada intenso.`, sessionIndex: i });
+      }
+      if (away.has(s.date) && placeBound.has(s.sportId)) {
+        violations.push({ rule: "away_from_home", message: `El ${s.date} estás fuera de casa.`, sessionIndex: i });
+      }
     }
   });
   if (violations.length > 0) return { ok: false, violations };

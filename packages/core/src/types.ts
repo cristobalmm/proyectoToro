@@ -71,6 +71,12 @@ export interface Constraints {
   maxConsecutiveHardDays: number;
   /** Días intensos seguidos con que terminó la semana anterior (para no encadenar más). */
   carryHardStreak?: number;
+  /** Días fuera de casa (calendario): ahí no van deportes de `placeBoundSports`. */
+  awayDates?: ISODate[];
+  /** Días sin intensidad alta (examen/interrogación ese día o el siguiente). */
+  noHardDates?: ISODate[];
+  /** Deportes que necesitan un lugar propio (piscina, cancha). */
+  placeBoundSports?: SportId[];
 }
 
 export interface Violation {
