@@ -1,0 +1,16 @@
+# Roadmap
+
+Cada fase deja algo **usable en el celular** y entrena una práctica de Claude Code.
+
+| Fase | Entregable | Práctica de Claude Code |
+|---|---|---|
+| **0. Setup** | Monorepo, Supabase, deploy "hola mundo" en Vercel | Leer y ajustar `CLAUDE.md`; *plan mode* antes de cada fase |
+| **1. Plan manual** | Login, cargar deportes y disponibilidad, plan semanal fijo, check-in ✅/❌ | Subagente `test-writer`; MCP de Supabase/Postgres |
+| **2. Motor de reglas** | `packages/core` completo y testeado; progreso semanal visible | TDD: tests primero, luego implementación |
+| **3. Agente** | Replanificación automática + chat de check-in | Diseño de tools; evals; subagente `code-reviewer` |
+| **4. PWA + push** | Instalable, recordatorios diarios, aviso de replan | *Hooks* (lint + typecheck automático) |
+| **5. Producción** | Cron, rate limit, `agent_runs`, dominio | Claude Code headless en GitHub Actions (revisión de PRs) |
+| **6. Extras** | Google Calendar, gráficos de ritmo/100 m, rachas | Skills propias (ej. "agregar deporte nuevo") |
+
+## MVP = fases 0–3
+Criterio de "listo": usarlo tú mismo **2 semanas seguidas** sin abrir el computador.

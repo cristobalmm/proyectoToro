@@ -1,0 +1,64 @@
+// Contratos del dominio. Puro TypeScript, sin dependencias de DB ni LLM.
+
+export type SportId = "swimming" | "tennis" | (string & {});
+export type Intensity = "easy" | "moderate" | "hard";
+export type SessionStatus = "pending" | "done" | "skipped" | "moved";
+
+/** Fecha ISO 'YYYY-MM-DD' */
+export type ISODate = string;
+
+export interface PlannedSession {
+  id?: string;
+  date: ISODate;
+  sportId: SportId;
+  durationMin: number;
+  distanceM?: number;
+  intensity: Intensity;
+  status: SessionStatus;
+}
+
+export interface SessionLog {
+  date: ISODate;
+  sportId: SportId;
+  durationMin: number;
+  distanceM?: number;
+  /** Esfuerzo percibido 1–10 */
+  rpe?: number;
+}
+
+export interface WeeklyPlan {
+  weekStart: ISODate;
+  targetMinutes: number;
+  targetLoad: number;
+  sessions: PlannedSession[];
+  rationale?: string;
+}
+
+export interface AvailabilitySlot {
+  /** 0 = lunes … 6 = domingo */
+  weekday: number;
+  startTime: string; // 'HH:mm'
+  endTime: string;
+}
+
+export interface WeekStatus {
+  minutesDone: number;
+  loadDone: number;
+  adherence: number; // 0..1 (sesiones done / sesiones vencidas)
+  remainingSessions: PlannedSession[];
+}
+
+export interface Constraints {
+  availableDates: ISODate[];
+  maxWeeklyLoad: number;
+  minRestDays: number;
+  maxConsecutiveHardDays: number;
+}
+
+export interface Violation {
+  rule: string;
+  message: string;
+  sessionIndex?: number;
+}
+
+export type ValidationResult = { ok: true } | { ok: false; violations: Violation[] };

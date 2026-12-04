@@ -1,0 +1,33 @@
+# CLAUDE.md — Coach Deportivo
+
+## Qué es
+PWA que planifica la semana deportiva (natación, tenis, …), registra check-ins y
+replanifica según cumplimiento. Lee `docs/ARCHITECTURE.md` antes de cambios grandes.
+
+## Estructura
+- `apps/web` — Next.js (App Router) + Tailwind. UI, API routes, cron endpoints.
+- `packages/core` — motor de reglas y métricas. **Puro: sin I/O, sin fetch, sin DB.**
+- `packages/agent` — tools y loop del agente (Claude API).
+- `supabase/migrations` — SQL. Nunca editar una migración ya aplicada; crear una nueva.
+- `docs/` — arquitectura, modelo de datos, agente, ADRs, roadmap.
+
+## Reglas del proyecto
+- Un plan SOLO se guarda si pasa `validatePlan()` de `@coach/core`. Sin excepciones.
+- Toda lógica numérica (carga, progresión, métricas) va en `packages/core` con tests.
+- El agente nunca recibe la service role key ni escribe a DB directamente: usa handlers.
+- Textos de UI y respuestas del agente: español de Chile.
+- Código, nombres de variables y commits: inglés.
+
+## Comandos
+- `pnpm install`
+- `pnpm dev` — app web
+- `pnpm test` — Vitest en todos los paquetes
+- `pnpm lint` / `pnpm typecheck`
+
+## Forma de trabajo
+- Usar *plan mode* antes de cada fase del `docs/ROADMAP.md`.
+- En `packages/core`: escribir tests primero (subagente `test-writer`).
+- Antes de commitear cambios relevantes: pedir revisión al subagente `code-reviewer`.
+- Decisiones de arquitectura nuevas → agregar un ADR en `docs/adr/`.
+- El dueño del proyecto quiere aprender: explica el porqué de las decisiones
+  y prefiere avanzar en pasos pequeños y revisables.
