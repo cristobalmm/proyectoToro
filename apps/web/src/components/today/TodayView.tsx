@@ -2,6 +2,7 @@
 
 import { useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
+import { BottomNav } from "@/components/nav/BottomNav";
 import { CourtProgress } from "@/components/progress/CourtProgress";
 import { PoolProgress } from "@/components/progress/PoolProgress";
 import { honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
@@ -70,7 +71,7 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
 
   return (
     <div data-sport={m.theme} className="min-h-dvh bg-page text-ink transition-colors duration-[400ms]">
-      <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col">
+      <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col pb-24">
         <header className="flex items-end justify-between gap-3 px-6 pt-12">
           <div className="min-w-0 flex-1">
             <p className="text-sm text-muted">{dateLabel}</p>
@@ -163,6 +164,7 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
         </div>
         {preview && <p className="mx-6 mb-8 mt-3 text-center text-xs text-muted">Vista previa con datos de ejemplo.</p>}
       </main>
+      <BottomNav />
     </div>
   );
 }
