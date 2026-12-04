@@ -1,6 +1,6 @@
 # ADR 0003 — Calendario como fuente principal de disponibilidad
 
-**Estado:** Aceptado (actualizado: fuente principal = Outlook)
+**Estado:** Aceptado (actualizado: iCloud + Outlook UC vía .ics)
 
 ## Contexto
 El plan tiene que respetar la vida real del usuario. Que un bloque esté ocupado no basta:
@@ -10,13 +10,24 @@ no solo que tiene una hora tomada.
 ## Decisión
 1. **Calendario en modo solo lectura**, sincronizado periódicamente (cron + al abrir la app),
    detrás de una interfaz `CalendarProvider` con adaptadores:
-   - `outlook` (**fase 2, principal**): Microsoft Graph API (`Calendars.Read`, OAuth).
-     El usuario ve su calendario en la app Calendario del iPhone, pero los eventos
-     viven en su cuenta de Outlook: se leen en la fuente, no en el iPhone.
-   - `ics` (opcional, arranque rápido): URL de calendario publicado (.ics) desde Outlook.
-     Sin OAuth, pero la URL da acceso a quien la tenga: se guarda cifrada y es de solo lectura.
-   - `google` / `icloud` (si en el futuro hace falta). iCloud no tiene API oficial de
-     calendario (solo CalDAV con contraseña de app), y EventKit exige app nativa.
+   El usuario ve todo en la app Calendario del iPhone, pero sus eventos viven en **dos cuentas**:
+   - **iCloud**: eventos personales (la fuente principal, los agrega él).
+   - **Outlook institucional (UC)**: reuniones de la universidad.
+   Se leen en la fuente, no en el iPhone (una PWA no puede usar EventKit).
+
+   | Adaptador | Fase | Uso |
+   |---|---|---|
+   | `ics` | **2 (MVP)** | Un solo adaptador para ambas cuentas: enlace de calendario público de iCloud y calendario publicado (.ics) de Outlook. Solo lectura, sin OAuth |
+   | `caldav` | Después | iCloud vía CalDAV con contraseña específica de app, si se quiere evitar el enlace público |
+   | `outlook` (Microsoft Graph) | Después | Solo si la UC permite que apps externas pidan acceso (cuentas institucionales suelen requerir aprobación del administrador) |
+
+   **Seguridad de los enlaces .ics**: el enlace es un secreto (quien lo tenga ve el calendario).
+   Se guarda cifrado, nunca se muestra completo en la UI y el usuario puede regenerarlo
+   en iCloud/Outlook si se filtra.
+
+   **Categoría por defecto por calendario**: cada calendario conectado puede tener una categoría
+   base (ej. calendario UC → `busy`), lo que ahorra clasificaciones con IA. Los eventos con
+   palabras clave (examen, vacaciones, viaje) igual se clasifican individualmente.
    Se leen **todos los calendarios que el usuario marque** en la configuración, no solo el principal.
 2. **El LLM clasifica cada evento en una categoría** (salida estructurada); el motor de reglas
    usa la categoría. El LLM *no* decide el plan a partir del calendario directamente.

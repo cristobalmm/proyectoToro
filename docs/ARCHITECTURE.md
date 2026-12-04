@@ -37,7 +37,7 @@ flowchart LR
 
     LLM[[Claude API]]
     PUSH[[Web Push]]
-    GCAL[[Outlook Calendar<br/>Microsoft Graph · fase 2]]
+    GCAL[[iCloud + Outlook UC<br/>enlaces .ics · fase 2]]
 
     UI --> API
     API --> CORE
