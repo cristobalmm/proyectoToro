@@ -1,4 +1,10 @@
 import type { Metadata, Viewport } from "next";
+// Fuentes self-hosted (sin depender de Google en tiempo de build): ADR 0007.
+import "@fontsource/big-shoulders-display/700";
+import "@fontsource/big-shoulders-display/800";
+import "@fontsource/instrument-sans/400";
+import "@fontsource/instrument-sans/500";
+import "@fontsource/instrument-sans/600";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,7 +15,7 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#0f766e",
+  themeColor: "#0b3a53",
 };
 
 export default function RootLayout({
@@ -17,9 +23,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="es-CL">
-      <body className="min-h-dvh bg-neutral-50 text-neutral-900 antialiased">
-        {children}
-      </body>
+      <body className="min-h-dvh font-sans antialiased">{children}</body>
     </html>
   );
 }
