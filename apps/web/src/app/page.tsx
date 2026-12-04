@@ -1,18 +1,34 @@
+import { AccountMenu } from "@/components/account/AccountMenu";
 import { TodayView } from "@/components/today/TodayView";
+import { isSupabaseConfigured } from "@/lib/env";
 import { MOCK_WEEKS } from "@/lib/mock-week";
+import { createClient } from "@/lib/supabase/server";
 
 type Props = {
   searchParams: Promise<{ demo?: string }>;
 };
 
 /**
- * Pantalla Hoy — vista previa del diseño (ADR 0007).
- * `?demo=tennis` carga una semana donde manda el tenis.
- * El tema NO se elige a mano: TodayView lo calcula con `dominantSport` de @coach/core.
+ * Pantalla Hoy.
+ * Fase 1a: ya exige sesión (middleware) y saluda con el perfil real, leído con RLS.
+ * La semana sigue siendo de ejemplo hasta la fase 1c. `?demo=tennis` muestra la semana de tenis.
  */
 export default async function Home({ searchParams }: Props) {
   const { demo } = await searchParams;
   const week = demo === "tennis" ? MOCK_WEEKS.tennis : MOCK_WEEKS.swimming;
 
-  return <TodayView week={week} dateLabel="Viernes 4 de diciembre" />;
+  let account = null;
+  if (isSupabaseConfigured()) {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      // RLS garantiza que esta consulta solo puede devolver el perfil del usuario actual.
+      const { data: profile } = await supabase.from("profiles").select("display_name").eq("id", user.id).single();
+      account = <AccountMenu name={profile?.display_name ?? user.email ?? ""} />;
+    }
+  }
+
+  return <TodayView week={week} dateLabel="Viernes 4 de diciembre" account={account} />;
 }
