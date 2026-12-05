@@ -1,10 +1,13 @@
 "use client";
 
-import { useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
 import { BottomNav } from "@/components/nav/BottomNav";
 import { CourtProgress } from "@/components/progress/CourtProgress";
 import { PoolProgress } from "@/components/progress/PoolProgress";
+import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
+import { adjustmentLabel } from "@/lib/plan/day-adjust";
+import { DaySheet } from "./DaySheet";
 import { honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
 import { themeInfo } from "@/lib/sport-theme";
 
@@ -69,6 +72,16 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
     });
   };
 
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  const openDayView = m.days.find((d) => d.date === openDay && d.editable) ?? null;
+  // Al cerrar la hoja, el foco vuelve al día que se tocó (la hoja se desmonta).
+  const closeSheet = useCallback(() => {
+    setOpenDay((date) => {
+      if (date) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${date}"]`)?.focus());
+      return null;
+    });
+  }, []);
+
   return (
     <div data-sport={m.theme} className="min-h-dvh bg-page text-ink transition-colors duration-[400ms]">
       <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col pb-24">
@@ -92,20 +105,49 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
           {honestText(m)}
         </p>
 
-        <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana">
-          {m.days.map((d) => (
-            <li
-              key={d.date}
-              aria-current={d.isToday ? "date" : undefined}
-              className={`flex h-[62px] flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
-                d.isToday ? "border-ink bg-day-active" : "border-line bg-white"
-              }`}
-            >
-              <span className="text-xs font-semibold text-muted">{d.letter}</span>
-              <span className={`size-3.5 rounded-full border-2 ${DOT[d.status]}`} />
-              <span className="sr-only">{DAY_LABEL[d.status]}</span>
-            </li>
-          ))}
+        <p id="days-hint" className="sr-only">Toca un día desde hoy para ajustarlo.</p>
+        <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana" aria-describedby="days-hint">
+          {m.days.map((d) => {
+            const cell = `relative flex h-[62px] w-full flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
+              d.isToday ? "border-ink bg-day-active" : "border-line bg-white"
+            }`;
+            const content = (
+              <>
+                <span className="text-xs font-semibold text-muted" aria-hidden="true">
+                  {d.letter}
+                </span>
+                <span className={`size-3.5 rounded-full border-2 ${DOT[d.status]}`} />
+                {/* Marca de ajuste: un punto que no depende solo del color (borde oscuro) */}
+                {d.adjustment && d.adjustment.choice !== "none" && (
+                  <span className="absolute right-1 top-1 size-2 rounded-full border border-[#8a5a00] bg-achievement" aria-hidden="true" />
+                )}
+                <span className="sr-only">
+                  {`${weekdayNameEs(d.date)}: ${DAY_LABEL[d.status]}`}
+                  {d.adjustment && d.adjustment.choice !== "none" ? `. Ajuste: ${adjustmentLabel(d.adjustment)}` : ""}
+                </span>
+              </>
+            );
+            return (
+              <li key={d.date}>
+                {d.editable ? (
+                  <button
+                    type="button"
+                    data-day={d.date}
+                    onClick={() => setOpenDay(d.date)}
+                    className={`${cell} active:scale-[0.96]`}
+                    aria-haspopup="dialog"
+                    aria-current={d.isToday ? "date" : undefined}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div className={cell} aria-current={d.isToday ? "date" : undefined}>
+                    {content}
+                  </div>
+                )}
+              </li>
+            );
+          })}
         </ol>
 
         {m.todaySessions.length === 0 ? (
@@ -164,7 +206,22 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
         </div>
         {preview && <p className="mx-6 mb-8 mt-3 text-center text-xs text-muted">Vista previa con datos de ejemplo.</p>}
       </main>
+      {openDayView && (
+        <DaySheet
+          key={openDayView.date}
+          day={{
+            date: openDayView.date,
+            title: longDateEs(openDayView.date),
+            adjustment: openDayView.adjustment,
+            canIncludePrevDay: m.days.some((x) => x.editable && x.date < openDayView.date),
+            derivedFromLabel: openDayView.derivedFrom ? weekdayNameEs(openDayView.derivedFrom) : undefined,
+          }}
+          preview={Boolean(preview)}
+          onClose={closeSheet}
+        />
+      )}
       <BottomNav />
     </div>
   );
 }
+

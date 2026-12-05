@@ -1,10 +1,11 @@
-import { weekStartOf, type SessionLog } from "@coach/core";
+import { addDays, weekStartOf, type SessionLog } from "@coach/core";
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { TodayView } from "@/components/today/TodayView";
 import { isSupabaseConfigured } from "@/lib/env";
 import { longDateEs, todayIn } from "@/lib/plan/dates";
 import { syncCalendars } from "@/lib/calendar/sync";
+import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { previewModel } from "@/lib/plan/preview";
 import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
@@ -57,7 +58,7 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("planned_sessions(id, date, sport_id, duration_min, intensity, status)")
@@ -66,9 +67,18 @@ export default async function Home({ searchParams }: Props) {
       .maybeSingle(),
     supabase.from("session_logs").select("date, sport_id, duration_min, rpe").gte("date", weekStart).lte("date", today),
     supabase.from("sports").select("id, name"),
+    // Ajustes hechos tocando un día (ADR 0014): el día elegido es date_to.
+    supabase
+      .from("context_overrides")
+      .select("date_from, date_to, anchor_date, away, available_facilities, load, no_training")
+      .eq("source", "tap")
+      .gte("date_to", weekStart)
+      .lte("date_to", addDays(weekStart, 6))
+      .order("created_at")
+      .order("id"),
   ]);
-  if (planRes.error || logsRes.error || sportsRes.error) {
-    console.error("[home] error al leer", planRes.error ?? logsRes.error ?? sportsRes.error);
+  if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error) {
+    console.error("[home] error al leer", planRes.error ?? logsRes.error ?? sportsRes.error ?? adjustRes.error);
     return <ErrorState message="No se pudo cargar tu semana. Recarga la página." />;
   }
 
@@ -87,7 +97,10 @@ export default async function Home({ searchParams }: Props) {
   }));
   const sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
 
-  const model = buildTodayModel({ weekStart, today, goal: profile.weekly_minutes_goal, sessions, logs, sportNames });
+  const { byDay, derivedFrom } = adjustmentsOfWeek((adjustRes.data ?? []) as StoredRow[]);
+  const model = buildTodayModel({
+    weekStart, today, goal: profile.weekly_minutes_goal, sessions, logs, sportNames, adjustments: byDay, derivedFrom,
+  });
   return (
     <TodayView
       model={model}

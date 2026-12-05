@@ -35,3 +35,20 @@ sobre lo que dice el calendario.
 - Una prueba de propiedad (`plan.test.ts`) comprueba con 3.000 semanas al azar que todo plan generado pasa
   `validatePlan`, y acepta `PROPERTY_RUNS` y `PROPERTY_SEED` para correr más casos.
 - Falta una columna para "no puedo entrenar" en `context_overrides` (migración de la fase 2c-2).
+
+## Cómo se guarda un ajuste tocando un día (fase 2c-2)
+- Cada ajuste se guarda como filas **de un solo día** en `context_overrides`, con `source = 'tap'` y
+  `anchor_date` = el día que se tocó. "Carga normal + víspera" son dos filas con el mismo `anchor_date`.
+- `save_day_adjustment(fecha, filas)` (security definer, valida todo) reemplaza en una transacción las filas
+  de ese `anchor_date`, con un candado por usuario, y marca `profiles.calendar_changed_at`. Así la próxima carga
+  rehace el plan aunque la replanificación de ese momento falle (mismo mecanismo que el calendario, ADR 0013).
+- **Prioridad**: se aplica primero lo derivado de otro día (la víspera) y después lo elegido directamente para
+  cada día. Por ejemplo, un "Día pesado" puesto en el miércoles manda sobre la víspera de un "Carga normal" del
+  jueves, aunque el jueves se guarde después.
+- Solo se ajustan días desde hoy hasta el domingo. La víspera se ofrece solo si no es un día pasado.
+- Restricciones en la base: lugares solo `pool`/`court`, origen `tap`/`chat`, filas `tap` de un día con
+  `anchor_date`, y un índice único `(user_id, anchor_date, date_to)` para `tap`.
+- Los ajustes se **combinan por campo** (no se reemplaza el día entero): "En casa" el miércoles más la víspera de
+  "Carga normal" del jueves dejan el miércoles en casa y sin restricción de intensidad.
+- Carrera conocida (la misma del ADR 0013): si otro proceso está armando un plan justo mientras se guarda un ajuste,
+  ese ajuste puede quedar sin aplicar hasta el próximo cambio. Se cerraría guardando en el plan la marca leída.

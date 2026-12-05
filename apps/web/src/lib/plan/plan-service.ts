@@ -2,6 +2,7 @@ import "server-only";
 import {
   addDays,
   applyCalendar,
+  applyOverrides,
   dayContexts,
   datesOfWeek,
   generatePlan,
@@ -18,6 +19,7 @@ import {
   type SessionLog,
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
+import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
@@ -90,7 +92,7 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
   const calFrom = zonedToInstant(weekStart, 0, tz).toISOString();
   const calTo = zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString();
 
-  const [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes] = await Promise.all([
+  const [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes, overridesRes] = await Promise.all([
     admin.from("user_sports").select("sport_id, typical_duration_min, preference").eq("user_id", userId),
     admin.from("availability").select("weekday, start_time, end_time").eq("user_id", userId),
     admin
@@ -113,8 +115,17 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
       .eq("user_id", userId)
       .lt("starts_at", calTo)
       .gt("ends_at", calFrom),
+    // Ajustes del usuario que tocan la semana, en orden de creación (gana el último: ADR 0014).
+    admin
+      .from("context_overrides")
+      .select("date_from, date_to, anchor_date, away, available_facilities, load, no_training")
+      .eq("user_id", userId)
+      .lte("date_from", addDays(weekStart, 6))
+      .gte("date_to", weekStart)
+      .order("created_at")
+      .order("id"),
   ]);
-  for (const r of [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes]) if (r.error) throw r.error;
+  for (const r of [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
 
   const goal: number = profileRes.data!.weekly_minutes_goal;
   const sports = (sportsRes.data ?? [])
@@ -143,7 +154,11 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
   const events = (eventsRes.data ?? []).map((e) =>
     toDayEvent({ allDay: e.all_day, startsAt: e.starts_at, endsAt: e.ends_at, category: e.category as EventCategory }, tz),
   );
-  const contexts = dayContexts(events, datesOfWeek(weekStart));
+  const contexts = applyOverrides(
+    dayContexts(events, datesOfWeek(weekStart)),
+    // Lo derivado de otro día primero; lo elegido para cada día después (gana): ADR 0014.
+    toEngineOverrides((overridesRes.data ?? []) as StoredRow[]),
+  );
   // applyCalendar deriva de los requisitos qué deportes necesitan lugar y cuáles caben fuera de casa
   // (una sola fuente para el generador y para validatePlan).
   const catalog = (catalogRes.data ?? []).map((s) => ({ sportId: s.id as string, requirements: (s.requirements as string[]) ?? [] }));
@@ -169,7 +184,7 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
       effectiveTrigger === "initial"
         ? "Plan inicial: sesiones repartidas en tus días disponibles, alternando deportes, con al menos un día de descanso."
         : effectiveTrigger === "calendar_changed"
-          ? "Plan actualizado desde hoy por cambios en tu calendario."
+          ? "Plan actualizado desde hoy por cambios en tu calendario o en tus ajustes."
           : "Plan actualizado desde hoy por cambios en tu configuración.",
     p_sessions: sessions,
     p_trigger: effectiveTrigger,
