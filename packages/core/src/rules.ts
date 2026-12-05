@@ -125,7 +125,16 @@ export function nextWeekTargets(
   throw new Error("not implemented");
 }
 
-type AggregateCheck = { rule: string; message: string; fails: (sessions: PlannedSession[]) => boolean };
+type AggregateCheck = {
+  rule: string;
+  message: string;
+  fails: (sessions: PlannedSession[]) => boolean;
+  /**
+   * Si el pasado YA viola la regla: ¿las sesiones futuras la empeoran? Por defecto, cualquier sesión futura empeora.
+   * Así lo ya hecho nunca bloquea planificar el resto de la semana con sesiones que no agravan el problema.
+   */
+  worsens?: (past: PlannedSession[], future: PlannedSession[]) => boolean;
+};
 
 /**
  * Única puerta de entrada para guardar un plan (CLAUDE.md). Recibe TODAS las sesiones de la semana.
@@ -173,7 +182,7 @@ export function validatePlan(sessions: PlannedSession[], constraints: Constraint
       if (s.intensity === "hard" && noHard.has(s.date)) {
         violations.push({ rule: "no_hard_day", message: `El ${s.date} tienes evaluación cerca: nada intenso.`, sessionIndex: i });
       }
-      if (away.has(s.date) && placeBound.has(s.sportId)) {
+      if (away.has(s.date) && placeBound.has(s.sportId) && !(constraints.awayAllowedSports?.[s.date] ?? []).includes(s.sportId)) {
         violations.push({ rule: "away_from_home", message: `El ${s.date} estás fuera de casa.`, sessionIndex: i });
       }
     }
@@ -190,6 +199,8 @@ export function validatePlan(sessions: PlannedSession[], constraints: Constraint
       rule: "not_enough_rest_days",
       message: `Se necesita al menos ${constraints.minRestDays} día de descanso.`,
       fails: (list) => 7 - new Set(list.map((s) => s.date)).size < constraints.minRestDays,
+      // Empeora solo si ocupa un día que hoy está libre.
+      worsens: (past, future) => future.some((f) => !past.some((p) => p.date === f.date)),
     },
     {
       rule: "too_many_consecutive_hard_days",
@@ -203,6 +214,8 @@ export function validatePlan(sessions: PlannedSession[], constraints: Constraint
         }
         return false;
       },
+      // Una sesión moderada no alarga una racha de días intensos.
+      worsens: (_past, future) => future.some((f) => f.intensity === "hard"),
     },
     {
       rule: "load_exceeds_max",
@@ -217,13 +230,19 @@ export function validatePlan(sessions: PlannedSession[], constraints: Constraint
           const day = list.filter((s) => s.date === d);
           return day.length > RULES.maxSessionsPerDay || day.reduce((m, s) => m + s.durationMin, 0) > RULES.maxDailyMinutes;
         }),
+      // Empeora solo si agrega algo a un día que ya está sobre el límite.
+      worsens: (past, future) =>
+        future.some((f) => {
+          const day = past.filter((p) => p.date === f.date);
+          return day.length >= RULES.maxSessionsPerDay || day.reduce((m, s) => m + s.durationMin, 0) + f.durationMin > RULES.maxDailyMinutes;
+        }),
     },
   ];
 
   for (const c of checks) {
     if (!c.fails(active)) continue;
-    // Si el pasado ya la viola, solo se acepta si no se agrega nada futuro.
-    if (c.fails(past) && future.length === 0) continue;
+    // Si el pasado ya la viola, se acepta mientras lo futuro no la empeore.
+    if (c.fails(past) && !(c.worsens ? c.worsens(past, future) : future.length > 0)) continue;
     violations.push({ rule: c.rule, message: c.message });
   }
 

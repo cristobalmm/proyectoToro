@@ -49,6 +49,46 @@ export interface DayContext {
   exam: boolean;
   /** Bloques ocupados ese día, ordenados y sin solaparse. */
   busy: BusyBlock[];
+  /** Lugares disponibles estando fuera de casa (ajuste del usuario), ej. ["pool"]. */
+  facilities: string[];
+  /** El usuario dijo que ese día no puede entrenar. */
+  blocked: boolean;
+}
+
+/** Ajuste del usuario para un rango de fechas (tabla `context_overrides`, ADR 0006). `null`/ausente = no cambia. */
+export interface DayOverride {
+  dateFrom: ISODate;
+  dateTo: ISODate;
+  away?: boolean | null;
+  facilities?: string[] | null;
+  load?: "normal" | "high" | null;
+  noTraining?: boolean | null;
+}
+
+/**
+ * Aplica los ajustes del usuario sobre el contexto del calendario (el usuario manda).
+ * Se aplican en orden: si dos ajustes tocan el mismo campo del mismo día, gana el último.
+ */
+export function applyOverrides(contexts: Record<ISODate, DayContext>, overrides: DayOverride[]): Record<ISODate, DayContext> {
+  const out: Record<ISODate, DayContext> = {};
+  for (const [d, c] of Object.entries(contexts)) out[d] = { ...c, busy: c.busy.map((b) => ({ ...b })), facilities: [...c.facilities] };
+  for (const o of overrides) {
+    if (!isIsoDate(o.dateFrom) || !isIsoDate(o.dateTo) || o.dateTo < o.dateFrom) continue;
+    for (const [d, c] of Object.entries(out)) {
+      if (d < o.dateFrom || d > o.dateTo) continue;
+      if (o.away != null) c.away = o.away;
+      if (o.facilities != null) c.facilities = [...o.facilities];
+      if (o.load === "normal") {
+        // "Examen, pero no sobrecargado": se anulan los efectos de evaluación ese día.
+        c.noHard = false;
+        c.exam = false;
+      } else if (o.load === "high") {
+        c.noHard = true;
+      }
+      if (o.noTraining != null) c.blocked = o.noTraining;
+    }
+  }
+  return out;
 }
 
 const DAY_MIN = 24 * 60;
@@ -145,7 +185,7 @@ function mergeBlocks(blocks: BusyBlock[]): BusyBlock[] {
 /** Contexto de cada fecha pedida. Las fechas sin eventos tienen un contexto vacío. */
 export function dayContexts(events: DayEvent[], dates: ISODate[]): Record<ISODate, DayContext> {
   const ctx: Record<ISODate, DayContext> = {};
-  for (const d of dates) ctx[d] = { away: false, noHard: false, exam: false, busy: [] };
+  for (const d of dates) ctx[d] = { away: false, noHard: false, exam: false, busy: [], facilities: [], blocked: false };
   const at = (d: ISODate) => ctx[d];
   const valid = dates.filter(isIsoDate).sort();
   if (valid.length === 0) return ctx;
@@ -190,13 +230,17 @@ export function hasExamWeek(contexts: Record<ISODate, DayContext>): boolean {
  *   dentro de alguna franja disponible de ese día de la semana;
  * - multiplica la carga máxima por `RULES.examWeekLoadFactor` si hay examen en la semana;
  * - completa `awayDates` y `noHardDates` (solo fechas de la semana de `constraints`).
+ * - quita los días que el usuario marcó como "no puedo entrenar" (`blocked`);
+ * - con `sports`, deriva `placeBoundSports` (necesitan piscina/cancha) y `awayAllowedSports`
+ *   (los que sí se pueden hacer un día fuera de casa con esos lugares disponibles, ADR 0014).
  * Debe recibir las restricciones recién salidas de `getConstraints`: aplicarla dos veces
- * reduciría la carga dos veces.
+ * reduciría la carga dos veces (y uniría listas de más).
  */
 export function applyCalendar(
   constraints: Constraints,
   contexts: Record<ISODate, DayContext>,
   availability: AvailabilitySlot[],
+  sports: { sportId: SportId; requirements?: readonly string[] }[] = [],
 ): Constraints {
   const week = new Set(datesOfWeek(constraints.weekStart));
   const inWeek = Object.entries(contexts).filter(([d]) => week.has(d));
@@ -228,9 +272,21 @@ export function applyCalendar(
   const exam = inWeek.some(([, c]) => c.exam);
   const union = (base: ISODate[] | undefined, add: ISODate[]) => [...new Set([...(base ?? []), ...add])].sort();
 
+  // Fuera de casa con lugares disponibles (ajuste del usuario): deportes con lugar que sí se pueden hacer.
+  const placesOf = (reqs: readonly string[] | undefined) => (reqs ?? []).filter((r) => PLACE_REQUIREMENTS.has(r));
+  const placeSports = sports.filter((s) => placesOf(s.requirements).length > 0);
+  const awayAllowedSports: Record<ISODate, SportId[]> = { ...(constraints.awayAllowedSports ?? {}) };
+  for (const [d, c] of inWeek) {
+    if (!c.away || c.facilities.length === 0) continue;
+    const ok = placeSports.filter((s) => placesOf(s.requirements).every((r) => c.facilities.includes(r))).map((s) => s.sportId);
+    if (ok.length > 0) awayAllowedSports[d] = [...new Set([...(awayAllowedSports[d] ?? []), ...ok])];
+  }
+
   return {
     ...constraints,
-    availableDates: constraints.availableDates.filter(hasRoom),
+    availableDates: constraints.availableDates.filter((d) => !contexts[d]?.blocked && hasRoom(d)),
+    placeBoundSports: [...new Set([...(constraints.placeBoundSports ?? []), ...placeSports.map((s) => s.sportId)])],
+    awayAllowedSports,
     maxWeeklyLoad: exam ? Math.round(constraints.maxWeeklyLoad * RULES.examWeekLoadFactor) : constraints.maxWeeklyLoad,
     awayDates: union(constraints.awayDates, inWeek.filter(([, c]) => c.away).map(([d]) => d)),
     noHardDates: union(constraints.noHardDates, inWeek.filter(([, c]) => c.noHard).map(([d]) => d)),

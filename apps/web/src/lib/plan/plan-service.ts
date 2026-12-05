@@ -8,7 +8,6 @@ import {
   getConstraints,
   isActive,
   loadHistory,
-  placeBoundSportsOf,
   plannedLoad,
   validatePlan,
   weekMinutes,
@@ -145,12 +144,10 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
     toDayEvent({ allDay: e.all_day, startsAt: e.starts_at, endsAt: e.ends_at, category: e.category as EventCategory }, tz),
   );
   const contexts = dayContexts(events, datesOfWeek(weekStart));
-  const constraints = {
-    ...applyCalendar(getConstraints(slots, history, weekStart, today, goal), contexts, slots),
-    placeBoundSports: placeBoundSportsOf(
-      (catalogRes.data ?? []).map((s) => ({ sportId: s.id as string, requirements: (s.requirements as string[]) ?? [] })),
-    ),
-  };
+  // applyCalendar deriva de los requisitos qué deportes necesitan lugar y cuáles caben fuera de casa
+  // (una sola fuente para el generador y para validatePlan).
+  const catalog = (catalogRes.data ?? []).map((s) => ({ sportId: s.id as string, requirements: (s.requirements as string[]) ?? [] }));
+  const constraints = applyCalendar(getConstraints(slots, history, weekStart, today, goal), contexts, slots, catalog);
   const fresh = generatePlan({ goal, minutesAlreadyDone: minutesDone, sports, constraints, existingSessions: kept });
 
   const sessions: PlannedSession[] = [...kept, ...fresh];
