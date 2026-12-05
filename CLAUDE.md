@@ -7,12 +7,13 @@ replanifica según cumplimiento. Lee `docs/ARCHITECTURE.md` antes de cambios gra
 ## Estructura
 - `apps/web` — Next.js (App Router) + Tailwind. UI, API routes, cron endpoints.
 - `packages/core` — motor de reglas y métricas. **Puro: sin I/O, sin fetch, sin DB.**
-- `packages/agent` — tools y loop del agente (Claude API).
+- `packages/agent` — tools y loop del agente (proveedor de LLM gratuito tras un adaptador; ADR 0015).
 - `supabase/migrations` — SQL. Nunca editar una migración ya aplicada; crear una nueva.
   Toda tabla nueva: RLS + políticas + `GRANT` mínimos en la misma migración (ADR 0008).
 - `docs/` — arquitectura, modelo de datos, agente, ADRs, roadmap.
 
 ## Reglas del proyecto
+- Costo cero: nada que cobre por uso (ADR 0015). La app debe funcionar completa sin el agente.
 - Un plan SOLO se guarda si pasa `validatePlan()` de `@coach/core`. Sin excepciones.
 - Toda lógica numérica (carga, progresión, métricas) va en `packages/core` con tests.
 - El agente nunca recibe la secret key de Supabase ni escribe a DB directamente: usa handlers.
