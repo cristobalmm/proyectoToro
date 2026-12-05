@@ -35,7 +35,7 @@ flowchart LR
         DB[(PostgreSQL)]
     end
 
-    LLM[[Claude API]]
+    LLM[[LLM gratuito (Groq) tras adaptador · ADR 0015]]
     PUSH[[Web Push]]
     GCAL[[iCloud + Outlook UC<br/>enlaces .ics · fase 2]]
 
@@ -133,9 +133,9 @@ Reglas iniciales (configurables en `core/src/rules.ts`):
 
 ## 6. Seguridad y privacidad
 - Supabase **RLS**: cada usuario solo lee/escribe sus filas (`user_id = auth.uid()`).
-- `ANTHROPIC_API_KEY` y `SUPABASE_SECRET_KEY` solo en el servidor (variables de Vercel).
+- `GROQ_API_KEY` y `SUPABASE_SECRET_KEY` solo en el servidor (variables de Vercel).
 - Endpoints de cron protegidos con `CRON_SECRET`.
-- Límite de mensajes de chat por usuario/día para controlar costo de tokens.
+- Límite de mensajes de chat por usuario/día para no agotar el plan gratuito del proveedor (ADR 0015).
 
 ## 7. Observabilidad
 - Cada ejecución del agente guarda en `agent_runs`: tokens de entrada/salida, tools llamadas,
