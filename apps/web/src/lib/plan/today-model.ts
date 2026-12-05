@@ -1,3 +1,4 @@
+import type { DayAdjustment } from "./day-adjust";
 import {
   datesOfWeek,
   dominantSport,
@@ -10,7 +11,18 @@ import { themeFor, type SportTheme } from "@/lib/sport-theme";
 import { weekdayNameEs } from "./dates";
 
 export type DayStatus = "done" | "missed" | "planned" | "rest";
-export type DayView = { date: string; letter: string; status: DayStatus; isToday: boolean };
+export type DayView = {
+  date: string;
+  letter: string;
+  status: DayStatus;
+  isToday: boolean;
+  /** Se puede ajustar (hoy o después, dentro de la semana). */
+  editable: boolean;
+  /** Ajuste del usuario para ese día, si hay. */
+  adjustment?: DayAdjustment;
+  /** Si ese día tiene un ajuste derivado de otro (la víspera de "Carga normal"), el día de origen. */
+  derivedFrom?: string;
+};
 export type SessionView = {
   id: string;
   title: string;
@@ -44,8 +56,11 @@ export function buildTodayModel(input: {
   sessions: PlanSessionRow[];
   logs: SessionLog[];
   sportNames: Record<string, string>;
+  adjustments?: Record<string, DayAdjustment>;
+  derivedFrom?: Record<string, string>;
 }): TodayModel {
   const { weekStart, today, goal, sessions, logs, sportNames } = input;
+  const adjustments = input.adjustments ?? {};
   const minutes = weekMinutes(logs, weekStart, today);
   const name = (id: string) => sportNames[id] ?? id;
 
@@ -55,7 +70,7 @@ export function buildTodayModel(input: {
     if (daySessions.some((s) => s.status === "done")) status = "done";
     else if (daySessions.some((s) => s.status === "skipped" || (s.status === "pending" && s.date < today))) status = "missed";
     else if (daySessions.some((s) => s.status === "pending")) status = "planned";
-    return { date, letter: LETTERS[i]!, status, isToday: date === today };
+    return { date, letter: LETTERS[i]!, status, isToday: date === today, editable: date >= today, adjustment: adjustments[date], derivedFrom: input.derivedFrom?.[date] };
   });
 
   // Tema: el deporte con más minutos registrados; sin registros, el con más minutos planificados.
