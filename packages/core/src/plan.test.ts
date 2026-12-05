@@ -1,3 +1,4 @@
+import { applyCalendar, applyOverrides, dayContexts, type DayEvent, type DayOverride } from "./calendar";
 import { placeBoundSportsOf } from "./calendar";
 import { describe, expect, it } from "vitest";
 import { addDays, isIsoDate, weekdayOf, weekStartOf } from "./dates";
@@ -381,5 +382,169 @@ describe("generatePlan — calendario (días fuera de casa)", () => {
     const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports: mixed, constraints: c });
     for (const s of plan) if (AWAY.includes(s.date)) expect(s.sportId).toBe("running");
     expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+});
+
+describe("generatePlan — días fuera con lugar disponible (awayAllowedSports, fase 2c)", () => {
+  const allDays = [0, 1, 2, 3, 4, 5, 6].map(slot);
+  // Semana del lunes 2026-11-30: solo el lunes en casa; el resto fuera. Miércoles y viernes hay piscina.
+  const HOME = MON;
+  const AWAY = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05", "2026-12-06"];
+  const WITH_POOL = ["2026-12-02", "2026-12-04"];
+  const withPool = (goal: number, extra: Partial<Constraints> = {}): Constraints => ({
+    ...getConstraints(allDays, [], MON, MON, goal),
+    awayDates: AWAY,
+    placeBoundSports: ["swimming", "tennis"],
+    awayAllowedSports: Object.fromEntries(WITH_POOL.map((d) => [d, ["swimming"]])),
+    ...extra,
+  });
+  const swimmingOnly = [{ sportId: "swimming", typicalDurationMin: 45 }];
+
+  it("solo natación, todo fuera salvo un día y dos con piscina: usa esos días y pasa validatePlan", () => {
+    const c = withPool(135);
+    const plan = generatePlan({ goal: 135, minutesAlreadyDone: 0, sports: swimmingOnly, constraints: c });
+    expect(plan.every((s) => [HOME, ...WITH_POOL].includes(s.date))).toBe(true);
+    expect(plan.some((s) => WITH_POOL.includes(s.date))).toBe(true);
+    expect(plan).toHaveLength(3);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+
+  it("natación nunca cae en un día fuera sin piscina", () => {
+    const c = withPool(600);
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports: swimmingOnly, constraints: c });
+    const forbidden = AWAY.filter((d) => !WITH_POOL.includes(d));
+    expect(plan.filter((s) => forbidden.includes(s.date))).toEqual([]);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+
+  it("tenis no va en un día fuera que solo permite natación; natación sí puede", () => {
+    const c = withPool(600);
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports, constraints: c });
+    expect(plan.length).toBeGreaterThan(1);
+    for (const s of plan) {
+      if (s.sportId === "tennis") expect(s.date).toBe(HOME);
+      if (s.sportId === "swimming") expect([HOME, ...WITH_POOL]).toContain(s.date);
+    }
+    expect(plan.some((s) => s.sportId === "swimming" && WITH_POOL.includes(s.date))).toBe(true);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+
+  it("solo tenis con piscina en los días fuera: solo planifica en casa", () => {
+    const c = withPool(600);
+    const plan = generatePlan({ goal: 600, minutesAlreadyDone: 0, sports: [{ sportId: "tennis", typicalDurationMin: 60 }], constraints: c });
+    expect(plan.map((s) => s.date)).toEqual([HOME]);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+  });
+});
+
+describe("generatePlan — emparejamiento sesiones ↔ días (revisión 2c-1)", () => {
+  const days5 = ["2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
+  const base = (extra: Partial<Constraints> = {}): Constraints => ({
+    ...getConstraints([0, 1, 2, 3, 4, 5, 6].map((d) => slot(d)), [], "2026-12-07", "2026-12-09", 600),
+    availableDates: days5,
+    ...extra,
+  });
+
+  it("dos deportes con lugar compiten por los mismos días en casa: ninguna sesión queda sin fecha", () => {
+    const c = base({ awayDates: ["2026-12-13"], placeBoundSports: ["tennis", "padel"] });
+    const plan = generatePlan({
+      goal: 600,
+      minutesAlreadyDone: 0,
+      sports: [
+        { sportId: "tennis", typicalDurationMin: 60 },
+        { sportId: "running", typicalDurationMin: 60 },
+        { sportId: "padel", typicalDurationMin: 45 },
+      ],
+      constraints: c,
+    });
+    expect(plan.every((s) => typeof s.date === "string")).toBe(true);
+    expect(validatePlan(plan, c)).toEqual({ ok: true });
+    // El domingo fuera de casa lo puede usar el trote.
+    expect(plan.find((s) => s.date === "2026-12-13")?.sportId ?? "running").toBe("running");
+  });
+
+  it("respeta sesiones existentes junto con días fuera que permiten natación", () => {
+    const c = base({
+      awayDates: ["2026-12-11", "2026-12-12"],
+      placeBoundSports: ["swimming", "tennis"],
+      awayAllowedSports: { "2026-12-11": ["swimming"] },
+    });
+    const done = [{ date: "2026-12-09", sportId: "tennis", durationMin: 60, intensity: "moderate" as const, status: "done" as const }];
+    const plan = generatePlan({
+      goal: 240,
+      minutesAlreadyDone: 60,
+      sports: [{ sportId: "swimming", typicalDurationMin: 45 }, { sportId: "tennis", typicalDurationMin: 60 }],
+      constraints: c,
+      existingSessions: done,
+    });
+    expect(plan.some((s) => s.date === "2026-12-09")).toBe(false);
+    expect(plan.find((s) => s.date === "2026-12-12")).toBeUndefined();
+    expect(plan.filter((s) => s.date === "2026-12-11").every((s) => s.sportId === "swimming")).toBe(true);
+    expect(validatePlan([...done, ...plan], c)).toEqual({ ok: true });
+  });
+});
+
+describe("generatePlan — propiedad: todo plan generado pasa validatePlan", () => {
+  // Generador pseudoaleatorio con semilla fija: si falla, el caso se puede reproducir.
+  const rng = (seed: number) => () => {
+    seed = (seed * 1664525 + 1013904223) % 2 ** 32;
+    return seed / 2 ** 32;
+  };
+
+  // Más casos u otra semilla: PROPERTY_RUNS=30000 PROPERTY_SEED=777 pnpm --filter @coach/core test
+  const RUNS = Number(process.env.PROPERTY_RUNS ?? 3000);
+  const SEED = Number(process.env.PROPERTY_SEED ?? 20261205);
+
+  it("semanas al azar con calendario, ajustes y sesiones ya hechas", () => {
+    const r = rng(SEED);
+    const pick = <T,>(xs: T[]) => xs[Math.floor(r() * xs.length)]!;
+    const week = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
+    const catalog = [
+      { sportId: "swimming", requirements: ["pool"], dur: 45 },
+      { sportId: "tennis", requirements: ["court", "partner"], dur: 60 },
+      { sportId: "padel", requirements: ["court"], dur: 60 },
+      { sportId: "running", requirements: [], dur: 30 },
+      { sportId: "bodyweight", requirements: [], dur: 25 },
+    ];
+    for (let n = 0; n < RUNS; n++) {
+      const slots = week.flatMap((_, wd) => (r() < 0.75 ? [slot(wd)] : []));
+      const todayIdx = Math.floor(r() * 7);
+      const today = week[todayIdx]!;
+      const goal = pick([90, 150, 240, 360, 600]);
+      const events: DayEvent[] = [];
+      for (const d of week) {
+        const x = r();
+        if (x < 0.15) events.push({ category: "away", startDate: d, endDate: d, allDay: true });
+        else if (x < 0.22) events.push({ category: "exam", startDate: d, endDate: d, allDay: true });
+        else if (x < 0.3) events.push({ category: "quiz", startDate: d, endDate: d, allDay: true });
+        else if (x < 0.45) events.push({ category: "busy", startDate: d, endDate: d, allDay: false, startMin: 420, endMin: 420 + Math.floor(r() * 900) });
+      }
+      const overrides: DayOverride[] = week
+        .filter(() => r() < 0.2)
+        .map((d) => ({
+          dateFrom: d,
+          dateTo: d,
+          away: r() < 0.5 ? r() < 0.5 : null,
+          facilities: r() < 0.5 ? [pick([["pool"], ["court"], ["pool", "court"], []])].flat() : null,
+          load: pick(["normal", "high", null] as const),
+          noTraining: r() < 0.3 ? true : null,
+        }));
+      const sports = catalog.filter(() => r() < 0.6);
+      if (sports.length === 0) continue;
+      const done = week.slice(0, todayIdx).flatMap((d) =>
+        r() < 0.4 ? [{ date: d, sportId: pick(sports).sportId, durationMin: pick([30, 60, 90]), intensity: pick(["moderate", "hard"] as const), status: "done" as const }] : [],
+      );
+      const contexts = applyOverrides(dayContexts(events, week), overrides);
+      const c = applyCalendar(getConstraints(slots, [], week[0]!, today, goal), contexts, slots, catalog);
+      const plan = generatePlan({
+        goal,
+        minutesAlreadyDone: done.reduce((s, x) => s + x.durationMin, 0),
+        sports: sports.map((s) => ({ sportId: s.sportId, typicalDurationMin: s.dur })),
+        constraints: c,
+        existingSessions: done,
+      });
+      const result = validatePlan([...done, ...plan], c);
+      if (!result.ok) throw new Error(`caso ${n}: ${JSON.stringify(result)}`);
+    }
   });
 });

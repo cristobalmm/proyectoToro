@@ -77,6 +77,8 @@ export interface Constraints {
   noHardDates?: ISODate[];
   /** Deportes que necesitan un lugar propio (piscina, cancha). */
   placeBoundSports?: SportId[];
+  /** En un día fuera de casa, deportes con lugar que SÍ se pueden hacer (ej. el hotel tiene piscina). */
+  awayAllowedSports?: Record<ISODate, SportId[]>;
 }
 
 export interface Violation {

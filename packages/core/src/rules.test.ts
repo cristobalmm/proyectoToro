@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { datesOfWeek } from "./dates";
-import { RULES, validatePlan } from "./rules";
+import { getConstraints, RULES, validatePlan } from "./rules";
 import type { Constraints, PlannedSession, ValidationResult } from "./types";
 
 // Test de ejemplo de la fase 0: confirma que Vitest corre en el monorepo.
@@ -118,5 +118,59 @@ describe("validatePlan — calendario (ADR 0012)", () => {
     it("sin placeBoundSports no hay restricción aunque haya días fuera", () => {
       expect(validatePlan([session(WED)], constraints({ awayDates: [WED] }))).toEqual({ ok: true });
     });
+  });
+
+  describe("away_from_home con awayAllowedSports (fase 2c)", () => {
+    const away = (extra: Partial<Constraints> = {}) =>
+      constraints({ awayDates: [WED, THU], placeBoundSports: ["swimming", "tennis"], awayAllowedSports: { [WED]: ["swimming"] }, ...extra });
+
+    it("natación pendiente en un día fuera que la permite (hay piscina) está ok", () => {
+      expect(validatePlan([session(WED)], away())).toEqual({ ok: true });
+    });
+
+    it("tenis ese mismo día sigue siendo away_from_home", () => {
+      const r = validatePlan([session(WED, { sportId: "tennis" })], away());
+      expect(rules(r)).toContain("away_from_home");
+      if (!r.ok) expect(r.violations.find((v) => v.rule === "away_from_home")).toMatchObject({ sessionIndex: 0 });
+    });
+
+    it("el permiso es por fecha: natación otro día fuera sin permiso sigue siendo away_from_home", () => {
+      expect(rules(validatePlan([session(THU)], away()))).toContain("away_from_home");
+    });
+
+    it("con natación y tenis el mismo día permitido solo para natación, solo marca la sesión de tenis", () => {
+      const r = validatePlan([session(WED), session(WED, { sportId: "tennis" })], away());
+      expect(r.ok).toBe(false);
+      if (!r.ok) {
+        const v = r.violations.filter((x) => x.rule === "away_from_home");
+        expect(v.map((x) => x.sessionIndex)).toEqual([1]);
+      }
+    });
+
+    it("una lista vacía para la fecha no permite nada", () => {
+      expect(rules(validatePlan([session(WED)], away({ awayAllowedSports: { [WED]: [] } })))).toContain("away_from_home");
+    });
+  });
+});
+
+describe("validatePlan — el pasado ya viola una regla (revisión 2c-1)", () => {
+  const C = getConstraints([0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startTime: "07:00", endTime: "22:00" })), [], "2026-12-07", "2026-12-10", 600);
+  const done = (date: string, intensity: "hard" | "moderate" = "hard") => ({ date, sportId: "tennis", durationMin: 30, intensity, status: "done" as const });
+  const todo = (date: string, intensity: "hard" | "moderate" = "moderate") => ({ date, sportId: "running", durationMin: 30, intensity, status: "pending" as const });
+  const hardStreak = [done("2026-12-07"), done("2026-12-08"), done("2026-12-09")];
+
+  it("3 días intensos ya hechos: un trote moderado el sábado se acepta", () => {
+    expect(validatePlan([...hardStreak, todo("2026-12-12")], C)).toEqual({ ok: true });
+  });
+
+  it("…pero otra sesión intensa no", () => {
+    const r = validatePlan([...hardStreak, todo("2026-12-12", "hard")], C);
+    expect(r.ok).toBe(false);
+  });
+
+  it("un día ya sobre el límite no impide planificar otro día, pero no se le puede sumar nada", () => {
+    const heavy = [done("2026-12-08", "moderate"), done("2026-12-08", "moderate"), done("2026-12-08", "moderate")];
+    expect(validatePlan([...heavy, todo("2026-12-11")], C)).toEqual({ ok: true });
+    expect(validatePlan([...heavy, { ...todo("2026-12-08"), status: "pending" as const }], { ...C, fromDate: "2026-12-08" }).ok).toBe(false);
   });
 });

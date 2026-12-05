@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { applyCalendar, classifyEvent, dayContexts, hasExamWeek, normalizeTitle, placeBoundSportsOf } from "./calendar";
-import type { BusyBlock, CalendarRule, DayContext, DayEvent, EventCategory, RawEvent } from "./calendar";
+import { applyCalendar, applyOverrides, classifyEvent, dayContexts, hasExamWeek, normalizeTitle, placeBoundSportsOf } from "./calendar";
+import type { BusyBlock, CalendarRule, DayContext, DayEvent, DayOverride, EventCategory, RawEvent } from "./calendar";
 import { RULES } from "./rules";
 import type { AvailabilitySlot, Constraints } from "./types";
 
 // Semana del lunes 2026-12-07 al domingo 2026-12-13.
 const WEEK = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"];
-const EMPTY: DayContext = { away: false, noHard: false, exam: false, busy: [] };
+const EMPTY: DayContext = { away: false, noHard: false, exam: false, busy: [], facilities: [], blocked: false };
 
 const timed = (title: string): RawEvent => ({ title, allDay: false });
 const allDay = (title: string): RawEvent => ({ title, allDay: true });
@@ -334,7 +334,7 @@ describe("dayContexts", () => {
     expect(c["2026-12-07"]).toEqual({ ...EMPTY, noHard: true });
     expect(c["2026-12-08"]).toEqual({ ...EMPTY, noHard: true });
     expect(c["2026-12-09"]).toEqual({ ...EMPTY, noHard: true });
-    expect(c["2026-12-10"]).toEqual({ away: false, noHard: true, exam: true, busy: [{ startMin: 840, endMin: 900 }] });
+    expect(c["2026-12-10"]).toEqual({ ...EMPTY, noHard: true, exam: true, busy: [{ startMin: 840, endMin: 900 }] });
     expect(c["2026-12-11"]).toEqual(EMPTY);
     expect(c["2026-12-12"]).toEqual({ ...EMPTY, away: true });
     expect(c["2026-12-13"]).toEqual({ ...EMPTY, away: true });
@@ -405,8 +405,8 @@ describe("applyCalendar", () => {
   /** Contextos vacíos para la semana, con cambios puntuales por fecha. */
   const contexts = (overrides: Record<string, Partial<DayContext>> = {}): Record<string, DayContext> => {
     const c: Record<string, DayContext> = {};
-    for (const d of WEEK) c[d] = { ...EMPTY, busy: [] };
-    for (const [d, o] of Object.entries(overrides)) c[d] = { ...EMPTY, busy: [], ...o };
+    for (const d of WEEK) c[d] = { ...EMPTY, busy: [], facilities: [] };
+    for (const [d, o] of Object.entries(overrides)) c[d] = { ...EMPTY, busy: [], facilities: [], ...o };
     return c;
   };
   const busyOn = (date: string, ...blocks: BusyBlock[]) => contexts({ [date]: { busy: blocks } });
@@ -663,3 +663,389 @@ describe("semana de examen que aparece a mitad de semana", () => {
 function datesOfWeekFrom(monday: string): string[] {
   return [0, 1, 2, 3, 4, 5, 6].map((i) => new Date(Date.parse(monday) + i * 864e5).toISOString().slice(0, 10));
 }
+
+// ---------------------------------------------------------------------------
+// Fase 2c — ajustes del usuario por día (ADR 0006 + ADR 0012)
+// ---------------------------------------------------------------------------
+
+/** Contextos frescos de la semana (sin arreglos compartidos), con cambios puntuales por fecha. */
+function weekContexts(changes: Record<string, Partial<DayContext>> = {}): Record<string, DayContext> {
+  const c: Record<string, DayContext> = {};
+  for (const d of WEEK) c[d] = { ...EMPTY, busy: [], facilities: [] };
+  for (const [d, o] of Object.entries(changes)) c[d] = { ...EMPTY, busy: [], facilities: [], ...o };
+  return c;
+}
+const ov = (dateFrom: string, dateTo: string, fields: Omit<DayOverride, "dateFrom" | "dateTo"> = {}): DayOverride => ({
+  dateFrom, dateTo, ...fields,
+});
+
+describe("applyOverrides", () => {
+  const WED = "2026-12-09";
+  const THU = "2026-12-10";
+
+  describe("alcance y pureza", () => {
+    it("no muta los contextos ni los ajustes de entrada", () => {
+      const ctx = weekContexts({ [WED]: { away: true, noHard: true, exam: true, busy: [{ startMin: 600, endMin: 700 }] } });
+      const overrides = [ov(WED, THU, { away: false, facilities: ["pool"], load: "normal", noTraining: true })];
+      const ctxSnap = structuredClone(ctx);
+      const ovSnap = structuredClone(overrides);
+      const r = applyOverrides(ctx, overrides);
+      expect(ctx).toEqual(ctxSnap);
+      expect(overrides).toEqual(ovSnap);
+      expect(r).not.toBe(ctx);
+      expect(r[WED]).not.toBe(ctx[WED]);
+    });
+
+    it("sin ajustes devuelve contextos iguales a los de entrada", () => {
+      const ctx = weekContexts({ [WED]: { away: true, exam: true, noHard: true } });
+      expect(applyOverrides(ctx, [])).toEqual(ctx);
+    });
+
+    it("solo afecta las fechas dentro de [dateFrom, dateTo], ambos extremos incluidos", () => {
+      const r = applyOverrides(weekContexts(), [ov(WED, "2026-12-11", { away: true })]);
+      expect(WEEK.filter((d) => r[d]!.away)).toEqual([WED, THU, "2026-12-11"]);
+    });
+
+    it("un ajuste de un solo día (dateFrom === dateTo) afecta solo ese día", () => {
+      const r = applyOverrides(weekContexts(), [ov(WED, WED, { noTraining: true })]);
+      expect(WEEK.filter((d) => r[d]!.blocked)).toEqual([WED]);
+    });
+
+    it("un ajuste que se sale del rango de contextos no agrega fechas nuevas", () => {
+      const r = applyOverrides(weekContexts(), [ov("2026-12-12", "2026-12-20", { away: true })]);
+      expect(Object.keys(r).sort()).toEqual(WEEK);
+      expect(WEEK.filter((d) => r[d]!.away)).toEqual(["2026-12-12", "2026-12-13"]);
+      expect(r["2026-12-14"]).toBeUndefined();
+    });
+
+    it("un ajuste completamente fuera de las fechas no cambia nada", () => {
+      const ctx = weekContexts();
+      const r = applyOverrides(ctx, [ov("2026-12-20", "2026-12-25", { away: true, noTraining: true })]);
+      expect(r).toEqual(ctx);
+    });
+
+    it("campos ausentes o null no cambian nada", () => {
+      const ctx = weekContexts({ [WED]: { away: true, noHard: true, exam: true, facilities: ["pool"], blocked: true } });
+      const r = applyOverrides(ctx, [
+        ov(WED, WED),
+        ov(WED, WED, { away: null, facilities: null, load: null, noTraining: null }),
+      ]);
+      expect(r[WED]).toEqual(ctx[WED]);
+    });
+  });
+
+  describe("away", () => {
+    it("away: false manda sobre el calendario (\"estoy en casa\" aunque diga vacaciones)", () => {
+      const r = applyOverrides(weekContexts({ [WED]: { away: true } }), [ov(WED, WED, { away: false })]);
+      expect(r[WED]!.away).toBe(false);
+    });
+
+    it("away: true marca fuera de casa un día que el calendario no marcaba", () => {
+      const r = applyOverrides(weekContexts(), [ov(WED, WED, { away: true })]);
+      expect(r[WED]!.away).toBe(true);
+    });
+  });
+
+  describe("facilities", () => {
+    it("facilities reemplaza la lista (no la suma)", () => {
+      const r = applyOverrides(weekContexts({ [WED]: { facilities: ["court"] } }), [ov(WED, WED, { facilities: ["pool"] })]);
+      expect(r[WED]!.facilities).toEqual(["pool"]);
+    });
+
+    it("facilities: [] (no null) también reemplaza: deja la lista vacía", () => {
+      const r = applyOverrides(weekContexts({ [WED]: { facilities: ["pool"] } }), [ov(WED, WED, { facilities: [] })]);
+      expect(r[WED]!.facilities).toEqual([]);
+    });
+
+    it("la lista del resultado no comparte referencia con la del ajuste", () => {
+      const facilities = ["pool"];
+      const r = applyOverrides(weekContexts(), [ov(WED, THU, { facilities })]);
+      r[WED]!.facilities.push("court");
+      expect(facilities).toEqual(["pool"]);
+      expect(r[THU]!.facilities).toEqual(["pool"]);
+    });
+  });
+
+  describe("load", () => {
+    it("load: normal quita noHard y exam ese día (\"tengo examen pero no estoy sobrecargado\")", () => {
+      const r = applyOverrides(weekContexts({ [THU]: { exam: true, noHard: true } }), [ov(THU, THU, { load: "normal" })]);
+      expect(r[THU]!.noHard).toBe(false);
+      expect(r[THU]!.exam).toBe(false);
+    });
+
+    it("load: normal en un día con solo noHard (víspera de examen) lo quita", () => {
+      const r = applyOverrides(weekContexts({ [WED]: { noHard: true } }), [ov(WED, WED, { load: "normal" })]);
+      expect(r[WED]).toEqual({ ...EMPTY, noHard: false, exam: false });
+    });
+
+    it("load: high marca noHard y no toca exam", () => {
+      const r = applyOverrides(
+        weekContexts({ [THU]: { exam: true } }),
+        [ov(WED, THU, { load: "high" })],
+      );
+      expect(r[WED]!.noHard).toBe(true);
+      expect(r[WED]!.exam).toBe(false);
+      expect(r[THU]!.noHard).toBe(true);
+      expect(r[THU]!.exam).toBe(true);
+    });
+  });
+
+  describe("noTraining", () => {
+    it("noTraining: true bloquea el día", () => {
+      const r = applyOverrides(weekContexts(), [ov(WED, WED, { noTraining: true })]);
+      expect(r[WED]!.blocked).toBe(true);
+    });
+
+    it("noTraining: false desbloquea el día", () => {
+      const r = applyOverrides(weekContexts({ [WED]: { blocked: true } }), [ov(WED, WED, { noTraining: false })]);
+      expect(r[WED]!.blocked).toBe(false);
+    });
+  });
+
+  it("busy nunca cambia, aunque el ajuste toque todos los campos", () => {
+    const busy = [{ startMin: 540, endMin: 600 }, { startMin: 1080, endMin: 1200 }];
+    const r = applyOverrides(
+      weekContexts({ [WED]: { busy } }),
+      [ov(WED, WED, { away: true, facilities: ["pool"], load: "high", noTraining: true })],
+    );
+    expect(r[WED]!.busy).toEqual(busy);
+  });
+
+  it("un ajuste completo deja el día exactamente como se espera", () => {
+    const r = applyOverrides(
+      weekContexts({ [THU]: { away: true, exam: true, noHard: true, busy: [{ startMin: 600, endMin: 660 }] } }),
+      [ov(THU, THU, { away: false, facilities: ["pool"], load: "normal", noTraining: false })],
+    );
+    expect(r[THU]).toEqual({
+      away: false, noHard: false, exam: false, busy: [{ startMin: 600, endMin: 660 }], facilities: ["pool"], blocked: false,
+    });
+  });
+
+  describe("varios ajustes", () => {
+    it("se aplican en el orden del arreglo: por campo gana el último", () => {
+      const r = applyOverrides(weekContexts(), [ov(WED, THU, { away: true }), ov(THU, THU, { away: false })]);
+      expect(r[WED]!.away).toBe(true);
+      expect(r[THU]!.away).toBe(false);
+    });
+
+    it("el orden importa: invertir los ajustes invierte el resultado", () => {
+      const r = applyOverrides(weekContexts(), [ov(THU, THU, { away: false }), ov(WED, THU, { away: true })]);
+      expect(r[THU]!.away).toBe(true);
+    });
+
+    it("un ajuste posterior con el campo en null o ausente no deshace uno anterior", () => {
+      const r = applyOverrides(weekContexts(), [
+        ov(WED, WED, { away: true, facilities: ["pool"], noTraining: true }),
+        ov(WED, WED, { away: null, facilities: null }),
+        ov(WED, WED, { load: "high" }),
+      ]);
+      expect(r[WED]).toMatchObject({ away: true, facilities: ["pool"], blocked: true, noHard: true });
+    });
+
+    it("ajustes que tocan campos distintos del mismo día se combinan", () => {
+      const r = applyOverrides(weekContexts({ [WED]: { away: true } }), [
+        ov(WED, WED, { facilities: ["pool"] }),
+        ov(WED, WED, { noTraining: true }),
+      ]);
+      expect(r[WED]).toMatchObject({ away: true, facilities: ["pool"], blocked: true });
+    });
+
+    it("load normal y después high: noHard queda en true y exam en false", () => {
+      const r = applyOverrides(weekContexts({ [THU]: { exam: true, noHard: true } }), [
+        ov(THU, THU, { load: "normal" }),
+        ov(THU, THU, { load: "high" }),
+      ]);
+      expect(r[THU]).toMatchObject({ noHard: true, exam: false });
+    });
+  });
+
+  describe("ajustes inválidos", () => {
+    it("dateTo < dateFrom se ignora sin lanzar", () => {
+      const ctx = weekContexts();
+      expect(() => applyOverrides(ctx, [ov(THU, WED, { away: true })])).not.toThrow();
+      expect(applyOverrides(ctx, [ov(THU, WED, { away: true })])).toEqual(ctx);
+    });
+
+    it("fechas inválidas se ignoran sin lanzar", () => {
+      const ctx = weekContexts();
+      const bad = [
+        ov("no-es-fecha", THU, { away: true }),
+        ov(WED, "2026-02-30", { away: true }),
+        ov("", "", { noTraining: true }),
+      ];
+      expect(() => applyOverrides(ctx, bad)).not.toThrow();
+      expect(applyOverrides(ctx, bad)).toEqual(ctx);
+    });
+
+    it("un ajuste inválido no impide aplicar los válidos del mismo arreglo", () => {
+      const r = applyOverrides(weekContexts(), [ov(THU, WED, { away: true }), ov(WED, WED, { noTraining: true })]);
+      expect(r[WED]).toMatchObject({ away: false, blocked: true });
+      expect(r[THU]!.away).toBe(false);
+    });
+  });
+});
+
+describe("applyCalendar — v2: ajustes del usuario y deportes (fase 2c)", () => {
+  const ALL_EVENINGS: AvailabilitySlot[] = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startTime: "18:00", endTime: "22:00" }));
+  const baseConstraints = (extra: Partial<Constraints> = {}): Constraints => ({
+    weekStart: WEEK[0]!,
+    fromDate: WEEK[0]!,
+    availableDates: [...WEEK],
+    maxWeeklyLoad: 1000,
+    minRestDays: 1,
+    maxConsecutiveHardDays: 2,
+    carryHardStreak: 0,
+    ...extra,
+  });
+  const CATALOG = [
+    { sportId: "swimming", requirements: ["pool"] },
+    { sportId: "tennis", requirements: ["court", "partner"] },
+    { sportId: "running" },
+    { sportId: "boxeo", requirements: ["partner"] },
+  ];
+  const sorted = (xs: readonly string[] | undefined) => [...(xs ?? [])].sort();
+
+  describe("días bloqueados (noTraining)", () => {
+    it("una fecha con blocked se quita de availableDates", () => {
+      const r = applyCalendar(baseConstraints(), weekContexts({ "2026-12-09": { blocked: true } }), ALL_EVENINGS, CATALOG);
+      expect(r.availableDates).toEqual(WEEK.filter((d) => d !== "2026-12-09"));
+    });
+
+    it("también se quita sin pasar deportes (no depende del 4º parámetro)", () => {
+      const r = applyCalendar(baseConstraints(), weekContexts({ "2026-12-09": { blocked: true } }), ALL_EVENINGS);
+      expect(r.availableDates).not.toContain("2026-12-09");
+    });
+
+    it("una fecha bloqueada que no estaba disponible sigue sin aparecer (nunca agrega)", () => {
+      const c = baseConstraints({ availableDates: ["2026-12-07", "2026-12-08"] });
+      const r = applyCalendar(c, weekContexts({ "2026-12-08": { blocked: true } }), ALL_EVENINGS, CATALOG);
+      expect(r.availableDates).toEqual(["2026-12-07"]);
+    });
+  });
+
+  describe("placeBoundSports", () => {
+    it("se completa con los deportes que necesitan piscina o cancha (partner no cuenta)", () => {
+      const r = applyCalendar(baseConstraints(), weekContexts(), ALL_EVENINGS, CATALOG);
+      expect(sorted(r.placeBoundSports)).toEqual(sorted(placeBoundSportsOf(CATALOG)));
+      expect(sorted(r.placeBoundSports)).toEqual(["swimming", "tennis"]);
+    });
+
+    it("se une con los que ya traían las restricciones, sin duplicados", () => {
+      const c = baseConstraints({ placeBoundSports: ["padel", "swimming"] });
+      const r = applyCalendar(c, weekContexts(), ALL_EVENINGS, CATALOG);
+      expect(sorted(r.placeBoundSports)).toEqual(["padel", "swimming", "tennis"]);
+    });
+  });
+
+  describe("awayAllowedSports", () => {
+    it("en un día fuera con piscina se permite natación, pero no tenis", () => {
+      const ctx = weekContexts({ "2026-12-12": { away: true, facilities: ["pool"] } });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, CATALOG);
+      expect(r.awayAllowedSports?.["2026-12-12"]).toEqual(["swimming"]);
+    });
+
+    it("en un día fuera con cancha se permite tenis (el compañero no es un lugar)", () => {
+      const ctx = weekContexts({ "2026-12-12": { away: true, facilities: ["court"] } });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, CATALOG);
+      expect(r.awayAllowedSports?.["2026-12-12"]).toEqual(["tennis"]);
+    });
+
+    it("con piscina y cancha se permiten ambos", () => {
+      const ctx = weekContexts({ "2026-12-12": { away: true, facilities: ["pool", "court"] } });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, CATALOG);
+      expect(sorted(r.awayAllowedSports?.["2026-12-12"])).toEqual(["swimming", "tennis"]);
+    });
+
+    it("cada fecha fuera tiene su propia lista según sus lugares", () => {
+      const ctx = weekContexts({
+        "2026-12-11": { away: true, facilities: ["court"] },
+        "2026-12-12": { away: true, facilities: ["pool"] },
+      });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, CATALOG);
+      expect(r.awayAllowedSports?.["2026-12-11"]).toEqual(["tennis"]);
+      expect(r.awayAllowedSports?.["2026-12-12"]).toEqual(["swimming"]);
+    });
+
+    it("un deporte con dos lugares requeridos necesita ambos", () => {
+      const triathlon = [{ sportId: "acuatlon", requirements: ["pool", "court"] }];
+      const ctx = weekContexts({
+        "2026-12-11": { away: true, facilities: ["pool"] },
+        "2026-12-12": { away: true, facilities: ["pool", "court"] },
+      });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, triathlon);
+      expect(r.awayAllowedSports?.["2026-12-11"] ?? []).toEqual([]);
+      expect(r.awayAllowedSports?.["2026-12-12"]).toEqual(["acuatlon"]);
+    });
+
+    it("una fecha fuera sin lugares no aparece (o aparece con lista vacía)", () => {
+      const ctx = weekContexts({ "2026-12-12": { away: true } });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, CATALOG);
+      expect(r.awayAllowedSports?.["2026-12-12"] ?? []).toEqual([]);
+    });
+
+    it("una fecha que no está fuera de casa no aparece aunque tenga lugares", () => {
+      const ctx = weekContexts({
+        "2026-12-10": { facilities: ["pool"] },
+        "2026-12-12": { away: true, facilities: ["pool"] },
+      });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, CATALOG);
+      expect(r.awayAllowedSports?.["2026-12-10"]).toBeUndefined();
+      expect(r.awayAllowedSports?.["2026-12-12"]).toEqual(["swimming"]);
+    });
+
+    it("fechas fuera de la semana no aparecen", () => {
+      const ctx: Record<string, DayContext> = {
+        ...weekContexts({ "2026-12-12": { away: true, facilities: ["pool"] } }),
+        "2026-12-14": { ...EMPTY, away: true, facilities: ["pool"] },
+      };
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, CATALOG);
+      expect(Object.keys(r.awayAllowedSports ?? {})).toEqual(["2026-12-12"]);
+    });
+  });
+
+  describe("carga con ajustes", () => {
+    it("un examen marcado como carga normal (exam=false por ajuste) ya no baja la carga si era el único", () => {
+      const ctx = applyOverrides(
+        dayContexts([dayEv("exam", "2026-12-10")], WEEK),
+        [ov("2026-12-10", "2026-12-10", { load: "normal" })],
+      );
+      const r = applyCalendar(baseConstraints({ maxWeeklyLoad: 1000 }), ctx, ALL_EVENINGS, CATALOG);
+      expect(r.maxWeeklyLoad).toBe(1000);
+      expect(r.noHardDates ?? []).not.toContain("2026-12-10");
+    });
+
+    it("si queda otro examen sin ajustar, la carga sigue bajando", () => {
+      const ctx = applyOverrides(
+        dayContexts([dayEv("exam", "2026-12-08"), dayEv("exam", "2026-12-10")], WEEK),
+        [ov("2026-12-10", "2026-12-10", { load: "normal" })],
+      );
+      const r = applyCalendar(baseConstraints({ maxWeeklyLoad: 1000 }), ctx, ALL_EVENINGS, CATALOG);
+      expect(r.maxWeeklyLoad).toBe(Math.round(1000 * RULES.examWeekLoadFactor));
+    });
+  });
+
+  describe("compatibilidad sin el 4º parámetro", () => {
+    it("sin deportes no inventa placeBoundSports ni awayAllowedSports", () => {
+      const ctx = weekContexts({ "2026-12-12": { away: true, facilities: ["pool"] } });
+      const r = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS);
+      expect(r.placeBoundSports ?? []).toEqual([]);
+      expect(Object.values(r.awayAllowedSports ?? {}).flat()).toEqual([]);
+      expect(r.awayDates).toEqual(["2026-12-12"]);
+    });
+
+    it("sin deportes conserva los placeBoundSports que ya traían las restricciones", () => {
+      const r = applyCalendar(baseConstraints({ placeBoundSports: ["swimming"] }), weekContexts(), ALL_EVENINGS);
+      expect(r.placeBoundSports).toEqual(["swimming"]);
+    });
+
+    it("sin deportes, el resto del cálculo es igual que con una lista vacía", () => {
+      const ctx = weekContexts({ "2026-12-09": { noHard: true, exam: true }, "2026-12-12": { away: true } });
+      const a = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS);
+      const b = applyCalendar(baseConstraints(), ctx, ALL_EVENINGS, []);
+      expect(a.availableDates).toEqual(b.availableDates);
+      expect(a.maxWeeklyLoad).toBe(b.maxWeeklyLoad);
+      expect(a.awayDates).toEqual(b.awayDates);
+      expect(a.noHardDates).toEqual(b.noHardDates);
+    });
+  });
+});
