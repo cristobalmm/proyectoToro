@@ -97,6 +97,55 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 > **Decisión 3 (resuelta):** recordatorio cada 4 semanas (decisión de producto, no sale de una fuente).
 > El peso es opcional; sin él la app funciona completa, sin energía estimada.
 
+
+## 5. Cómo se arma la semana (motor de planes v2)
+
+> Borrador para revisión del dueño, igual que las secciones anteriores. Cada regla del motor v2 dice
+> de dónde sale y cuán fuerte es la evidencia. Donde la evidencia es débil, la regla se presenta como
+> criterio práctico y no como ciencia.
+
+### Progresar de a poco: sí. El "10% semanal": no
+- La recomendación general es aumentar **de forma gradual** el tiempo, la frecuencia y la intensidad,
+  para sostener el hábito y bajar el riesgo de lesión. Para mejorar la condición cardiorrespiratoria
+  recomienda **3 a 5 días por semana**. [F21]
+- La regla popular de no subir más de 10% por semana **no está respaldada**: en un ensayo aleatorizado
+  con 532 corredores principiantes, el grupo que progresó ≤10% semanal tuvo la misma tasa de lesiones
+  (20,8%) que el que progresó más rápido (20,3%). [F22] Una revisión de 2022 concluye que la evidencia no
+  permite recomendaciones universales de progresión y que el 10% no se justifica. [F23]
+- Lo que sí aparece: en ~588 000 sesiones de corredores, una **sesión más de 10% más larga que la más
+  larga de los últimos 30 días** se asoció a más lesiones por sobreuso; los cambios semana a semana y el
+  cociente agudo:crónico (ACWR) no mostraron una asociación clara. [F24]
+- El ACWR, muy usado en apps, tiene críticas metodológicas serias. [F25] **La app no lo usará.**
+- **Límite honesto:** casi toda esta evidencia es de **trote**. Para natación y tenis no encontré
+  estudios equivalentes; la app aplicará el mismo criterio por sesión como precaución y lo dirá así.
+
+### Recuperación entre sesiones exigentes
+- No hay un tiempo de recuperación único: depende de la sesión, del estado físico y de la persona. [F26]
+- Como **criterio práctico** (de un texto de entrenamiento, no de un ensayo): ~24 h entre sesiones
+  aeróbicas moderadas y ~48 h entre sesiones vigorosas, en personas sanas que ya entrenan. [F27]
+- Para fuerza, la ACSM recomienda esperar al menos 48 h antes de volver a entrenar el mismo grupo
+  muscular. [F21]
+
+### Cuánto exigente y cuánto suave
+- En deportistas de resistencia, la mayor parte del entrenamiento es de **baja intensidad**, con poca
+  cantidad de alta intensidad (distribución "piramidal" o "polarizada"). [F28]
+- Un metaanálisis de 2024 encontró que la distribución polarizada mejoró más el VO₂ pico en programas
+  cortos, pero en intervenciones de más de 12 semanas los distintos modelos mejoraron parecido. [F29]
+  Ojo: son estudios con deportistas, no con personas que entrenan 3 veces por semana por salud.
+
+### Qué haría el motor v2 con esto (para revisar)
+| Regla | Base | Tipo |
+|---|---|---|
+| Elegir **N días** (tu meta de frecuencia) entre tus horarios disponibles, lo más separados posible | F21 (gradual, 3–5 días) | Regla |
+| **Nunca dos sesiones exigentes en días seguidos** (≥48 h entre ellas) | F27, F21 (fuerza) | Criterio práctico |
+| La mayoría de las sesiones suaves o moderadas; **como máximo 1 exigente cada 3 sesiones** | F28, F29 | Criterio práctico |
+| **Ninguna sesión >10% más larga que tu sesión más larga de ese deporte en 30 días** | F24 (trote) | Precaución extendida a otros deportes |
+| Se elimina el tope de "+10% de carga semanal" como regla de progresión | F22, F23, F24 | Cambio respecto a v1 |
+| El **deporte foco** recibe la mayoría de las sesiones y las exigentes; los otros, sesiones de base | Decisión de producto | — |
+
+> **Decisión 4 (pendiente):** ¿Estás de acuerdo con la tabla? En particular: el máximo de 1 exigente
+> cada 3 sesiones, y aplicar a natación y tenis el criterio por sesión que viene del trote.
+
 ---
 
 ## Fuentes
@@ -121,3 +170,12 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 - **[F18]** Donnelly JE et al. *ACSM Position Stand: Appropriate physical activity intervention strategies for weight loss and prevention of weight regain for adults.* Med Sci Sports Exerc 2009;41(2):459–471. https://pubmed.ncbi.nlm.nih.gov/19127177/
 - **[F19]** *Physical activity and exercise training in the prevention of weight gain, weight loss, weight maintenance and the obesity paradox.* https://pmc.ncbi.nlm.nih.gov/articles/PMC3925973
 - **[F20]** Estudio en 622 atletas hombres, European Congress on Obesity 2025. https://www.scimex.org/newsfeed/bmi-is-not-a-good-guide-to-obesity-in-male-athletes
+- **[F21]** Garber CE et al. *ACSM Position Stand: Quantity and Quality of Exercise for Developing and Maintaining Cardiorespiratory, Musculoskeletal, and Neuromotor Fitness in Apparently Healthy Adults.* Med Sci Sports Exerc 2011;43(7):1334–1359. https://pubmed.ncbi.nlm.nih.gov/21694556/
+- **[F22]** Buist I et al. *No effect of a graded training program on the number of running-related injuries in novice runners: a randomized controlled trial.* Am J Sports Med 2008. https://research.rug.nl/en/publications/no-effect-of-a-graded-training-program-on-the-number-of-running-r/
+- **[F23]** Revisión sistemática de factores de entrenamiento y lesiones en corredores. J Athl Train 2022;57(7):650. https://pmc.ncbi.nlm.nih.gov/articles/PMC9528699
+- **[F24]** Estudio de ~588 000 sesiones de trote registradas con Garmin (picos por sesión vs. semana y ACWR). Br J Sports Med 2025. https://pmc.ncbi.nlm.nih.gov/articles/PMC12421110
+- **[F25]** Impellizzeri FM et al. *What Role Do Chronic Workloads Play in the Acute to Chronic Workload Ratio? Time to Dismiss ACWR and Its Underlying Theory.* Sports Med 2021;51:581–592. https://iris.univr.it/handle/11562/1139126
+- **[F26]** *The Temporal Relationship Between Exercise, Recovery Processes, and Changes in Performance.* Int J Sports Physiol Perform 2019;14:1015–1021.
+- **[F27]** Peterson. Recomendaciones de estímulo-recuperación por tipo de entrenamiento (texto de entrenamiento, 3.ª ed.). https://publications.cedarville.edu/books/peterson_3rd_edition_2nd_print/166/
+- **[F28]** Stöggl TL, Sperlich B. *The training intensity distribution among well-trained and elite endurance athletes.* Front Physiol 2015;6:295. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4621419/
+- **[F29]** Oliveira PS, Boppre G, Fonseca H. *Comparison of Polarized Versus Other Types of Endurance Training Intensity Distribution on Athletes' Endurance Performance: A Systematic Review with Meta-analysis.* Sports Med 2024. https://pmc.ncbi.nlm.nih.gov/articles/PMC11329428
