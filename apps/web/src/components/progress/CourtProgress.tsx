@@ -1,9 +1,8 @@
 import { Wordmark } from "@/components/brand/Wordmark";
 
-type Props = {
-  minutes: number;
-  goal: number;
-};
+import type { MetricSlide } from "@/lib/plan/metric-slide-type";
+
+type Props = { slide: Pick<MetricSlide, "ratio" | "value" | "label" | "mark" | "description"> };
 
 /**
  * Líneas de una cancha de dobles vista desde arriba, en el orden en que se "pintan".
@@ -30,18 +29,17 @@ export function linesProgress(pct: number): number[] {
 }
 
 /**
- * Tenis: la meta semanal es una cancha de arcilla que se va trazando con tiza.
- * Cancha completa = meta cumplida.
+ * Tenis: cada métrica es una cancha de arcilla que se va trazando con tiza. Cancha completa = 100%.
  */
-export function CourtProgress({ minutes, goal }: Props) {
-  const pct = Math.min(minutes / goal, 1);
+export function CourtProgress({ slide }: Props) {
+  const pct = Math.min(Math.max(slide.ratio, 0), 1);
   const drawn = linesProgress(pct);
 
   return (
     <div
       className="surface-clay relative h-[290px] overflow-hidden rounded-[28px] border-[6px] border-[#f3e3d8] shadow-[0_0_0_1.5px_#e2c9b9]"
       role="img"
-      aria-label={`${minutes} de ${goal} minutos esta semana: cancha trazada al ${Math.round(pct * 100)}%`}
+      aria-label={slide.description}
     >
       {/* La marca escrita con tiza sobre la arcilla, como en la pared de la piscina */}
       <Wordmark decorative variant="chalk" className="absolute left-3.5 top-2.5" />
@@ -59,7 +57,7 @@ export function CourtProgress({ minutes, goal }: Props) {
               strokeLinecap="square"
               strokeDasharray="100 100"
               strokeDashoffset={100 - (drawn[i] ?? 0)}
-              className="transition-[stroke-dashoffset] duration-[1200ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+              className="transition-[stroke-dashoffset] duration-[1200ms] motion-reduce:transition-none ease-[cubic-bezier(.2,.8,.2,1)]"
             />
           </g>
         ))}
@@ -69,13 +67,11 @@ export function CourtProgress({ minutes, goal }: Props) {
       </svg>
 
       <div className="absolute bottom-[18px] left-5 text-white" aria-hidden="true">
-        <p className="font-display text-[84px] font-extrabold leading-[0.85]">{minutes}</p>
-        <p className="mt-1.5 text-[15px] font-semibold text-[#fff4ec]">minutos esta semana</p>
+        <p className={`font-display font-extrabold leading-[0.85] ${slide.value.length > 4 ? "text-[64px]" : "text-[84px]"}`}>{slide.value}</p>
+        <p className="mt-1.5 text-[15px] font-semibold text-[#fff4ec]">{slide.label}</p>
       </div>
-      <p className="absolute bottom-[22px] right-4 text-right text-xs font-semibold text-[#fff4ec]" aria-hidden="true">
-        Cancha completa:
-        <br />
-        meta OMS {goal} min
+      <p className="absolute bottom-[22px] right-4 max-w-[40%] text-right text-xs font-semibold text-[#fff4ec]" aria-hidden="true">
+        {slide.mark}
       </p>
     </div>
   );

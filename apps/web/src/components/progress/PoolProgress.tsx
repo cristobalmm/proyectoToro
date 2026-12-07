@@ -1,18 +1,16 @@
 import { Wordmark } from "@/components/brand/Wordmark";
 
-type Props = {
-  minutes: number;
-  goal: number;
-};
+import type { MetricSlide } from "@/lib/plan/metric-slide-type";
+
+type Props = { slide: Pick<MetricSlide, "ratio" | "value" | "label" | "mark" | "description"> };
 
 const FLOATS = Array.from({ length: 20 }, (_, i) => (i % 5 === 0 ? "bg-buoy" : "bg-white"));
 
 /**
- * Natación: la meta semanal es una piscina que se llena.
- * La corchera (boyas rojas y blancas) marca la meta OMS.
+ * Natación: cada métrica es una piscina que se llena. La corchera (boyas rojas y blancas) marca el 100%.
  */
-export function PoolProgress({ minutes, goal }: Props) {
-  const pct = Math.min(minutes / goal, 1);
+export function PoolProgress({ slide }: Props) {
+  const pct = Math.min(Math.max(slide.ratio, 0), 1);
   // El agua sube como máximo hasta la corchera (≈ 74% del alto; arriba queda la marca).
   const waterHeight = `${Math.round(pct * 74)}%`;
 
@@ -20,11 +18,13 @@ export function PoolProgress({ minutes, goal }: Props) {
     <div
       className="surface-tiles relative h-[290px] overflow-hidden rounded-[28px] border-[6px] border-white shadow-[0_0_0_1.5px_#cfe0e4]"
       role="img"
-      aria-label={`${minutes} de ${goal} minutos esta semana`}
+      aria-label={slide.description}
     >
       {/* La marca pintada en la pared de la piscina, sobre la corchera */}
       <Wordmark decorative className="absolute left-3.5 top-2.5" />
-      <p className="absolute right-3.5 top-[46px] text-xs font-semibold text-[#0b3a53]">Meta OMS {goal} min</p>
+      <p className="absolute right-3.5 top-[46px] max-w-[60%] text-right text-xs font-semibold text-[#0b3a53]" aria-hidden="true">
+        {slide.mark}
+      </p>
       <div className="absolute inset-x-0 top-[64px] flex h-3 items-center gap-[3px] px-1.5" aria-hidden="true">
         {FLOATS.map((color, i) => (
           <span key={i} className={`h-2.5 flex-1 rounded-full ${color}`} />
@@ -32,7 +32,7 @@ export function PoolProgress({ minutes, goal }: Props) {
       </div>
 
       <div
-        className="absolute inset-x-0 bottom-0 transition-[height] duration-[1100ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+        className="absolute inset-x-0 bottom-0 transition-[height] duration-[1100ms] motion-reduce:transition-none ease-[cubic-bezier(.2,.8,.2,1)]"
         style={{ height: waterHeight }}
         aria-hidden="true"
       >
@@ -47,8 +47,8 @@ export function PoolProgress({ minutes, goal }: Props) {
       </div>
 
       <div className="absolute bottom-[18px] left-5 text-[#0b3a53]" aria-hidden="true">
-        <p className="font-display text-[104px] font-extrabold leading-[0.85]">{minutes}</p>
-        <p className="mt-1.5 text-[15px] font-semibold">minutos esta semana</p>
+        <p className={`font-display font-extrabold leading-[0.85] ${slide.value.length > 4 ? "text-[80px]" : "text-[104px]"}`}>{slide.value}</p>
+        <p className="mt-1.5 text-[15px] font-semibold">{slide.label}</p>
       </div>
     </div>
   );

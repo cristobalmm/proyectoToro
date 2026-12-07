@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  consistencyBase,
+  liveConsistency,
+  consistencyOutlook,
   swimBand,
   MET_TABLE,
   SWIM_SPEED_BANDS,
   consistencyStreak,
   effortPoints,
+  fillRatio,
   energyKcal,
   sessionMet,
+  sportWeekComparison,
   swimPace,
   swimPerformance,
   tennisSummary,
@@ -470,5 +475,162 @@ describe("swimBand", () => {
     expect(swimBand(2000, 40)).toBe(1);
     expect(swimBand(3000, 40)).toBe(2);
     expect(swimBand(10000, 5)).toBeNull();
+  });
+});
+
+describe("sportWeekComparison", () => {
+  // Hoy es miércoles: las semanas anteriores (11-30, 11-23, 11-16, 11-09) se cortan de lunes a miércoles.
+  it("natación en metros: suma solo distancias con ritmo válido y compara con las 4 semanas anteriores", () => {
+    const logs = [
+      swim(MON, 1500, 40),
+      swim(TODAY, 2000, 50), // hoy cuenta
+      swim("2026-12-10", 1000, 25), // futuro
+      swim("2026-12-08", undefined, 45), // sin distancia: aporta 0 metros
+      swim("2026-12-08", 10000, 5), // más rápido que el récord mundial: aporta 0
+      swim("2026-12-08", 1000, Number.NaN), // duración inválida
+      swim("2026-12-08", 1000, 700), // duración sobre el máximo creíble
+      tennis(MON, 60), // otro deporte
+      swim("2026-12-01", 1000, 25), // semana 11-30, martes: 1000
+      swim("2026-12-06", 800, 20), // semana 11-30, domingo: después del miércoles, no entra
+      // semana 11-23: sin natación → cuenta como 0
+      swim("2026-11-18", 1200, 30), // semana 11-16, miércoles: 1200
+      swim("2026-11-09", 600, 15), // semana 11-09, lunes: 600 (primera natación)
+    ];
+    // (1000 + 0 + 1200 + 600) / 4 = 700
+    expect(sportWeekComparison(logs, "swimming", "meters", MON, TODAY)).toEqual({ current: 3500, avgPrev4: 700, weeksCounted: 4 });
+  });
+
+  it("tenis en minutos: suma la duración de esta semana hasta hoy, ignorando otros deportes, futuros e inválidos", () => {
+    const logs = [
+      tennis(MON, 60),
+      tennis(TODAY, 30),
+      tennis("2026-12-10", 90), // futuro
+      tennis("2026-12-08", Number.NaN), // inválido
+      tennis("2026-12-08", -20), // inválido
+      swim(MON, 1500, 40), // otro deporte
+      log("2026-12-08", "running", 30), // otro deporte
+    ];
+    expect(sportWeekComparison(logs, "tennis", "minutes", MON, TODAY)).toEqual({ current: 90, avgPrev4: null, weeksCounted: 0 });
+  });
+
+  it("las semanas en 0 cuentan desde la primera actividad de ese deporte", () => {
+    const logs = [tennis(MON, 60), tennis("2026-11-10", 60)]; // semana 11-09: 60; 11-16, 11-23 y 11-30 en 0
+    expect(sportWeekComparison(logs, "tennis", "minutes", MON, TODAY)).toEqual({ current: 60, avgPrev4: 15, weeksCounted: 4 });
+  });
+
+  it("una actividad de otro deporte antes no adelanta la primera actividad del deporte pedido", () => {
+    const logs = [
+      tennis(MON, 60),
+      tennis("2026-12-02", 45), // semana 11-30, miércoles: 45
+      tennis("2026-12-03", 60), // semana 11-30, jueves: no entra
+      tennis("2026-11-24", 75), // semana 11-23, martes: 75 (primer tenis)
+      swim("2026-11-10", 1000, 30), // natación anterior: no hace contar las semanas 11-16 ni 11-09
+    ];
+    // (45 + 75) / 2 = 60
+    expect(sportWeekComparison(logs, "tennis", "minutes", MON, TODAY)).toEqual({ current: 60, avgPrev4: 60, weeksCounted: 2 });
+  });
+
+  it("un domingo de la semana anterior no suma (corte en miércoles), pero esa semana sí entra al promedio en 0", () => {
+    const logs = [tennis(MON, 60), tennis("2026-12-06", 90)];
+    expect(sportWeekComparison(logs, "tennis", "minutes", MON, TODAY)).toEqual({ current: 60, avgPrev4: 0, weeksCounted: 1 });
+  });
+
+  it("redondea el promedio de las semanas anteriores", () => {
+    const logs = [tennis("2026-12-01", 45), tennis("2026-11-24", 50)]; // (45 + 50) / 2 = 47,5
+    expect(sportWeekComparison(logs, "tennis", "minutes", MON, TODAY)).toEqual({ current: 0, avgPrev4: 48, weeksCounted: 2 });
+  });
+
+  it("una semana vacía y sin historial da 0 y promedio null", () => {
+    expect(sportWeekComparison([], "swimming", "meters", MON, TODAY)).toEqual({ current: 0, avgPrev4: null, weeksCounted: 0 });
+    expect(sportWeekComparison([], "tennis", "minutes", MON, TODAY)).toEqual({ current: 0, avgPrev4: null, weeksCounted: 0 });
+  });
+
+  it("solo con actividad de otro deporte en semanas previas el promedio es null", () => {
+    const logs = [swim(MON, 1000, 25), swim("2026-12-01", 1000, 25)];
+    expect(sportWeekComparison(logs, "tennis", "minutes", MON, TODAY)).toEqual({ current: 0, avgPrev4: null, weeksCounted: 0 });
+  });
+
+  it("duraciones inválidas no suman ni cuentan como primera actividad", () => {
+    const logs = [tennis(MON, 60), tennis("2026-11-10", Number.NaN), tennis("2026-11-11", 0), tennis("2026-11-12", 601)];
+    expect(sportWeekComparison(logs, "tennis", "minutes", MON, TODAY)).toEqual({ current: 60, avgPrev4: null, weeksCounted: 0 });
+  });
+});
+
+describe("fillRatio", () => {
+  it("devuelve valor / referencia cuando está entre 0 y 1", () => {
+    expect(fillRatio(500, 1000)).toBeCloseTo(0.5, 10);
+    expect(fillRatio(30, 120)).toBeCloseTo(0.25, 10);
+  });
+
+  it("valor igual a la referencia da 1 y valor 0 da 0", () => {
+    expect(fillRatio(1000, 1000)).toBe(1);
+    expect(fillRatio(0, 1000)).toBe(0);
+  });
+
+  it("un valor sobre la referencia se acota a 1", () => {
+    expect(fillRatio(2500, 1000)).toBe(1);
+  });
+
+  it.each([
+    ["referencia null", 500, null],
+    ["referencia negativa", 500, -100],
+    ["referencia NaN", 500, Number.NaN],
+    ["valor negativo", -50, 1000],
+    ["valor NaN", Number.NaN, 1000],
+  ] as const)("devuelve 0 con %s", (_label, value, reference) => {
+    expect(fillRatio(value, reference)).toBe(0);
+  });
+});
+
+describe("consistencyOutlook (proyección honesta de la constancia)", () => {
+  it("ya cumplida", () => {
+    expect(consistencyOutlook(3, 3, 2)).toEqual({ met: true, needed: 0, reachable: true, maxDays: 5 });
+  });
+  it("alcanzable con lo que queda planificado", () => {
+    expect(consistencyOutlook(1, 3, 2)).toEqual({ met: false, needed: 2, reachable: true, maxDays: 3 });
+  });
+  it("no alcanzable aunque cumpla todo", () => {
+    expect(consistencyOutlook(1, 4, 1)).toEqual({ met: false, needed: 3, reachable: false, maxDays: 2 });
+  });
+  it("entradas inválidas se acotan (nunca negativas)", () => {
+    expect(consistencyOutlook(-1, 3, Number.NaN)).toEqual({ met: false, needed: 3, reachable: false, maxDays: 0 });
+  });
+});
+
+describe("revisión 3a-4", () => {
+  it("fillRatio: referencia 0 con algo hecho = superaste el promedio (llena)", () => {
+    expect(fillRatio(60, 0)).toBe(1);
+    expect(fillRatio(0, 0)).toBe(0);
+    expect(fillRatio(60, null)).toBe(0);
+  });
+
+  it("consistencyOutlook valida la meta como weekConsistency (1–7)", () => {
+    expect(consistencyOutlook(2, 0, 1)).toEqual({ met: false, needed: 0, reachable: false, maxDays: 3 });
+    expect(consistencyOutlook(2, 8, 5)).toEqual({ met: false, needed: 0, reachable: false, maxDays: 7 });
+    expect(consistencyOutlook(3, 3, 0)).toEqual({ met: true, needed: 0, reachable: true, maxDays: 3 });
+  });
+
+  it("sportWeekComparison en metros: la primera actividad es la primera con distancia", () => {
+    const logs = [
+      swim("2026-11-10", undefined, 45), // semana 11-09: sin distancia, no inicia el conteo de metros
+      swim("2026-11-24", 1000, 25), // semana 11-23
+      swim(MON, 1500, 40),
+    ];
+    // Previas contadas: 11-23 (1000) y 11-30 (0) → promedio 500, 2 semanas
+    expect(sportWeekComparison(logs, "swimming", "meters", MON, TODAY)).toEqual({ current: 1500, avgPrev4: 500, weeksCounted: 2 });
+  });
+
+  it("constancia en vivo: suma hoy, valida la meta y acota la racha", () => {
+    const base = { targetDays: 3, activeBeforeToday: 2, streakBefore: 4, futureDays: 1 };
+    expect(liveConsistency(base, { todayActive: true, todayPending: false })).toEqual({ activeDays: 3, targetDays: 3, met: true, streak: 5, remainingDays: 1 });
+    expect(liveConsistency(base, { todayActive: false, todayPending: true })).toEqual({ activeDays: 2, targetDays: 3, met: false, streak: 4, remainingDays: 2 });
+    expect(liveConsistency({ ...base, streakBefore: 52 }, { todayActive: true, todayPending: false }).streak).toBe(52);
+    expect(liveConsistency({ ...base, targetDays: 0 }, { todayActive: true, todayPending: false }).met).toBe(false);
+  });
+
+  it("consistencyBase: días antes de hoy y racha sin la semana en curso", () => {
+    const logs = [...activeWeek("2026-11-30", 3), log(MON, "running", 30), log(TODAY, "running", 30)];
+    expect(consistencyBase(logs, MON, TODAY, 2)).toEqual({ targetDays: 2, activeBeforeToday: 1, streakBefore: 1 });
+    expect(consistencyBase([], MON, MON, 2)).toEqual({ targetDays: 2, activeBeforeToday: 0, streakBefore: 0 });
   });
 });
