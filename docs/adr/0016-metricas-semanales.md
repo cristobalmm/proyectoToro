@@ -46,3 +46,11 @@ explique cómo se calcula.
   le llega el resultado, si hace falta.
 - **Escrituras de registros solo por funciones** (ADR 0010): desde la `0013` el usuario ya no puede insertar,
   editar ni borrar `session_logs` directamente; lo hacen `complete_session` y `set_session_status`, que validan.
+
+## Pantalla Hoy (fase 3a-4)
+- El carrusel va **dentro** de la piscina o la cancha: cada lámina la llena a su manera (constancia por días,
+  esfuerzo y rendimiento contra tu promedio a esta altura de la semana). Si el promedio previo es 0 y ya hiciste
+  algo, se llena (lo superaste); sin semanas previas, queda vacía y lo dice.
+- El **texto honesto** habla de días (constancia), no de minutos. Usa pasado ("te faltaron") solo el domingo.
+- Al registrar, la **constancia** y el texto se recalculan en pantalla al instante con `liveConsistency` (core).
+  Esfuerzo y rendimiento se actualizan cuando responde el servidor (un instante después).

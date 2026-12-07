@@ -1,4 +1,7 @@
-import { addDays, weekStartOf, type SessionLog } from "@coach/core";
+import { addDays, isValidLog, weekStartOf, type SessionLog } from "@coach/core";
+
+/** Máximo de registros del historial (holgado para 53 semanas de un usuario). */
+const HISTORY_LIMIT = 2000;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { TodayView } from "@/components/today/TodayView";
@@ -33,7 +36,7 @@ export default async function Home({ searchParams }: Props) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, weekly_minutes_goal, timezone, setup_completed_at")
+    .select("display_name, weekly_minutes_goal, timezone, setup_completed_at, target_days_per_week")
     .eq("id", user.id)
     .single();
   if (!profile) return <ErrorState message="No se pudo cargar tu perfil. Recarga la página." />;
@@ -58,7 +61,7 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("planned_sessions(id, date, sport_id, duration_min, intensity, status)")
@@ -80,9 +83,17 @@ export default async function Home({ searchParams }: Props) {
       .lte("date_to", addDays(weekStart, 6))
       .order("created_at")
       .order("id"),
+    // Historial para la racha (hasta 52 semanas completas) y las comparaciones (ADR 0016), columnas mínimas.
+    supabase
+      .from("session_logs")
+      .select("planned_session_id, date, sport_id, duration_min, distance_m, intensity, source")
+      .gte("date", addDays(weekStart, -7 * 53))
+      .lte("date", today)
+      .order("date", { ascending: false })
+      .limit(HISTORY_LIMIT),
   ]);
-  if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error) {
-    console.error("[home] error al leer", planRes.error ?? logsRes.error ?? sportsRes.error ?? adjustRes.error);
+  if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error) {
+    console.error("[home] error al leer", planRes.error ?? logsRes.error ?? sportsRes.error ?? adjustRes.error ?? historyRes.error);
     return <ErrorState message="No se pudo cargar tu semana. Recarga la página." />;
   }
 
@@ -112,9 +123,27 @@ export default async function Home({ searchParams }: Props) {
   );
   const sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
 
+  if ((historyRes.data ?? []).length >= HISTORY_LIMIT) console.warn("[home] historial truncado: la racha podría quedar corta");
+  const history: SessionLog[] = (historyRes.data ?? []).map((l) => ({
+    date: l.date,
+    sportId: l.sport_id,
+    durationMin: l.duration_min,
+    distanceM: l.distance_m ?? undefined,
+    intensity: l.intensity ?? undefined,
+    source: l.source,
+  }));
+  // ¿Hoy hay un registro válido que no es de una sesión planificada de hoy (chat, import)?
+  const todayIds = new Set(sessions.filter((s) => s.date === today).map((s) => s.id));
+  const todayOutsidePlan = (historyRes.data ?? []).some(
+    (l) => l.date === today && isValidLog({ durationMin: l.duration_min }) && !(l.planned_session_id && todayIds.has(l.planned_session_id)),
+  );
+
   const { byDay, derivedFrom } = adjustmentsOfWeek((adjustRes.data ?? []) as StoredRow[]);
   const model = buildTodayModel({
     weekStart, today, goal: profile.weekly_minutes_goal, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
+    targetDays: profile.target_days_per_week ?? 3,
+    history,
+    todayOutsidePlan,
   });
   return (
     <TodayView

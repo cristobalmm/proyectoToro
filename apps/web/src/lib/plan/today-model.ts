@@ -1,11 +1,25 @@
 import type { DayAdjustment } from "./day-adjust";
+import { metricSlides, type MetricSlide } from "./metric-slides";
 import {
+  addDays,
+  consistencyBase,
+  consistencyStreak,
+  MAX_STREAK_WEEKS,
+  consistencyOutlook,
+  liveConsistency,
+  validTargetDays,
+  type ConsistencyBase,
+  type LiveConsistency,
   datesOfWeek,
   dominantSport,
   weekMinutes,
-  weekOutlook,
   type PlannedSession,
   type SessionLog,
+  sportWeekComparison,
+  swimPerformance,
+  tennisSummary,
+  weekConsistency,
+  weekEffort,
 } from "@coach/core";
 import { themeFor, type SportTheme } from "@/lib/sport-theme";
 import { weekdayNameEs } from "./dates";
@@ -45,6 +59,17 @@ export type TodayModel = {
   futurePending: { count: number; minutes: number };
   hasPlan: boolean;
   todaySessions: SessionView[];
+  /** Las tres métricas del carrusel (ADR 0016). */
+  slides: MetricSlide[];
+  /** Base de la constancia para recalcularla en pantalla (registro optimista); las reglas están en el core. */
+  consistency: ConsistencyBase & {
+    /** Días posteriores a hoy con sesiones planificadas pendientes. */
+    futureDays: number;
+    /** Hoy hay un registro válido que no es de una sesión planificada de hoy (p. ej. del chat). */
+    todayOutsidePlan: boolean;
+  };
+  /** Hoy es domingo: la semana termina hoy (los textos pueden hablar en pasado). */
+  isLastDay: boolean;
   next: { when: string; title: string } | null;
 };
 export type PlanSessionRow = PlannedSession & { id: string };
@@ -53,7 +78,7 @@ const LETTERS = ["L", "M", "M", "J", "V", "S", "D"];
 
 /**
  * Convierte plan + registros en lo que muestra la pantalla Hoy.
- * Los textos honestos salen de weekOutlook (core): nunca se inventa progreso.
+ * Los textos honestos salen de consistencyOutlook (core): nunca se inventa progreso.
  */
 export function buildTodayModel(input: {
   weekStart: string;
@@ -66,6 +91,12 @@ export function buildTodayModel(input: {
   derivedFrom?: Record<string, string>;
   /** Registro por toque de cada sesión planificada (id de sesión → detalles). */
   loggedBySession?: Record<string, LoggedDetails>;
+  /** Historial de registros (hasta ~1 año) para la racha y las comparaciones. Sin él se usan los de la semana. */
+  history?: SessionLog[];
+  /** Días meta por semana (constancia). */
+  targetDays?: number;
+  /** Hoy hay un registro válido fuera de las sesiones planificadas de hoy. */
+  todayOutsidePlan?: boolean;
 }): TodayModel {
   const { weekStart, today, goal, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -106,25 +137,63 @@ export function buildTodayModel(input: {
     ? { when: weekdayNameEs(nextSession.date), title: `${name(nextSession.sportId)}, ${nextSession.durationMin} min` }
     : null;
 
-  return { theme, minutes, goal, days, futurePending, hasPlan: sessions.length > 0, todaySessions, next };
+  const history = input.history ?? logs;
+  const targetDays = input.targetDays ?? 3;
+  const slides = metricSlides({
+    theme,
+    consistency: weekConsistency(history, weekStart, today, targetDays),
+    streak: consistencyStreak(history, today, targetDays, MAX_STREAK_WEEKS),
+    effort: weekEffort(history, weekStart, today),
+    swim: swimPerformance(history, weekStart, today),
+    swimMeters: sportWeekComparison(history, "swimming", "meters", weekStart, today),
+    tennis: tennisSummary(history, weekStart, today),
+    tennisMinutes: sportWeekComparison(history, "tennis", "minutes", weekStart, today),
+  });
+
+  const consistency = {
+    ...consistencyBase(history, weekStart, today, targetDays),
+    futureDays: new Set(future.map((s) => s.date)).size,
+    todayOutsidePlan: input.todayOutsidePlan ?? false,
+  };
+  const isLastDay = today === addDays(weekStart, 6);
+
+  return { theme, minutes, goal, days, futurePending, hasPlan: sessions.length > 0, todaySessions, next, slides, consistency, isLastDay };
 }
 
+/** Constancia según lo que se ve en pantalla (incluye el registro optimista de hoy). Reglas: core. */
+export function consistencyNow(m: TodayModel): LiveConsistency {
+  return liveConsistency(m.consistency, {
+    todayActive: m.consistency.todayOutsidePlan || m.todaySessions.some((s) => s.status === "done"),
+    todayPending: m.todaySessions.some((s) => s.status === "pending"),
+  });
+}
+
+const days = (k: number) => (k === 1 ? "1 día" : `${k} días`);
+
 /**
- * Texto honesto de la semana, calculado desde el MISMO estado que se muestra
- * (así coincide con el número incluso durante la actualización optimista).
+ * Texto honesto de la semana (constancia, ADR 0016), calculado desde el MISMO estado que se muestra
+ * (así coincide con el carrusel incluso durante la actualización optimista).
  */
 export function honestText(m: TodayModel): string {
-  const todayPending = m.todaySessions.filter((s) => s.status === "pending");
-  const remaining = [...todayPending.map((s) => s.durationMin), ...(m.futurePending.count ? [m.futurePending.minutes] : [])];
-  const count = todayPending.length + m.futurePending.count;
-  const fakeSessions = remaining.map((durationMin) => ({ date: "", sportId: "", durationMin, intensity: "moderate" as const, status: "pending" as const }));
-  const outlook = weekOutlook(m.goal, m.minutes, fakeSessions);
-
-  if (!m.hasPlan && m.minutes === 0) return "Esta semana no hay sesiones planificadas en tus horarios. Revisa tus horarios en Ajustes.";
-  if (m.minutes >= m.goal) return `Cumpliste tu meta: ${m.minutes} de ${m.goal} minutos.`;
-  if (count === 0) return `Vas en ${m.minutes} de ${m.goal} y no quedan sesiones esta semana: te faltaron ${m.goal - m.minutes} minutos.`;
-  if (outlook.reachable) {
-    return `Vas en ${m.minutes} de ${m.goal}. Si cumples ${count === 1 ? "la sesión que queda" : `las ${count} sesiones que quedan`} (${outlook.plannedRemaining} min), llegas a ${outlook.projected}.`;
+  const now = consistencyNow(m);
+  const o = consistencyOutlook(now.activeDays, now.targetDays, now.remainingDays);
+  const { activeDays: a, targetDays: t } = now;
+  if (!validTargetDays(t)) return `Llevas ${days(a)} con entrenamiento esta semana.`;
+  if (o.met) return `Cumpliste tu semana: ${a} de ${t} días. Lo que sumes desde ahora es extra.`;
+  if (!m.hasPlan) {
+    return a === 0
+      ? "Esta semana no hay sesiones planificadas en tus horarios. Revisa tus horarios en Ajustes."
+      : `Llevas ${a} de ${t} días. Esta semana no hay sesiones planificadas: revisa tus horarios en Ajustes.`;
   }
-  return `Vas en ${m.minutes} de ${m.goal}. Aunque cumplas todo lo que queda, llegas a ${outlook.projected}: esta semana te faltarían ${outlook.missing} minutos.`;
+  if (now.remainingDays === 0) {
+    return m.isLastDay
+      ? `Terminaste la semana con ${a} de ${t} días: te ${o.needed === 1 ? "faltó 1 día" : `faltaron ${o.needed} días`}.`
+      : `Llevas ${a} de ${t} días y no te quedan días planificados: te ${o.needed === 1 ? "falta 1" : `faltan ${o.needed}`}. Puedes sumar un día fuera del plan.`;
+  }
+  if (o.reachable) {
+    const plan = now.remainingDays === 1 ? "queda 1 día con sesión" : `quedan ${now.remainingDays} días con sesión`;
+    const need = o.needed === now.remainingDays ? (o.needed === 1 ? "tienes que cumplirlo" : "tienes que cumplirlos todos") : `basta con cumplir ${days(o.needed)}`;
+    return `Llevas ${a} de ${t} días. Te ${o.needed === 1 ? "falta 1" : `faltan ${o.needed}`} y ${plan}: ${need}.`;
+  }
+  return `Llevas ${a} de ${t} días. Aunque cumplas todo lo planificado, llegas a ${days(o.maxDays)}: esta semana te ${t - o.maxDays === 1 ? "faltaría 1 día" : `faltarían ${t - o.maxDays} días`}.`;
 }

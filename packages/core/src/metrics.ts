@@ -50,6 +50,11 @@ export function swimBand(distanceM: number, durationMin: number): number | null 
 /** Sesiones mínimas por período para mostrar una tendencia de ritmo (con menos, es ruido). */
 export const MIN_SESSIONS_FOR_TREND = 3;
 
+/** Meta de días por semana válida (la base de datos también la limita a 1–7). */
+export function validTargetDays(targetDays: number): boolean {
+  return Number.isInteger(targetDays) && targetDays >= 1 && targetDays <= 7;
+}
+
 /** Registro con duración válida (los datos pueden venir de un import o un reloj, no solo de la app). */
 export function isValidLog(l: Pick<SessionLog, "durationMin">): boolean {
   return Number.isFinite(l.durationMin) && l.durationMin > 0 && l.durationMin <= MAX_SESSION_MIN;
@@ -138,8 +143,7 @@ export interface WeekConsistency {
 export function weekConsistency(logs: SessionLog[], weekStart: ISODate, today: ISODate, targetDays: number): WeekConsistency {
   const activeDays = new Set(inRange(logs.filter(isValidLog), weekStart, today).map((l) => l.date)).size;
   // Una meta fuera de 1–7 días no se puede cumplir: nunca se marca como cumplida.
-  const validTarget = Number.isInteger(targetDays) && targetDays >= 1 && targetDays <= 7;
-  return { activeDays, targetDays, met: validTarget && activeDays >= targetDays };
+  return { activeDays, targetDays, met: validTargetDays(targetDays) && activeDays >= targetDays };
 }
 
 /** Semanas seguidas cumpliendo los días meta. La semana en curso suma si ya se cumplió; si no, no rompe la racha. */
@@ -218,3 +222,123 @@ function inRange(logs: SessionLog[], from: ISODate, to: ISODate): SessionLog[] {
   return logs.filter((l) => l.date >= from && l.date <= to);
 }
 
+
+export interface SportWeekComparison {
+  /** Esta semana hasta hoy. */
+  current: number;
+  /** Promedio de las 4 semanas anteriores cortadas en el mismo día de la semana (criterio de weekEffort). */
+  avgPrev4: number | null;
+  weeksCounted: number;
+}
+
+/**
+ * Metros (natación con distancia válida) o minutos de un deporte esta semana, comparados con las 4 semanas
+ * anteriores hasta el mismo día. Las semanas en 0 cuentan desde la primera actividad de ESE deporte.
+ */
+export function sportWeekComparison(
+  logs: SessionLog[],
+  sportId: string,
+  measure: "minutes" | "meters",
+  weekStart: ISODate,
+  today: ISODate,
+): SportWeekComparison {
+  const own = logs.filter((l) => l.sportId === sportId && isValidLog(l));
+  const amount = (l: SessionLog) =>
+    measure === "minutes" ? l.durationMin : l.distanceM !== undefined && swimPace(l.distanceM, l.durationMin) ? l.distanceM : 0;
+  const sum = (from: ISODate, to: ISODate) => inRange(own, from, to).reduce((acc, l) => acc + amount(l), 0);
+
+  // Primera actividad de ESE deporte que aporta a la medida (en metros: la primera con distancia válida).
+  const first = own
+    .filter((l) => amount(l) > 0)
+    .reduce<ISODate | null>((min, l) => (min === null || l.date < min ? l.date : min), null);
+  const dayOffset = Math.max(0, Math.min(6, Math.round((Date.parse(today) - Date.parse(weekStart)) / 864e5)));
+  const prev: number[] = [];
+  for (let i = 1; i <= 4; i++) {
+    const ws = addDays(weekStart, -7 * i);
+    if (first === null || addDays(ws, 6) < first) continue;
+    prev.push(sum(ws, addDays(ws, dayOffset)));
+  }
+  return {
+    current: sum(weekStart, today),
+    avgPrev4: prev.length ? Math.round(prev.reduce((a, b) => a + b, 0) / prev.length) : null,
+    weeksCounted: prev.length,
+  };
+}
+
+/** Proporción para llenar la piscina/cancha: valor / referencia, entre 0 y 1. 0 si la referencia no es positiva. */
+export function fillRatio(value: number, reference: number | null): number {
+  if (reference === null || !Number.isFinite(reference) || reference < 0) return 0;
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  // Promedio 0 y algo hecho: lo superaste (llena), no "vacía".
+  if (reference === 0) return 1;
+  return Math.min(1, value / reference);
+}
+
+export interface ConsistencyOutlook {
+  met: boolean;
+  /** Días que faltan para la meta. */
+  needed: number;
+  /** ¿Se alcanza si cumple todos los días que quedan planificados? */
+  reachable: boolean;
+  /** Días a los que llega si cumple todo lo planificado. */
+  maxDays: number;
+}
+
+/** Proyección de la constancia: días hechos, meta y días con sesiones planificadas que quedan (hoy incluido). */
+export function consistencyOutlook(activeDays: number, targetDays: number, remainingDays: number): ConsistencyOutlook {
+  const clean = (x: number) => (Number.isFinite(x) && x > 0 ? Math.floor(x) : 0);
+  const active = clean(activeDays);
+  const remaining = clean(remainingDays);
+  // Misma regla que weekConsistency: una meta fuera de 1–7 no se puede cumplir ni proyectar.
+  if (!validTargetDays(targetDays)) return { met: false, needed: 0, reachable: false, maxDays: Math.min(7, active + remaining) };
+  const met = active >= targetDays;
+  return { met, needed: Math.max(0, targetDays - active), reachable: met || active + remaining >= targetDays, maxDays: active + remaining };
+}
+
+/** Tope de la racha (semanas). La página carga historial suficiente para calcularla completa. */
+export const MAX_STREAK_WEEKS = 52;
+
+export interface ConsistencyBase {
+  targetDays: number;
+  /** Días con registro esta semana ANTES de hoy. */
+  activeBeforeToday: number;
+  /** Racha de semanas cumplidas sin contar la semana en curso. */
+  streakBefore: number;
+}
+
+/** Base para recalcular la constancia en pantalla (registro optimista de hoy) sin repetir reglas fuera del core. */
+export function consistencyBase(logs: SessionLog[], weekStart: ISODate, today: ISODate, targetDays: number): ConsistencyBase {
+  const yesterday = addDays(today, -1);
+  const activeBeforeToday = yesterday >= weekStart ? weekConsistency(logs, weekStart, yesterday, targetDays).activeDays : 0;
+  const streak = consistencyStreak(logs, today, targetDays, MAX_STREAK_WEEKS + 1);
+  const currentMet = weekConsistency(logs, weekStart, today, targetDays).met;
+  return { targetDays, activeBeforeToday, streakBefore: Math.min(MAX_STREAK_WEEKS, streak - (currentMet ? 1 : 0)) };
+}
+
+export interface LiveConsistency {
+  activeDays: number;
+  targetDays: number;
+  met: boolean;
+  streak: number;
+  /** Días que quedan con sesiones planificadas (hoy incluido si hoy aún no está hecho). */
+  remainingDays: number;
+}
+
+/**
+ * Constancia según lo que se ve en pantalla. La app solo decide si hoy ya está activo (alguna sesión hecha o un
+ * registro de hoy fuera del plan) y si hoy queda algo pendiente; las reglas viven aquí.
+ */
+export function liveConsistency(
+  base: ConsistencyBase & { futureDays: number },
+  today: { todayActive: boolean; todayPending: boolean },
+): LiveConsistency {
+  const activeDays = base.activeBeforeToday + (today.todayActive ? 1 : 0);
+  const met = validTargetDays(base.targetDays) && activeDays >= base.targetDays;
+  return {
+    activeDays,
+    targetDays: base.targetDays,
+    met,
+    streak: Math.min(MAX_STREAK_WEEKS, base.streakBefore + (met ? 1 : 0)),
+    remainingDays: base.futureDays + (!today.todayActive && today.todayPending ? 1 : 0),
+  };
+}

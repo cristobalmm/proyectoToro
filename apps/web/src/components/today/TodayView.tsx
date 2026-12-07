@@ -3,15 +3,15 @@
 import { useCallback, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
 import { BottomNav } from "@/components/nav/BottomNav";
-import { CourtProgress } from "@/components/progress/CourtProgress";
-import { PoolProgress } from "@/components/progress/PoolProgress";
 import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel } from "@/lib/plan/day-adjust";
 import { loggedSummary } from "@/lib/plan/log-input";
 import { applyStatus } from "@/lib/plan/apply-status";
 import { DaySheet } from "./DaySheet";
+import { MetricCarousel } from "./MetricCarousel";
 import { LogSheet } from "./LogSheet";
-import { honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
+import { consistencyNow, honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
+import { consistencySlide } from "@/lib/plan/metric-slides";
 import { themeInfo } from "@/lib/sport-theme";
 
 type Props = {
@@ -44,6 +44,9 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
   const [error, setError] = useState<string | null>(null);
 
   const m = preview ? localModel : optimistic;
+  // La constancia se recalcula desde lo que se ve (registro optimista); el resto viene del servidor.
+  const now = consistencyNow(m);
+  const liveSlides = [consistencySlide(now, now.streak), ...m.slides.slice(1)];
   const info = themeInfo(m.theme);
 
   const change = (id: string, status: CheckinStatus) => {
@@ -90,13 +93,9 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
           {account}
         </header>
 
-        <section className="mx-6 mt-5" aria-label="Avance de la semana">
-          {info.progress === "court" ? (
-            <CourtProgress minutes={m.minutes} goal={m.goal} />
-          ) : (
-            <PoolProgress minutes={m.minutes} goal={m.goal} />
-          )}
-        </section>
+        <div className="-mt-1">
+          <MetricCarousel slides={liveSlides} theme={info.progress === "court" ? "tennis" : "swimming"} />
+        </div>
 
         <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
           {honestText(m)}
