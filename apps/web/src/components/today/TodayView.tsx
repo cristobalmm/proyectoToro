@@ -7,7 +7,10 @@ import { CourtProgress } from "@/components/progress/CourtProgress";
 import { PoolProgress } from "@/components/progress/PoolProgress";
 import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel } from "@/lib/plan/day-adjust";
+import { loggedSummary } from "@/lib/plan/log-input";
+import { applyStatus } from "@/lib/plan/apply-status";
 import { DaySheet } from "./DaySheet";
+import { LogSheet } from "./LogSheet";
 import { honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
 import { themeInfo } from "@/lib/sport-theme";
 
@@ -34,22 +37,6 @@ const DAY_LABEL: Record<DayStatus, string> = {
   rest: "descanso",
 };
 
-/** Aplica un cambio de estado a la vista, para mostrarlo antes de que responda el servidor. */
-function applyStatus(m: TodayModel, change: { id: string; status: CheckinStatus }): TodayModel {
-  const target = m.todaySessions.find((s) => s.id === change.id);
-  if (!target) return m;
-  const wasDone = target.status === "done";
-  const isDone = change.status === "done";
-  const minutes = m.minutes + (isDone && !wasDone ? target.durationMin : 0) - (wasDone && !isDone ? target.durationMin : 0);
-  const todaySessions = m.todaySessions.map((s) => (s.id === change.id ? { ...s, status: change.status } : s));
-  const todayStatus: DayStatus = todaySessions.some((s) => s.status === "done")
-    ? "done"
-    : todaySessions.some((s) => s.status === "skipped")
-      ? "missed"
-      : "planned";
-  return { ...m, minutes, todaySessions, days: m.days.map((d) => (d.isToday ? { ...d, status: todayStatus } : d)) };
-}
-
 export function TodayView({ model, dateLabel, account, preview = false }: Props) {
   const [localModel, setLocalModel] = useState(model);
   const [optimistic, addOptimistic] = useOptimistic(model, applyStatus);
@@ -71,6 +58,16 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
       if (result.error) setError(result.error);
     });
   };
+
+  // Hoja "Registrar sesión": al cerrarla, el foco vuelve al botón que la abrió.
+  const [logging, setLogging] = useState<string | null>(null);
+  const loggingSession = m.todaySessions.find((s) => s.id === logging) ?? null;
+  const closeLog = useCallback(() => {
+    setLogging((id) => {
+      if (id) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-log="${id}"]`)?.focus());
+      return null;
+    });
+  }, []);
 
   const [openDay, setOpenDay] = useState<string | null>(null);
   const openDayView = m.days.find((d) => d.date === openDay && d.editable) ?? null;
@@ -166,7 +163,7 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
               </div>
               <p className="mb-3.5 mt-1 text-sm text-card-text">
                 {s.status === "done"
-                  ? `Registrado. Sumaste ${s.durationMin} minutos.`
+                  ? `Registrado: ${loggedSummary(s.logged ?? { durationMin: s.durationMin })}.`
                   : s.status === "skipped"
                     ? "Quedó como no hecha."
                     : "Planificada para hoy."}
@@ -175,7 +172,9 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
                 <div className="flex gap-2.5">
                   <button
                     type="button"
-                    onClick={() => change(s.id, "done")}
+                    onClick={() => setLogging(s.id)}
+                    aria-haspopup="dialog"
+                    data-log={s.id}
                     className="h-12 flex-1 rounded-[14px] bg-btn text-base font-semibold text-btn-text transition-transform active:scale-[0.97]"
                   >
                     Lo hice
@@ -189,13 +188,26 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
                   </button>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => change(s.id, "pending")}
-                  className="h-11 rounded-[14px] border-[1.5px] border-btn-2 px-4 text-sm font-medium text-white"
-                >
-                  Deshacer
-                </button>
+                <div className="flex gap-2.5">
+                  {s.status === "done" && (
+                    <button
+                      type="button"
+                      onClick={() => setLogging(s.id)}
+                      aria-haspopup="dialog"
+                      data-log={s.id}
+                      className="h-11 rounded-[14px] border-[1.5px] border-btn-2 px-4 text-sm font-medium text-white"
+                    >
+                      Editar
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => change(s.id, "pending")}
+                    className="h-11 rounded-[14px] border-[1.5px] border-btn-2 px-4 text-sm font-medium text-white"
+                  >
+                    Deshacer
+                  </button>
+                </div>
               )}
             </section>
           ))
@@ -206,6 +218,16 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
         </div>
         {preview && <p className="mx-6 mb-8 mt-3 text-center text-xs text-muted">Vista previa con datos de ejemplo.</p>}
       </main>
+      {loggingSession && (
+        <LogSheet
+          key={loggingSession.id}
+          session={loggingSession}
+          sportName={loggingSession.sportName}
+          preview={Boolean(preview)}
+          onPreviewSave={(logged) => setLocalModel((cur) => applyStatus(cur, { id: loggingSession.id, status: "done", logged }))}
+          onClose={closeLog}
+        />
+      )}
       {openDayView && (
         <DaySheet
           key={openDayView.date}

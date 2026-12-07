@@ -65,7 +65,11 @@ export default async function Home({ searchParams }: Props) {
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
-    supabase.from("session_logs").select("date, sport_id, duration_min, rpe").gte("date", weekStart).lte("date", today),
+    supabase
+      .from("session_logs")
+      .select("planned_session_id, date, sport_id, duration_min, distance_m, intensity, rpe, source")
+      .gte("date", weekStart)
+      .lte("date", today),
     supabase.from("sports").select("id, name"),
     // Ajustes hechos tocando un día (ADR 0014): el día elegido es date_to.
     supabase
@@ -93,13 +97,24 @@ export default async function Home({ searchParams }: Props) {
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
   const logs: SessionLog[] = (logsRes.data ?? []).map((l) => ({
-    date: l.date, sportId: l.sport_id, durationMin: l.duration_min, rpe: l.rpe ?? undefined, source: "tap",
+    date: l.date,
+    sportId: l.sport_id,
+    durationMin: l.duration_min,
+    distanceM: l.distance_m ?? undefined,
+    intensity: l.intensity ?? undefined,
+    rpe: l.rpe ?? undefined,
+    source: l.source,
   }));
+  const loggedBySession = Object.fromEntries(
+    (logsRes.data ?? [])
+      .filter((l) => l.planned_session_id && l.source === "tap")
+      .map((l) => [l.planned_session_id as string, { durationMin: l.duration_min, distanceM: l.distance_m, intensity: l.intensity }]),
+  );
   const sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
 
   const { byDay, derivedFrom } = adjustmentsOfWeek((adjustRes.data ?? []) as StoredRow[]);
   const model = buildTodayModel({
-    weekStart, today, goal: profile.weekly_minutes_goal, sessions, logs, sportNames, adjustments: byDay, derivedFrom,
+    weekStart, today, goal: profile.weekly_minutes_goal, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
   });
   return (
     <TodayView
