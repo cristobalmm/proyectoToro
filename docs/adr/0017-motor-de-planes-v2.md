@@ -31,6 +31,8 @@ editar todo (mover, cambiar deporte, duración e intensidad, agregar y quitar); 
    exigentes en días seguidos. La exigente va al deporte foco.
 4. Duración por sesión según tu historial de ese deporte: parte de tu duración típica y **nunca supera en más
    de 10% tu sesión más larga de ese deporte en los últimos 30 días**. Sin historial, usa la duración típica.
+   **Progresión:** una sesión "larga" del deporte foco por semana, hasta 25% más que tu duración típica (y dentro
+   del tope anterior). Nunca el día después de una exigente.
 5. Respeta lo que ya existe: calendario (ADR 0012–0014), ajustes por día y **sesiones editadas por ti**.
 
 ### 3. Validación con dos niveles (cambio a la regla "solo se guarda si pasa `validatePlan()`")
