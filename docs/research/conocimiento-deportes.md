@@ -71,7 +71,8 @@ juegan tenis pueden tener otros hábitos sanos). La app las presenta como "se as
 > - **Natación**: se registra el tiempo y, opcionalmente, la distancia. Con distancia, el MET sale de la
 >   **velocidad** usando las filas de crol del *Compendium* [F14]: hasta 41 m/min → 5,8 (18292, crol lento
 >   30–45 yd/min); 41–57 m/min → 8,0 (18290, ~50 yd/min); 57–82 m/min → 10,5 (18280, ~75 yd/min);
->   más de 82 m/min → 14,5 (18294, élite). Los cortes están en los puntos medios entre filas.
+>   más de 82 m/min → 14,5 (18294, élite). Cortes: 41 m/min es el límite superior de la fila lenta (45 yd/min);
+>   57 m/min es el punto medio entre 50 y 75 yd/min; 82 m/min es el límite inferior de la fila élite (90 yd/min).
 >   El ritmo promedio incluye las pausas, así que la estimación queda por debajo (conservadora), y la app lo dice.
 >   Sin distancia, se usa la intensidad 1–3 de la tabla de arriba.
 > - **Tenis**: intensidad del 1 al 3 → 4,5 / 6,8 / 8,0 (tabla de arriba).
