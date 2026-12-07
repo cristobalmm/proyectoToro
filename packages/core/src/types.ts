@@ -24,6 +24,8 @@ export interface SessionLog {
   sportId: SportId;
   durationMin: number;
   distanceM?: number;
+  /** Intensidad registrada (tenis 1–3 → easy/moderate/hard; natación sin distancia). */
+  intensity?: Intensity;
   /** Esfuerzo percibido 1–10 */
   rpe?: number;
   source: DataSource;

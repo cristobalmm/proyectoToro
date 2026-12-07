@@ -1,0 +1,464 @@
+import { describe, expect, it } from "vitest";
+import {
+  MET_TABLE,
+  SWIM_SPEED_BANDS,
+  consistencyStreak,
+  effortPoints,
+  energyKcal,
+  sessionMet,
+  swimPace,
+  swimPerformance,
+  tennisSummary,
+  weekConsistency,
+  weekEffort,
+} from "./metrics";
+import { addDays } from "./dates";
+import type { Intensity, SessionLog } from "./types";
+
+// Semana de referencia: lunes 2026-12-07; "hoy" es el miércoles 2026-12-09.
+const MON = "2026-12-07";
+const TODAY = "2026-12-09";
+
+const log = (date: string, sportId: string, durationMin: number, extra: Partial<SessionLog> = {}): SessionLog => ({
+  date,
+  sportId,
+  durationMin,
+  source: "tap",
+  ...extra,
+});
+const swim = (date: string, distanceM: number | undefined, durationMin: number, intensity?: Intensity): SessionLog =>
+  log(date, "swimming", durationMin, { distanceM, intensity });
+const tennis = (date: string, durationMin: number, intensity?: Intensity): SessionLog =>
+  log(date, "tennis", durationMin, { intensity });
+
+/** `days` sesiones en días distintos de la semana que parte en `weekStart`. */
+const activeWeek = (weekStart: string, days: number): SessionLog[] =>
+  Array.from({ length: days }, (_, i) => swim(addDays(weekStart, i), undefined, 30));
+
+describe("valores MET contra docs/research/conocimiento-deportes.md", () => {
+  // Copia literal de la tabla "MET por deporte e intensidad de la app" y de la Decisión 2 del documento.
+  // Si cambias un número aquí o en metrics.ts, cambia primero la fuente (Compendium 2024) en el documento.
+  it("MET_TABLE coincide con la tabla del documento (valor y código del Compendium)", () => {
+    expect(MET_TABLE).toEqual({
+      swimming: {
+        easy: { met: 5.8, code: "18240" },
+        moderate: { met: 8.0, code: "18290" },
+        hard: { met: 9.8, code: "18230" },
+      },
+      tennis: {
+        easy: { met: 4.5, code: "15685" },
+        moderate: { met: 6.8, code: "15675" },
+        hard: { met: 8.0, code: "15676" },
+      },
+      running: {
+        easy: { met: 6.0, code: "12010" },
+        moderate: { met: 7.5, code: "12020" },
+        hard: { met: 9.3, code: "12050" },
+      },
+      bodyweight: {
+        easy: { met: 2.8, code: "02024" },
+        moderate: { met: 3.8, code: "02022" },
+        hard: { met: 7.5, code: "02020" },
+      },
+    });
+  });
+
+  it("SWIM_SPEED_BANDS coincide con los tramos de crol del documento (MET y código), en orden creciente", () => {
+    expect(SWIM_SPEED_BANDS.map(({ met, code }) => ({ met, code }))).toEqual([
+      { met: 5.8, code: "18292" },
+      { met: 8.0, code: "18290" },
+      { met: 10.5, code: "18280" },
+      { met: 14.5, code: "18294" },
+    ]);
+    const limits = SWIM_SPEED_BANDS.map((b) => b.maxMPerMin);
+    expect(limits).toEqual([...limits].sort((a, b) => a - b));
+    expect(limits[limits.length - 1]).toBe(Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("swimPace", () => {
+  it("calcula metros por minuto y segundos por 100 m (1500 m en 40 min → 37,5 m/min y 160 s/100 m)", () => {
+    const pace = swimPace(1500, 40);
+    expect(pace).not.toBeNull();
+    expect(pace!.mPerMin).toBeCloseTo(37.5, 10);
+    expect(pace!.secPer100m).toBeCloseTo(160, 10);
+  });
+
+  it("calcula otro ritmo correctamente (1000 m en 20 min → 50 m/min y 120 s/100 m)", () => {
+    const pace = swimPace(1000, 20);
+    expect(pace!.mPerMin).toBeCloseTo(50, 10);
+    expect(pace!.secPer100m).toBeCloseTo(120, 10);
+  });
+
+  it.each([
+    ["distancia 0", 0, 40],
+    ["distancia negativa", -100, 40],
+    ["duración 0", 1500, 0],
+    ["duración negativa", 1500, -5],
+    ["distancia NaN", Number.NaN, 40],
+    ["duración NaN", 1500, Number.NaN],
+    ["distancia infinita", Number.POSITIVE_INFINITY, 40],
+    ["duración infinita", 1500, Number.POSITIVE_INFINITY],
+  ])("devuelve null con %s", (_label, distanceM, durationMin) => {
+    expect(swimPace(distanceM, durationMin)).toBeNull();
+  });
+});
+
+describe("sessionMet", () => {
+  describe("natación con distancia: manda la velocidad", () => {
+    it("1500 m en 40 min (37,5 m/min) → 5,8 MET, código 18292, basis speed", () => {
+      expect(sessionMet(swim(MON, 1500, 40))).toEqual({ met: 5.8, code: "18292", basis: "speed" });
+    });
+
+    it("exactamente 41,15 m/min cae en el primer tramo", () => {
+      expect(sessionMet(swim(MON, 411.5, 10))).toEqual({ met: 5.8, code: "18292", basis: "speed" });
+    });
+
+    it("apenas sobre 41,15 m/min cae en el segundo tramo", () => {
+      expect(sessionMet(swim(MON, 412, 10))).toEqual({ met: 8.0, code: "18290", basis: "speed" });
+    });
+
+    it("exactamente 57,15 m/min sigue en el segundo tramo y sobre eso pasa al tercero", () => {
+      expect(sessionMet(swim(MON, 571.5, 10))).toEqual({ met: 8.0, code: "18290", basis: "speed" });
+      expect(sessionMet(swim(MON, 572, 10))).toEqual({ met: 10.5, code: "18280", basis: "speed" });
+    });
+
+    it("exactamente 82,3 m/min cae en el tercer tramo", () => {
+      expect(sessionMet(swim(MON, 823, 10))).toEqual({ met: 10.5, code: "18280", basis: "speed" });
+    });
+
+    it("sobre 82,3 m/min cae en el cuarto tramo (élite)", () => {
+      expect(sessionMet(swim(MON, 830, 10))).toEqual({ met: 14.5, code: "18294", basis: "speed" });
+    });
+
+    it("ignora la intensidad registrada si hay distancia válida", () => {
+      expect(sessionMet(swim(MON, 1500, 40, "hard"))).toEqual({ met: 5.8, code: "18292", basis: "speed" });
+      expect(sessionMet(swim(MON, 830, 10, "easy"))).toEqual({ met: 14.5, code: "18294", basis: "speed" });
+    });
+  });
+
+  describe("natación sin distancia: manda la intensidad", () => {
+    it.each([
+      ["easy", 5.8, "18240"],
+      ["moderate", 8.0, "18290"],
+      ["hard", 9.8, "18230"],
+    ] as const)("intensidad %s → %s MET (código %s), basis intensity", (intensity, met, code) => {
+      expect(sessionMet(swim(MON, undefined, 45, intensity))).toEqual({ met, code, basis: "intensity" });
+    });
+
+    it("sin intensidad usa moderado con basis default", () => {
+      expect(sessionMet(swim(MON, undefined, 45))).toEqual({ met: 8.0, code: "18290", basis: "default" });
+    });
+
+    it("una distancia 0 no es válida: usa la intensidad registrada", () => {
+      expect(sessionMet(swim(MON, 0, 45, "hard"))).toEqual({ met: 9.8, code: "18230", basis: "intensity" });
+    });
+  });
+
+  describe("otros deportes: tabla según intensidad", () => {
+    it("tenis con intensidad usa la tabla (suave → 4,5, código 15685)", () => {
+      expect(sessionMet(tennis(MON, 60, "easy"))).toEqual({ met: 4.5, code: "15685", basis: "intensity" });
+      expect(sessionMet(tennis(MON, 60, "hard"))).toEqual({ met: 8.0, code: "15676", basis: "intensity" });
+    });
+
+    it("tenis sin intensidad usa moderado con basis default", () => {
+      expect(sessionMet(tennis(MON, 60))).toEqual({ met: 6.8, code: "15675", basis: "default" });
+    });
+
+    it("tenis ignora la distancia aunque venga", () => {
+      expect(sessionMet(log(MON, "tennis", 60, { distanceM: 3000, intensity: "easy" }))).toEqual({
+        met: 4.5,
+        code: "15685",
+        basis: "intensity",
+      });
+    });
+
+    it("trote usa la tabla según intensidad, y moderado por defecto", () => {
+      expect(sessionMet(log(MON, "running", 30, { intensity: "hard" }))).toEqual({ met: 9.3, code: "12050", basis: "intensity" });
+      expect(sessionMet(log(MON, "running", 30))).toEqual({ met: 7.5, code: "12020", basis: "default" });
+    });
+
+    it("peso corporal usa la tabla según intensidad, y moderado por defecto", () => {
+      expect(sessionMet(log(MON, "bodyweight", 20, { intensity: "easy" }))).toEqual({ met: 2.8, code: "02024", basis: "intensity" });
+      expect(sessionMet(log(MON, "bodyweight", 20))).toEqual({ met: 3.8, code: "02022", basis: "default" });
+    });
+
+    it("un deporte desconocido devuelve null", () => {
+      expect(sessionMet(log(MON, "yoga", 30, { intensity: "easy" }))).toBeNull();
+    });
+  });
+});
+
+describe("energyKcal", () => {
+  it("aplica MET × 3,5 × kg / 200 × min (8,0 MET, 70 kg, 45 min → 441 kcal)", () => {
+    expect(energyKcal(8.0, 70, 45)).toBe(441);
+  });
+
+  it("redondea al entero (5,8 MET, 60 kg, 30 min = 182,7 → 183)", () => {
+    expect(energyKcal(5.8, 60, 30)).toBe(183);
+  });
+
+  it("acepta los pesos límite 25 kg y 300 kg", () => {
+    expect(energyKcal(8.0, 25, 10)).toBe(35);
+    expect(energyKcal(8.0, 300, 10)).toBe(420);
+  });
+
+  it.each([
+    ["peso bajo 25 kg", 8.0, 24.9, 45],
+    ["peso sobre 300 kg", 8.0, 300.1, 45],
+    ["peso NaN", 8.0, Number.NaN, 45],
+    ["duración 0", 8.0, 70, 0],
+    ["duración negativa", 8.0, 70, -10],
+    ["MET 0", 0, 70, 45],
+    ["MET negativo", -1, 70, 45],
+  ])("devuelve null con %s", (_label, met, kg, min) => {
+    expect(energyKcal(met, kg, min)).toBeNull();
+  });
+});
+
+describe("effortPoints", () => {
+  it("una lista vacía da 0 puntos", () => {
+    expect(effortPoints([])).toBe(0);
+  });
+
+  it("suma MET × minutos de cada sesión usando sessionMet", () => {
+    // natación 1500 m/40 min → 5,8 × 40 = 232; tenis sin intensidad → 6,8 × 60 = 408
+    expect(effortPoints([swim(MON, 1500, 40), tennis(MON, 60)])).toBe(640);
+  });
+
+  it("los deportes desconocidos aportan 0", () => {
+    expect(effortPoints([log(MON, "yoga", 60), log(MON, "running", 25, { intensity: "easy" })])).toBe(150);
+  });
+
+  it("redondea cada sesión por separado antes de sumar", () => {
+    // 3,8 × 17 = 64,6 → 65 por sesión → 130 (redondear la suma daría 129)
+    const s = log(MON, "bodyweight", 17, { intensity: "moderate" });
+    expect(effortPoints([s, { ...s }])).toBe(130);
+  });
+});
+
+describe("weekEffort", () => {
+  // Hoy es miércoles: las semanas anteriores se comparan de lunes a miércoles.
+  it("suma los puntos de la semana hasta hoy inclusive, ignorando futuros y otras semanas", () => {
+    const logs = [
+      tennis(MON, 60), // 408
+      log(TODAY, "running", 25, { intensity: "easy" }), // 150 (hoy cuenta)
+      tennis("2026-12-10", 60, "hard"), // futuro
+      tennis("2026-12-06", 60, "easy"), // semana anterior
+    ];
+    expect(weekEffort(logs, MON, TODAY).points).toBe(558);
+  });
+
+  it("compara contra las 4 semanas anteriores HASTA EL MISMO DÍA, contando semanas en 0 desde la primera actividad", () => {
+    const logs = [
+      tennis(MON, 60),
+      tennis("2026-12-01", 60, "easy"), // semana 11-30, martes: 270
+      tennis("2026-12-06", 60, "easy"), // semana 11-30, domingo: después del miércoles, no entra
+      // semana 11-23: sin registros → cuenta como 0 (ya había actividad antes)
+      log("2026-11-16", "running", 40, { intensity: "moderate" }), // semana 11-16, lunes: 300
+      tennis("2026-11-10", 60), // semana 11-09, martes: 408 (primera actividad)
+    ];
+    expect(weekEffort(logs, MON, TODAY)).toEqual({ points: 408, avgPrev4: 245, weeksCounted: 4 }); // (270+0+300+408)/4 = 244,5
+  });
+
+  it("un usuario nuevo solo se compara con las semanas desde su primera actividad", () => {
+    const logs = [tennis(MON, 60), tennis("2026-12-01", 60, "easy")];
+    expect(weekEffort(logs, MON, TODAY)).toEqual({ points: 408, avgPrev4: 270, weeksCounted: 1 });
+  });
+
+  it("sin actividad previa el promedio es null", () => {
+    expect(weekEffort([tennis(MON, 60)], MON, TODAY)).toEqual({ points: 408, avgPrev4: null, weeksCounted: 0 });
+    expect(weekEffort([], MON, TODAY)).toEqual({ points: 0, avgPrev4: null, weeksCounted: 0 });
+  });
+
+  it("duraciones inválidas no suman ni cuentan como primera actividad", () => {
+    const logs = [tennis(MON, 60), tennis("2026-11-10", Number.NaN), tennis("2026-11-11", -30), tennis("2026-11-12", 0)];
+    expect(weekEffort(logs, MON, TODAY)).toEqual({ points: 408, avgPrev4: null, weeksCounted: 0 });
+  });
+});
+
+describe("weekConsistency", () => {
+  it("cuenta días distintos con registros hasta hoy; dos sesiones el mismo día cuentan 1", () => {
+    const logs = [
+      swim(MON, 1000, 30),
+      tennis(MON, 60),
+      log("2026-12-08", "running", 30),
+      tennis("2026-12-10", 60), // futuro
+      tennis("2026-12-06", 60), // semana anterior
+    ];
+    expect(weekConsistency(logs, MON, TODAY, 3)).toEqual({ activeDays: 2, targetDays: 3, met: false });
+  });
+
+  it("cumple cuando los días activos igualan la meta (hoy incluido)", () => {
+    const logs = [swim(MON, 1000, 30), log("2026-12-08", "running", 30), tennis(TODAY, 60)];
+    expect(weekConsistency(logs, MON, TODAY, 3)).toEqual({ activeDays: 3, targetDays: 3, met: true });
+  });
+
+  it("cumple cuando los días activos superan la meta", () => {
+    const logs = activeWeek(MON, 3);
+    expect(weekConsistency(logs, MON, TODAY, 2)).toEqual({ activeDays: 3, targetDays: 2, met: true });
+  });
+
+  it("una semana vacía tiene 0 días activos", () => {
+    expect(weekConsistency([], MON, TODAY, 3)).toEqual({ activeDays: 0, targetDays: 3, met: false });
+  });
+});
+
+describe("consistencyStreak", () => {
+  const W = (n: number) => addDays(MON, -7 * n); // lunes de n semanas atrás
+
+  it("sin registros la racha es 0", () => {
+    expect(consistencyStreak([], TODAY, 2)).toBe(0);
+  });
+
+  it("3 semanas cumplidas y la actual incompleta → 3 (la actual no rompe la racha)", () => {
+    const logs = [...activeWeek(W(1), 2), ...activeWeek(W(2), 2), ...activeWeek(W(3), 2), ...activeWeek(W(4), 1), ...activeWeek(MON, 1)];
+    expect(consistencyStreak(logs, TODAY, 2)).toBe(3);
+  });
+
+  it("3 semanas cumplidas y la actual ya cumplida → 4", () => {
+    const logs = [...activeWeek(W(1), 2), ...activeWeek(W(2), 2), ...activeWeek(W(3), 2), ...activeWeek(MON, 2)];
+    expect(consistencyStreak(logs, TODAY, 2)).toBe(4);
+  });
+
+  it("una semana fallida en medio corta la racha", () => {
+    const logs = [...activeWeek(W(1), 2), ...activeWeek(W(2), 1), ...activeWeek(W(3), 2), ...activeWeek(W(4), 2)];
+    expect(consistencyStreak(logs, TODAY, 2)).toBe(1);
+  });
+
+  it("si la semana anterior falló y la actual no está cumplida, la racha es 0", () => {
+    const logs = [...activeWeek(W(2), 2), ...activeWeek(W(3), 2), ...activeWeek(MON, 1)];
+    expect(consistencyStreak(logs, TODAY, 2)).toBe(0);
+  });
+
+  it("si la semana anterior falló pero la actual ya cumplió, la racha es 1", () => {
+    const logs = [...activeWeek(W(2), 2), ...activeWeek(MON, 2)];
+    expect(consistencyStreak(logs, TODAY, 2)).toBe(1);
+  });
+
+  it("solo cuenta los días de la semana actual hasta hoy", () => {
+    // 1 día hasta hoy + 1 día futuro: la actual no está cumplida, la racha previa se mantiene
+    const logs = [...activeWeek(W(1), 2), swim(MON, undefined, 30), swim("2026-12-11", undefined, 30)];
+    expect(consistencyStreak(logs, TODAY, 2)).toBe(1);
+  });
+
+  it("dos sesiones el mismo día no cumplen una meta de 2 días", () => {
+    const logs = [swim(W(1), undefined, 30), tennis(W(1), 60)];
+    expect(consistencyStreak(logs, TODAY, 2)).toBe(0);
+  });
+
+  it("respeta el tope maxWeeks", () => {
+    const logs = Array.from({ length: 10 }, (_, i) => activeWeek(W(i + 1), 2)).flat();
+    expect(consistencyStreak(logs, TODAY, 2, 4)).toBe(4);
+    expect(consistencyStreak([...logs, ...activeWeek(MON, 2)], TODAY, 2, 4)).toBe(4);
+  });
+});
+
+describe("swimPerformance", () => {
+  it("metros de la semana y de los últimos 28 días; solo natación con distancia válida", () => {
+    const logs = [
+      swim(MON, 1500, 40),
+      swim(TODAY, 2000, 50),
+      swim("2026-12-10", 1000, 25), // futuro
+      swim("2026-11-12", 1000, 30), // hace 27 días: entra a los 28
+      swim("2026-11-11", 1000, 30), // hace 28 días: no entra
+      swim("2026-12-08", undefined, 45), // sin distancia
+      tennis("2026-12-08", 60),
+    ];
+    const r = swimPerformance(logs, MON, TODAY);
+    expect(r.weekMeters).toBe(3500);
+    expect(r.monthMeters).toBe(4500);
+  });
+
+  it("ritmo reciente = tiempo total / distancia total de las últimas 3 sesiones (una larga pesa más)", () => {
+    const logs = [swim("2026-12-01", 200, 4), swim("2026-12-03", 3000, 60), swim(MON, 1000, 20), swim("2026-11-20", 100, 5)];
+    // últimas 3: 84 min / 4200 m → 120 s/100 m (un promedio simple daría 120 también; con la de 100 m en 5 min no entra)
+    const r = swimPerformance(logs, MON, TODAY);
+    expect(r).toMatchObject({ recentSecPer100m: 120, recentCount: 3 });
+  });
+
+  it("el ritmo reciente solo usa los últimos 56 días y dice cuántas sesiones usó", () => {
+    const old = swim("2026-09-01", 1000, 20);
+    expect(swimPerformance([old], MON, TODAY)).toMatchObject({ recentSecPer100m: null, recentCount: 0, bestSecPer100m: null });
+    expect(swimPerformance([old, swim(MON, 1000, 25)], MON, TODAY)).toMatchObject({ recentSecPer100m: 150, recentCount: 1 });
+  });
+
+  it("mejor ritmo de las últimas 8 semanas", () => {
+    const logs = [swim(MON, 1000, 25), swim("2026-11-20", 1000, 22), swim("2026-10-01", 1000, 15)];
+    expect(swimPerformance(logs, MON, TODAY).bestSecPer100m).toBe(132);
+  });
+
+  it("tendencia: exige al menos 3 sesiones en cada período de 28 días", () => {
+    const recent = [swim("2026-11-20", 1000, 25), swim("2026-11-27", 1000, 25), swim(MON, 1000, 25)]; // 150
+    const before = [swim("2026-10-20", 1000, 27), swim("2026-10-27", 1000, 27), swim("2026-11-03", 1000, 27)]; // 162
+    expect(swimPerformance([...recent, ...before], MON, TODAY).trendSecPer100m).toBe(-12); // más rápido
+    expect(swimPerformance([...recent, ...before.slice(1)], MON, TODAY).trendSecPer100m).toBeNull();
+  });
+
+  it("distancias absurdas (más rápido que el récord mundial) no cuentan para ritmos ni metros", () => {
+    const r = swimPerformance([swim(MON, 10000, 5)], MON, TODAY);
+    expect(r).toMatchObject({ weekMeters: 0, monthMeters: 0, recentSecPer100m: null, bestSecPer100m: null });
+  });
+
+  it("una lista vacía da metros en 0 y ritmos null", () => {
+    expect(swimPerformance([], MON, TODAY)).toEqual({
+      weekMeters: 0, monthMeters: 0, recentSecPer100m: null, recentCount: 0, bestSecPer100m: null, trendSecPer100m: null,
+    });
+  });
+});
+
+describe("guardas contra datos inválidos (revisión)", () => {
+  it("una duración NaN, 0 o negativa no daña los puntos, los días activos ni el tenis", () => {
+    const bad = [tennis(MON, Number.NaN), tennis("2026-12-08", -30), tennis(TODAY, 0)];
+    expect(effortPoints([tennis(MON, 60), ...bad])).toBe(408);
+    expect(weekConsistency(bad, MON, TODAY, 1).activeDays).toBe(0);
+    expect(tennisSummary(bad, MON, TODAY).sessions).toBe(0);
+  });
+
+  it("10 km en 5 min no es 'élite': cae a la intensidad registrada", () => {
+    expect(sessionMet(swim(MON, 10000, 5, "easy"))).toMatchObject({ met: 5.8, basis: "intensity" });
+  });
+
+  it("una intensidad fuera del enum cae a moderado", () => {
+    expect(sessionMet(log(MON, "tennis", 60, { intensity: "brutal" as Intensity }))).toMatchObject({ met: 6.8, basis: "default" });
+    expect(tennisSummary([log(MON, "tennis", 60, { intensity: "brutal" as Intensity })], MON, TODAY).minutesByIntensity).toEqual({
+      easy: 0, moderate: 60, hard: 0,
+    });
+  });
+
+  it("meta de días fuera de 1–7 nunca se cumple; maxWeeks ≤ 0 da racha 0", () => {
+    const logs = activeWeek(MON, 3);
+    for (const t of [0, 8, Number.NaN, 2.5]) expect(weekConsistency(logs, MON, TODAY, t).met).toBe(false);
+    expect(consistencyStreak(logs, TODAY, 0)).toBe(0);
+    expect(consistencyStreak(logs, TODAY, 2, 0)).toBe(0);
+  });
+
+  it("una semana que cruza el año", () => {
+    const logs = [tennis("2026-12-28", 60), tennis("2027-01-01", 60)];
+    expect(weekConsistency(logs, "2026-12-28", "2027-01-01", 2)).toEqual({ activeDays: 2, targetDays: 2, met: true });
+  });
+});
+
+describe("tennisSummary", () => {
+  it("cuenta las sesiones de tenis de la semana hasta hoy y suma minutos por intensidad", () => {
+    const logs = [
+      tennis(MON, 60, "hard"),
+      tennis("2026-12-08", 45), // sin intensidad → moderate
+      tennis(TODAY, 30, "easy"),
+      swim(TODAY, 1000, 30), // otro deporte
+      tennis("2026-12-10", 90, "hard"), // futuro
+      tennis("2026-12-06", 90, "easy"), // semana anterior
+    ];
+    expect(tennisSummary(logs, MON, TODAY)).toEqual({
+      sessions: 3,
+      minutesByIntensity: { easy: 30, moderate: 45, hard: 60 },
+    });
+  });
+
+  it("sin tenis en la semana entrega 0 sesiones y 0 minutos en cada intensidad", () => {
+    expect(tennisSummary([], MON, TODAY)).toEqual({
+      sessions: 0,
+      minutesByIntensity: { easy: 0, moderate: 0, hard: 0 },
+    });
+  });
+});
