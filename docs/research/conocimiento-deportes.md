@@ -1,6 +1,6 @@
 # Conocimiento por deporte: borrador para revisión
 
-**Estado:** borrador. Nada de esto entra a la app hasta que lo revise el dueño del proyecto (fase 3a).
+**Estado:** revisado por el dueño del proyecto el 7 de diciembre de 2026 (decisiones al final de cada sección).
 **Regla:** cada afirmación que la app muestre debe tener una fuente de esta lista. Lo que no tiene fuente
 no se muestra. Fuentes consultadas el 5 de diciembre de 2026.
 
@@ -14,10 +14,11 @@ no se muestra. Fuentes consultadas el 5 de diciembre de 2026.
 - **Qué cuenta como moderado o vigoroso** (CDC): la natación recreativa y el tenis de dobles son
   moderados; nadar vueltas y el tenis de singles son vigorosos. [F2]
 
-> **Decisión 1 (para ti):** la OMS cuenta 1 minuto vigoroso como 2 moderados ("combinación equivalente").
-> Hoy la app suma minutos sin distinguir intensidad, así que 45 min de natación intensa cuentan igual que
-> 45 min suaves. **Propuesta:** contar los minutos intensos ×2 para la meta, mostrándolo ("45 min intensos
-> = 90 min de meta"). Es más fiel a la OMS, pero cambia cómo se ve el progreso.
+> **Decisión 1 (resuelta):** los 150 minutos no motivan como meta personal. La app muestra **tres métricas**
+> en un carrusel horizontal, cada una con un (i) que explica cómo se calcula (ADR 0016):
+> **constancia** (días entrenados vs. días meta, y racha de semanas), **puntos de esfuerzo** (MET × minutos,
+> así la intensidad cuenta sola) y **rendimiento por deporte** (ritmo por 100 m, metros por semana y mes).
+> La recomendación de la OMS queda como referencia informativa en Progreso.
 
 ## 2. Qué trabaja cada deporte
 
@@ -66,10 +67,16 @@ juegan tenis pueden tener otros hábitos sanos). La app las presenta como "se as
 | Moderado | 8,0 — crol a velocidad media, ~46 m/min (18290) | 6,8 — general, esfuerzo moderado (15675) | 7,5 — trote general, ritmo propio (12020) | 3,8 — moderado: flexiones, estocadas (02022) |
 | Intenso | 9,8 — vueltas, crol rápido (18230) | 8,0 — competitivo (15676) | 9,3 — ~10 km/h (12050) | 7,5 — vigoroso: burpees, saltos (02020) |
 
-> **Decisión 2 (para ti):** este mapeo de "suave / moderado / intenso" a filas del *Compendium* es un
-> criterio mío. Lo más discutible es natación moderada: la fila 18290 (8,0) el *Compendium* la describe
-> como "esfuerzo vigoroso" a velocidad media. La alternativa conservadora es usar 5,8 para "suave" y
-> "moderado". ¿Cuál prefieres?
+> **Decisión 2 (resuelta):**
+> - **Natación**: se registra el tiempo y, opcionalmente, la distancia. Con distancia, el MET sale de la
+>   **velocidad** usando las filas de crol del *Compendium* [F14]: hasta 41 m/min → 5,8 (18292, crol lento
+>   30–45 yd/min); 41–57 m/min → 8,0 (18290, ~50 yd/min); 57–82 m/min → 10,5 (18280, ~75 yd/min);
+>   más de 82 m/min → 14,5 (18294, élite). Los cortes están en los puntos medios entre filas.
+>   El ritmo promedio incluye las pausas, así que la estimación queda por debajo (conservadora), y la app lo dice.
+>   Sin distancia, se usa la intensidad 1–3 de la tabla de arriba.
+> - **Tenis**: intensidad del 1 al 3 → 4,5 / 6,8 / 8,0 (tabla de arriba).
+> - El *Compendium* pide no modificar sus valores ni promediar filas [F10]: por eso se usan tramos y no
+>   una interpolación.
 
 **Ejemplo** (70 kg, 45 min de natación moderada): 8,0 × 3,5 × 70 / 200 × 45 ≈ **441 kcal (estimado)**.
 
@@ -86,8 +93,8 @@ juegan tenis pueden tener otros hábitos sanos). La app las presenta como "se as
 **Lo que la app dirá**: tu energía estimada por sesión y por semana, y tu peso en el tiempo junto a tus
 minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni promesas de bajar de peso.
 
-> **Decisión 3 (para ti):** el recordatorio para pesarte cada 4 semanas es una **decisión de producto**, no
-> sale de una fuente. ¿Te parece bien esa frecuencia?
+> **Decisión 3 (resuelta):** recordatorio cada 4 semanas (decisión de producto, no sale de una fuente).
+> El peso es opcional; sin él la app funciona completa, sin energía estimada.
 
 ---
 
