@@ -15,7 +15,12 @@ export interface PlannedSession {
   distanceM?: number;
   intensity: Intensity;
   status: SessionStatus;
+  /** Para qué sirve la sesión (motor v2, ADR 0017). Opcional: v1 no lo usa. */
+  purpose?: Purpose;
 }
+
+/** base: sesión normal · long: la más larga del foco (progresión) · quality: exigente · recovery: suave tras una exigente. */
+export type Purpose = "base" | "long" | "quality" | "recovery";
 
 export type DataSource = "manual" | "tap" | "chat" | "import" | "strava" | "garmin" | "apple_health" | "health_connect";
 

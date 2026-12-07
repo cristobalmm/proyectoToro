@@ -1,0 +1,405 @@
+import { addDays, datesOfWeek, isIsoDate, weekdayOf } from "./dates";
+import { isValidLog } from "./metrics";
+import { INTENSITY_RPE, RULES } from "./rules";
+import type { ISODate, Intensity, PlannedSession, Purpose, SessionLog, SessionStatus, SportId } from "./types";
+
+/**
+ * Motor de planes v2 (ADR 0017). Puro: sin I/O.
+ * - Tus horarios son opciones; tu frecuencia (días por semana) es la meta.
+ * - Mayoría de sesiones suaves o moderadas, como máximo 1 exigente cada 3, nunca dos exigentes seguidas.
+ * - Ninguna sesión más de 10% más larga que tu máxima de ese deporte en 30 días (F24).
+ * Fuentes y su fuerza: docs/research/conocimiento-deportes.md §5. Especificación: docs/plan-v2-spec.md.
+ */
+export const PLAN_V2 = {
+  HARD_EVERY: 3,
+  SPIKE_FACTOR: 1.1,
+  RECENT_DAYS: 30,
+  MIN_REST_DAYS: 1,
+  /** La sesión larga crece como máximo 25% sobre tu duración típica (decisión de producto, ADR 0017). */
+  LONG_MAX_FACTOR: 1.25,
+} as const;
+
+const WEEKDAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
+/** "el miércoles 9": fechas legibles en los mensajes. */
+function dayLabel(d: ISODate): string {
+  return `el ${WEEKDAYS[weekdayOf(d)]} ${Number(d.slice(8, 10))}`;
+}
+
+/** Contexto mínimo válido: semana que parte en lunes y "hoy" con fecha real. */
+function validContext(ctx: PlanContextV2): boolean {
+  return isIsoDate(ctx.weekStart) && weekdayOf(ctx.weekStart) === 0 && isIsoDate(ctx.fromDate);
+}
+
+/** Solo cuenta la exigente del domingo anterior: es la única que puede quedar pegada al lunes. */
+function prevHardOf(ctx: PlanContextV2): ISODate | null {
+  return ctx.prevHardDate && ctx.prevHardDate === addDays(ctx.weekStart, -1) ? ctx.prevHardDate : null;
+}
+
+export interface PlanContextV2 {
+  weekStart: ISODate;
+  fromDate: ISODate;
+  availableDates: ISODate[];
+  awayDates?: ISODate[];
+  noHardDates?: ISODate[];
+  placeBoundSports?: SportId[];
+  awayAllowedSports?: Record<ISODate, SportId[]>;
+  /** Última sesión exigente antes de la semana (para no encadenarla con el lunes). */
+  prevHardDate?: ISODate | null;
+  /** Sesión más larga por deporte en los 30 días previos a `fromDate`. */
+  recentMaxMin?: Partial<Record<SportId, number>>;
+}
+
+export interface GeneratePlanV2Input {
+  targetDays: number;
+  sports: { sportId: SportId; typicalDurationMin: number }[];
+  focusSportId?: SportId | null;
+  context: PlanContextV2;
+  existingSessions?: PlannedSession[];
+  trainedDates?: ISODate[];
+}
+
+export interface GeneratePlanV2Result {
+  /** Solo las sesiones nuevas, ordenadas por fecha. */
+  sessions: PlannedSession[];
+  /** Días que faltarían para la meta aunque se cumpla todo (0 si alcanza). */
+  shortBy: number;
+}
+
+export type PlanCheck = { rule: string; message: string; level: "block" | "warn"; sessionIndex?: number };
+export interface PlanValidationV2 {
+  /** Sin bloqueos ni advertencias. */
+  ok: boolean;
+  blocks: PlanCheck[];
+  warnings: PlanCheck[];
+}
+
+/** Tope de duración por sesión según el máximo reciente (o Infinity si no hay historial). */
+function spikeCap(recentMax: number | undefined): number {
+  // Con un máximo menor a 1 minuto el tope sería 0: se trata como "sin historial".
+  return recentMax !== undefined && Number.isFinite(recentMax) && recentMax >= 1
+    ? Math.floor(recentMax * PLAN_V2.SPIKE_FACTOR)
+    : Number.POSITIVE_INFINITY;
+}
+
+/** Sesión más larga por deporte en `[fromDate − 30, fromDate)`, solo registros válidos. */
+export function recentMaxBySport(logs: SessionLog[], fromDate: ISODate): Partial<Record<SportId, number>> {
+  const from = addDays(fromDate, -PLAN_V2.RECENT_DAYS);
+  const out: Partial<Record<SportId, number>> = {};
+  for (const l of logs) {
+    if (!isValidLog(l) || l.date < from || l.date >= fromDate) continue;
+    out[l.sportId] = Math.max(out[l.sportId] ?? 0, l.durationMin);
+  }
+  return out;
+}
+
+const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const STATUSES: SessionStatus[] = ["pending", "done", "skipped", "moved"];
+const isHard = (s: PlannedSession) => s.intensity === "hard";
+
+/**
+ * ¿La sesión cuenta como entrenamiento? Hechas siempre; pendientes solo desde hoy.
+ * Una pendiente de un día que ya pasó es una sesión que faltaste: no ocurrió (así el plan se adapta).
+ */
+function counts(s: PlannedSession, fromDate: ISODate): boolean {
+  return s.status === "done" || (s.status === "pending" && s.date >= fromDate);
+}
+
+type Aggregate = {
+  rule: string;
+  level: "block" | "warn";
+  message: string;
+  fails: (list: PlannedSession[]) => boolean;
+  /** Si el pasado ya viola la regla: ¿lo futuro la empeora? */
+  worsens: (past: PlannedSession[], future: PlannedSession[]) => boolean;
+};
+
+/**
+ * Validación con dos niveles (ADR 0017 §3). Bloqueo: nunca se guarda. Advertencia: solo si el usuario la acepta
+ * al editar; el motor nunca genera advertencias.
+ */
+export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): PlanValidationV2 {
+  const blocks: PlanCheck[] = [];
+  const warnings: PlanCheck[] = [];
+  const result = () => ({ ok: blocks.length === 0 && warnings.length === 0, blocks, warnings });
+
+  if (!validContext(ctx)) {
+    blocks.push({ rule: "invalid_context", level: "block", message: "El contexto del plan no es válido." });
+    return result();
+  }
+
+  const weekEnd = addDays(ctx.weekStart, 7);
+  const available = new Set(ctx.availableDates);
+  const noHard = new Set(ctx.noHardDates ?? []);
+  const away = new Set(ctx.awayDates ?? []);
+  const placeBound = new Set(ctx.placeBoundSports ?? []);
+  let malformed = false;
+
+  sessions.forEach((s, i) => {
+    const shapeOk =
+      // hasOwn: `in` aceptaría claves heredadas como "constructor".
+      isIsoDate(s.date) && Object.hasOwn(INTENSITY_RPE, s.intensity) && STATUSES.includes(s.status) &&
+      typeof s.sportId === "string" && s.sportId.length > 0;
+    if (!shapeOk) {
+      malformed = true;
+      blocks.push({ rule: "invalid_session", level: "block", message: `La sesión ${i + 1} tiene datos inválidos.`, sessionIndex: i });
+      return;
+    }
+    if (s.date < ctx.weekStart || s.date >= weekEnd) {
+      malformed = true;
+      blocks.push({ rule: "outside_week", level: "block", message: `La sesión ${i + 1} no es de esta semana.`, sessionIndex: i });
+    }
+    if (!Number.isInteger(s.durationMin) || s.durationMin < 1 || s.durationMin > RULES.maxSessionMinutes) {
+      malformed = true;
+      blocks.push({
+        rule: "invalid_duration",
+        level: "block",
+        message: `La sesión ${i + 1} debe durar entre 1 y ${RULES.maxSessionMinutes} minutos.`,
+        sessionIndex: i,
+      });
+    }
+    if (s.status !== "pending" || s.date < ctx.fromDate) return;
+
+    if (away.has(s.date) && placeBound.has(s.sportId) && !(ctx.awayAllowedSports?.[s.date] ?? []).includes(s.sportId)) {
+      blocks.push({ rule: "away_from_home", level: "block", message: `${cap1(dayLabel(s.date))} estás fuera de casa y no hay dónde hacer esa sesión.`, sessionIndex: i });
+    }
+    if (!available.has(s.date)) {
+      warnings.push({ rule: "date_not_available", level: "warn", message: `${cap1(dayLabel(s.date))} no está entre tus horarios disponibles.`, sessionIndex: i });
+    }
+    if (isHard(s) && noHard.has(s.date)) {
+      warnings.push({ rule: "no_hard_day", level: "warn", message: `${cap1(dayLabel(s.date))} es un día cargado (una evaluación cerca o un ajuste tuyo): mejor nada exigente.`, sessionIndex: i });
+    }
+    const cap = spikeCap(ctx.recentMaxMin?.[s.sportId]);
+    if (s.durationMin > cap) {
+      warnings.push({
+        rule: "session_spike",
+        level: "warn",
+        message: `Esta sesión dura más de 10% sobre tu sesión más larga de este deporte en 30 días (tope: ${cap} min). En corredores, un salto así se asocia a más lesiones; aquí lo aplicamos por precaución.`,
+        sessionIndex: i,
+      });
+    }
+  });
+  if (malformed) return result();
+
+  const active = sessions.filter((s) => counts(s, ctx.fromDate));
+  const isPast = (s: PlannedSession) => s.date < ctx.fromDate || s.status === "done";
+  const past = active.filter(isPast);
+  const future = active.filter((s) => !isPast(s));
+  const prevHard = prevHardOf(ctx);
+
+  const hardDates = (list: PlannedSession[]) => {
+    const set = new Set(list.filter(isHard).map((s) => s.date));
+    if (prevHard) set.add(prevHard);
+    return set;
+  };
+  const hasAdjacentHard = (list: PlannedSession[]) => {
+    const set = hardDates(list);
+    return datesOfWeek(ctx.weekStart).some((d) => set.has(d) && set.has(addDays(d, -1)));
+  };
+
+  const checks: Aggregate[] = [
+    {
+      rule: "too_much_in_one_day",
+      level: "block",
+      message: `Máximo ${RULES.maxSessionsPerDay} sesiones o ${RULES.maxDailyMinutes} minutos por día.`,
+      fails: (list) =>
+        datesOfWeek(ctx.weekStart).some((d) => {
+          const day = list.filter((s) => s.date === d);
+          return day.length > RULES.maxSessionsPerDay || day.reduce((m, s) => m + s.durationMin, 0) > RULES.maxDailyMinutes;
+        }),
+      worsens: (p, f) =>
+        f.some((x) => {
+          const day = [...p, ...f].filter((s) => s.date === x.date);
+          return day.length > RULES.maxSessionsPerDay || day.reduce((m, s) => m + s.durationMin, 0) > RULES.maxDailyMinutes;
+        }),
+    },
+    {
+      rule: "hard_back_to_back",
+      level: "warn",
+      message: "Dos sesiones exigentes en días seguidos: deja al menos 48 horas entre ellas para recuperarte.",
+      fails: hasAdjacentHard,
+      worsens: (p, f) => {
+        const set = hardDates([...p, ...f]);
+        return f.some((x) => isHard(x) && (set.has(addDays(x.date, -1)) || set.has(addDays(x.date, 1))));
+      },
+    },
+    {
+      rule: "too_many_hard",
+      level: "warn",
+      message: `Demasiadas sesiones exigentes: como máximo 1 de cada ${PLAN_V2.HARD_EVERY}. La mayoría debería ser suave o moderada.`,
+      fails: (list) => list.filter(isHard).length > Math.floor(list.length / PLAN_V2.HARD_EVERY),
+      worsens: (_p, f) => f.some(isHard),
+    },
+    {
+      rule: "not_enough_rest_days",
+      level: "warn",
+      message: `Deja al menos ${PLAN_V2.MIN_REST_DAYS} día sin entrenar en la semana.`,
+      fails: (list) => 7 - new Set(list.map((s) => s.date)).size < PLAN_V2.MIN_REST_DAYS,
+      worsens: (p, f) => f.some((x) => !p.some((y) => y.date === x.date)),
+    },
+  ];
+
+  for (const c of checks) {
+    if (!c.fails(active)) continue;
+    // El pasado es contexto: si ya violaba la regla, solo cuenta si lo futuro la empeora (ADR 0011).
+    if (c.fails(past) && !c.worsens(past, future)) continue;
+    (c.level === "block" ? blocks : warnings).push({ rule: c.rule, level: c.level, message: c.message });
+  }
+  return result();
+}
+
+/** Arma lo que falta de la semana según la frecuencia (ADR 0017 §2). */
+export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result {
+  const { context: ctx, targetDays } = input;
+  if (!Number.isInteger(targetDays) || targetDays < 1 || targetDays > 7 || !validContext(ctx)) return { sessions: [], shortBy: 0 };
+
+  const weekEnd = addDays(ctx.weekStart, 7);
+  const inWeek = (d: ISODate) => d >= ctx.weekStart && d < weekEnd;
+  const existing = (input.existingSessions ?? []).filter((s) => inWeek(s.date));
+  const trained = (input.trainedDates ?? []).filter((d) => isIsoDate(d) && inWeek(d));
+  const covered = new Set([...existing.filter((s) => counts(s, ctx.fromDate)).map((s) => s.date), ...trained]);
+  const needed = Math.max(0, targetDays - covered.size);
+
+  const cap = Math.min(RULES.maxSessionMinutes, RULES.maxDailyMinutes);
+  // Deportes válidos, sin repetir (se queda la primera aparición: es el orden de preferencia).
+  const seen = new Set<SportId>();
+  const sports = input.sports
+    .filter((s) => typeof s.sportId === "string" && s.sportId && Number.isFinite(s.typicalDurationMin) && Math.round(s.typicalDurationMin) >= 1)
+    .filter((s) => !seen.has(s.sportId) && Boolean(seen.add(s.sportId)))
+    .map((s) => ({ sportId: s.sportId, base: Math.min(cap, Math.round(s.typicalDurationMin)) }));
+  if (needed === 0 || sports.length === 0) return { sessions: [], shortBy: needed };
+
+  const away = new Set(ctx.awayDates ?? []);
+  const placeBound = new Set(ctx.placeBoundSports ?? []);
+  const canDo = (sportId: SportId, d: ISODate) =>
+    !placeBound.has(sportId) || !away.has(d) || (ctx.awayAllowedSports?.[d] ?? []).includes(sportId);
+
+  const occupied = new Set([...existing.map((s) => s.date), ...trained]);
+  const candidates = [...new Set(ctx.availableDates)]
+    .filter((d) => isIsoDate(d) && inWeek(d) && d >= ctx.fromDate && !occupied.has(d) && sports.some((s) => canDo(s.sportId, d)))
+    .sort();
+  const capacity = 7 - PLAN_V2.MIN_REST_DAYS - covered.size;
+  const k = Math.max(0, Math.min(needed, candidates.length, capacity));
+  const shortBy = Math.max(0, targetDays - covered.size - k);
+  if (k === 0) return { sessions: [], shortBy };
+
+  // 1. Días: lo más separados posible de los ya ocupados.
+  const days = chooseSpreadDates(candidates, k, [...covered]);
+
+  // 2. Deportes: el foco recibe k − floor(k/3); el resto rota entre los demás en orden de preferencia.
+  const focus = sports.find((s) => s.sportId === input.focusSportId)?.sportId ?? null;
+  const others = sports.filter((s) => s.sportId !== focus).map((s) => s.sportId);
+  const mix: SportId[] = days.map((_, i) => {
+    if (focus && others.length === 0) return focus;
+    if (focus) return i % 3 === 2 ? others[Math.floor(i / 3) % others.length]! : focus;
+    return sports[i % sports.length]!.sportId;
+  });
+  let assigned: SportId[];
+  if (days.every((d, i) => canDo(mix[i]!, d))) {
+    assigned = mix;
+  } else {
+    const match = matchDays(mix, days, (sp, d) => canDo(sp, d));
+    const preference = [focus, ...sports.map((s) => s.sportId)].filter((x): x is SportId => Boolean(x));
+    assigned = match
+      ? days.map((d) => mix[match.find((m) => m.date === d)!.pick]!)
+      : days.map((d) => preference.find((sp) => canDo(sp, d))!);
+  }
+
+  // 3. Intensidad: como máximo floor(n/3) exigentes en la semana, nunca en días seguidos.
+  const existingActive = existing.filter((s) => counts(s, ctx.fromDate));
+  let hardAllowed = Math.floor((existingActive.length + k) / PLAN_V2.HARD_EVERY) - existingActive.filter(isHard).length;
+  const hardSet = new Set(existingActive.filter(isHard).map((s) => s.date));
+  const prevHard = prevHardOf(ctx);
+  if (prevHard) hardSet.add(prevHard);
+  const noHard = new Set(ctx.noHardDates ?? []);
+  const intensity: Intensity[] = days.map(() => "moderate");
+  const purpose: Purpose[] = days.map(() => "base");
+  days.forEach((d, i) => {
+    if (hardAllowed <= 0) return;
+    if (focus && assigned[i] !== focus) return;
+    if (noHard.has(d) || hardSet.has(addDays(d, -1)) || hardSet.has(addDays(d, 1))) return;
+    intensity[i] = "hard";
+    purpose[i] = "quality";
+    hardSet.add(d);
+    hardAllowed--;
+  });
+  days.forEach((d, i) => {
+    if (intensity[i] !== "hard" && hardSet.has(addDays(d, -1))) {
+      intensity[i] = "easy";
+      purpose[i] = "recovery";
+    }
+  });
+
+  // 4. Duración: tu duración típica, nunca más de 10% sobre tu máxima reciente de ese deporte.
+  const baseOf = new Map(sports.map((s) => [s.sportId, s.base]));
+  const duration = days.map((_, i) => {
+    const sp = assigned[i]!;
+    return Math.max(1, Math.min(baseOf.get(sp)!, spikeCap(ctx.recentMaxMin?.[sp])));
+  });
+  // Progresión: la última sesión base del foco (ni exigente ni de recuperación) llega al tope,
+  // si supera tu duración típica. Nunca el día después de una exigente.
+  if (focus) {
+    const focusCap = spikeCap(ctx.recentMaxMin?.[focus]);
+    if (Number.isFinite(focusCap)) {
+      const base = baseOf.get(focus)!;
+      const longDur = Math.min(focusCap, RULES.maxDailyMinutes, Math.round(base * PLAN_V2.LONG_MAX_FACTOR));
+      const idx = days.map((_, i) => i).filter((i) => assigned[i] === focus && purpose[i] === "base").at(-1);
+      if (idx !== undefined && longDur > base) {
+        duration[idx] = longDur;
+        purpose[idx] = "long";
+      }
+    }
+  }
+
+  const sessions: PlannedSession[] = days.map((date, i) => ({
+    date,
+    sportId: assigned[i]!,
+    durationMin: duration[i]!,
+    intensity: intensity[i]!,
+    status: "pending",
+    purpose: purpose[i]!,
+  }));
+  return { sessions, shortBy };
+}
+
+/** Elige `k` fechas maximizando la distancia mínima a los días ya ocupados; en empate, la más temprana. */
+function chooseSpreadDates(candidates: ISODate[], k: number, taken: ISODate[]): ISODate[] {
+  const chosen: ISODate[] = [];
+  const pos = (d: ISODate) => weekdayOf(d);
+  for (let i = 0; i < k; i++) {
+    const others = [...taken, ...chosen].map(pos);
+    let best: ISODate | undefined;
+    let bestScore = -Infinity;
+    for (const d of candidates) {
+      if (chosen.includes(d)) continue;
+      const gap = others.length === 0 ? 7 : Math.min(...others.map((o) => Math.abs(o - pos(d))));
+      const score = gap * 10 - pos(d) * 0.01;
+      if (score > bestScore) {
+        bestScore = score;
+        best = d;
+      }
+    }
+    if (!best) break;
+    chosen.push(best);
+  }
+  return chosen.sort();
+}
+
+/** Emparejamiento sesiones ↔ días (Kuhn). Devuelve una asignación completa o null. */
+function matchDays<P>(picks: P[], days: ISODate[], can: (p: P, d: ISODate) => boolean): { pick: number; date: ISODate }[] | null {
+  if (picks.length > days.length) return null;
+  const owner = new Map<ISODate, number>();
+  const tryAssign = (i: number, seen: Set<ISODate>): boolean => {
+    for (const d of days) {
+      if (seen.has(d) || !can(picks[i]!, d)) continue;
+      seen.add(d);
+      const other = owner.get(d);
+      if (other === undefined || tryAssign(other, seen)) {
+        owner.set(d, i);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (let i = 0; i < picks.length; i++) if (!tryAssign(i, new Set())) return null;
+  return [...owner.entries()].map(([date, pick]) => ({ pick, date }));
+}

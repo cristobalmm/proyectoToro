@@ -161,7 +161,7 @@ export function validatePlan(sessions: PlannedSession[], constraints: Constraint
   sessions.forEach((s, i) => {
     const shapeOk =
       isIsoDate(s.date) &&
-      s.intensity in INTENSITY_RPE &&
+      Object.hasOwn(INTENSITY_RPE, s.intensity) &&
       STATUSES.includes(s.status) &&
       typeof s.sportId === "string" && s.sportId.length > 0;
     if (!shapeOk) {
