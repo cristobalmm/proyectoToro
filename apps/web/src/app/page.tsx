@@ -1,10 +1,13 @@
-import { addDays, isValidLog, weekStartOf, type SessionLog } from "@coach/core";
+import { addDays, isValidLog, weekStartOf, weighReminder, type SessionLog } from "@coach/core";
+import { cookies } from "next/headers";
 
 /** Máximo de registros del historial (holgado para 53 semanas de un usuario). */
 const HISTORY_LIMIT = 2000;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { TodayView } from "@/components/today/TodayView";
+import { WeighCard } from "@/components/today/WeighCard";
+import { WEIGH_SNOOZE_COOKIE, snoozedUntilFor } from "@/lib/body/snooze";
 import { isSupabaseConfigured } from "@/lib/env";
 import { longDateEs, todayIn } from "@/lib/plan/dates";
 import { syncCalendars } from "@/lib/calendar/sync";
@@ -15,7 +18,7 @@ import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-type Props = { searchParams: Promise<{ demo?: string }> };
+type Props = { searchParams: Promise<{ demo?: string; peso?: string }> };
 
 /**
  * Pantalla Hoy (fase 1c): tu plan real de la semana y check-in.
@@ -23,9 +26,11 @@ type Props = { searchParams: Promise<{ demo?: string }> };
  */
 export default async function Home({ searchParams }: Props) {
   if (!isSupabaseConfigured()) {
-    const { demo } = await searchParams;
+    const { demo, peso } = await searchParams;
     const { model, today } = previewModel(demo === "tennis" ? "tennis" : "swimming");
-    return <TodayView model={model} dateLabel={longDateEs(today)} preview />;
+    // `?peso=1` muestra la tarjeta de pesaje en la vista previa.
+    const notice = peso ? <WeighCard reminder={{ due: true, reason: "interval", daysSince: 29 }} /> : undefined;
+    return <TodayView model={model} dateLabel={longDateEs(today)} preview notice={notice} />;
   }
 
   const supabase = await createClient();
@@ -36,7 +41,7 @@ export default async function Home({ searchParams }: Props) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, weekly_minutes_goal, timezone, setup_completed_at, target_days_per_week")
+    .select("display_name, weekly_minutes_goal, timezone, setup_completed_at, target_days_per_week, weigh_reminder")
     .eq("id", user.id)
     .single();
   if (!profile) return <ErrorState message="No se pudo cargar tu perfil. Recarga la página." />;
@@ -61,7 +66,7 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("planned_sessions(id, date, sport_id, duration_min, intensity, status)")
@@ -91,6 +96,8 @@ export default async function Home({ searchParams }: Props) {
       .lte("date", today)
       .order("date", { ascending: false })
       .limit(HISTORY_LIMIT),
+    // Solo la fecha del último pesaje: el peso no hace falta para decidir el recordatorio.
+    supabase.from("body_weights").select("measured_on").order("measured_on", { ascending: false }).limit(1).maybeSingle(),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error) {
     console.error("[home] error al leer", planRes.error ?? logsRes.error ?? sportsRes.error ?? adjustRes.error ?? historyRes.error);
@@ -145,9 +152,19 @@ export default async function Home({ searchParams }: Props) {
     history,
     todayOutsidePlan,
   });
+  // Recordatorio de pesaje: si la consulta falla, simplemente no se muestra (no es crítico).
+  const reminder = weightRes.error
+    ? ({ due: false } as const)
+    : weighReminder({
+        enabled: profile.weigh_reminder ?? true,
+        lastMeasuredOn: weightRes.data?.measured_on ?? null,
+        today,
+        snoozedUntil: snoozedUntilFor((await cookies()).get(WEIGH_SNOOZE_COOKIE)?.value, user.id),
+      });
   return (
     <TodayView
       model={model}
+      notice={reminder.due ? <WeighCard reminder={reminder} /> : undefined}
       dateLabel={longDateEs(today)}
       account={<AccountMenu name={profile.display_name ?? user.email ?? ""} />}
     />

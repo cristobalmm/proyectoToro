@@ -21,6 +21,8 @@ type Props = {
   account?: ReactNode;
   /** Vista previa sin Supabase: los toques cambian solo la pantalla. */
   preview?: boolean;
+  /** Tarjeta "Toca pesarte" (solo cuando corresponde). */
+  notice?: ReactNode;
 };
 
 const DOT: Record<DayStatus, string> = {
@@ -37,7 +39,7 @@ const DAY_LABEL: Record<DayStatus, string> = {
   rest: "descanso",
 };
 
-export function TodayView({ model, dateLabel, account, preview = false }: Props) {
+export function TodayView({ model, dateLabel, account, preview = false, notice }: Props) {
   const [localModel, setLocalModel] = useState(model);
   const [optimistic, addOptimistic] = useOptimistic(model, applyStatus);
   const [, startTransition] = useTransition();
@@ -100,6 +102,8 @@ export function TodayView({ model, dateLabel, account, preview = false }: Props)
         <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
           {honestText(m)}
         </p>
+
+        {notice}
 
         <p id="days-hint" className="sr-only">Toca un día desde hoy para ajustarlo.</p>
         <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana" aria-describedby="days-hint">

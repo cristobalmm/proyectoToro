@@ -98,6 +98,18 @@ export default async function SetupPage() {
             <span aria-hidden="true" className="text-xl">›</span>
           </Link>
         )}
+        {!firstTime && (
+          <Link
+            href="/configuracion/cuerpo"
+            className="mx-6 mt-2.5 flex min-h-[56px] items-center justify-between rounded-[18px] bg-white px-4 py-3 ring-[1.5px] ring-line"
+          >
+            <span>
+              <span className="block font-semibold">Tu cuerpo y tu meta</span>
+              <span className="block text-[13px] text-muted">Días por semana, estatura y peso</span>
+            </span>
+            <span aria-hidden="true" className="text-xl">›</span>
+          </Link>
+        )}
         {loadError ? (
           <div className="mx-6 mt-8 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line" role="alert">
             <p className="text-[15px] leading-[1.45]">
