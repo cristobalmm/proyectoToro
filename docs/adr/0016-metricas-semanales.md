@@ -26,3 +26,23 @@ explique cómo se calcula.
 - Hay que registrar la intensidad y, en natación, la distancia (las columnas `distance_m` y `rpe` existen
   desde la fase 0; la intensidad necesita una columna nueva).
 - Los puntos de esfuerzo no dependen del peso. La energía en kcal sí, y solo aparece si hay peso registrado.
+
+## Criterios de cálculo (revisión de la fase 3a-1)
+- **Puntos de esfuerzo**: se comparan con las 4 semanas anteriores **cortadas en el mismo día de la semana**
+  (un miércoles se compara contra lunes–miércoles de cada semana anterior). Las semanas en 0 cuentan, pero solo
+  desde la primera actividad registrada. El (i) dice cuántas semanas entraron al promedio.
+- **Natación**: el ritmo de un conjunto de sesiones es tiempo total / distancia total. El "ritmo reciente" usa
+  las últimas 3 sesiones de los últimos 56 días. La **tendencia** solo se muestra con al menos 3 sesiones en
+  cada período de 28 días; con menos, es ruido.
+- **Constancia**: la racha se calcula con la meta de días **actual**; si la cambias, la racha pasada se vuelve
+  a medir con la nueva meta. El (i) lo dice.
+- **Guardas** (core y base de datos): duración de 1 a 600 min; nadar más rápido que el récord mundial de 100 m
+  (~46 s, ~130 m/min) se trata como error de ingreso; intensidades desconocidas cuentan como moderadas.
+- **Base de datos** (migración `0013`): `session_logs.intensity`, `profiles.target_days_per_week` (1–7),
+  `height_cm`, `weigh_reminder`, tabla `body_weights` y `complete_session(...)` para registrar una sesión con
+  sus detalles.
+- **Peso y estatura son datos de salud**: solo los ve su dueño (RLS), se borran con la cuenta y **nunca se envían
+  al proveedor de LLM** del agente (ADR 0015). La energía estimada se calcula en el servidor y al agente solo
+  le llega el resultado, si hace falta.
+- **Escrituras de registros solo por funciones** (ADR 0010): desde la `0013` el usuario ya no puede insertar,
+  editar ni borrar `session_logs` directamente; lo hacen `complete_session` y `set_session_status`, que validan.

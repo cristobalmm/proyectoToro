@@ -40,5 +40,6 @@ El SQL está en `supabase/migrations/` (`0001` a `0010`), en orden.
 - `save_week_plan(...)` (migración `0009`): guarda una versión del plan en una transacción. Solo el servidor (`service_role`), después de `validatePlan()`.
 - `set_session_status(session, status)` (migración `0009`): check-in del usuario sobre su plan vigente (hecha, no hecha, deshacer).
 - Migración `0010`: categorías `exam` y `quiz` en `event_category`, y `calendar_connections.kind` (`exam`, `quiz`, `busy`, `mixed`; ADR 0012). El usuario puede leer y cambiar `kind`, nunca `encrypted_secret`.
+- Migración `0013` (ADR 0016): `session_logs.intensity` y restricciones de distancia y duración; `profiles.target_days_per_week`, `height_cm`, `weigh_reminder`; tabla `body_weights` (historial de peso, solo de su dueño: RLS + GRANT mínimos); `complete_session(sesión, duración, distancia?, intensidad?)`.
 - Migración `0012` (ADR 0014): `context_overrides.no_training` y `anchor_date`, restricciones de lugares y origen, y `save_day_adjustment(fecha, filas)`: reemplazo atómico del ajuste de un día; la llama el usuario.
 - Migración `0011` (ADR 0013): estado de sincronización por conexión (`last_attempt_at`, `fail_count`, `last_error`), `profiles.calendar_changed_at`, y `replace_calendar_events(...)`: reemplazo atómico de los eventos de una conexión en una ventana; solo `service_role`.
