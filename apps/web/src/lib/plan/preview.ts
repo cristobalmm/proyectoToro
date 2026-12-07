@@ -17,7 +17,7 @@ export function previewModel(demo: "swimming" | "tennis"): { model: TodayModel; 
       row("p1", "2026-11-30", "swimming", 42, "done"),
       row("p2", "2026-12-02", "tennis", 60, "skipped"),
       row("p3", "2026-12-03", "swimming", 42, "done"),
-      row("p4", TODAY, "tennis", 60, "pending"),
+      row("p4", TODAY, "swimming", 45, "pending"),
       row("p5", "2026-12-05", "swimming", 45, "pending"),
     ],
     logs: [log("2026-11-30", "swimming", 42), log("2026-12-03", "swimming", 42)],

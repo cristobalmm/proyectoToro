@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  swimBand,
   MET_TABLE,
   SWIM_SPEED_BANDS,
   consistencyStreak,
@@ -460,5 +461,14 @@ describe("tennisSummary", () => {
       sessions: 0,
       minutesByIntensity: { easy: 0, moderate: 0, hard: 0 },
     });
+  });
+});
+
+describe("swimBand", () => {
+  it("índice del tramo de velocidad, o null si el ritmo no es válido", () => {
+    expect(swimBand(1500, 40)).toBe(0);
+    expect(swimBand(2000, 40)).toBe(1);
+    expect(swimBand(3000, 40)).toBe(2);
+    expect(swimBand(10000, 5)).toBeNull();
   });
 });

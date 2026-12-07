@@ -38,6 +38,15 @@ export const MAX_SESSION_MIN = 600;
  * un promedio más rápido que eso es un error de ingreso y no se usa para ritmos, metros ni MET.
  */
 export const MAX_SWIM_M_PER_MIN = 130;
+/** Distancia máxima creíble de una sesión de natación (m). Igual que la restricción de la base (0013). */
+export const MAX_SWIM_DISTANCE_M = 50000;
+
+/** Tramo de velocidad de natación (índice en SWIM_SPEED_BANDS: 0 lento … 3 élite); null si el ritmo no es válido. */
+export function swimBand(distanceM: number, durationMin: number): number | null {
+  const p = swimPace(distanceM, durationMin);
+  return p ? SWIM_SPEED_BANDS.findIndex((b) => p.mPerMin <= b.maxMPerMin) : null;
+}
+
 /** Sesiones mínimas por período para mostrar una tendencia de ritmo (con menos, es ruido). */
 export const MIN_SESSIONS_FOR_TREND = 3;
 

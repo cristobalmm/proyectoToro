@@ -1,0 +1,213 @@
+"use client";
+
+import type { Intensity } from "@coach/core";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { completeSession, type CompleteState } from "@/app/actions/checkin";
+import { LEVELS, parseLogInput, swimPreview } from "@/lib/plan/log-input";
+import type { LoggedDetails, SessionView } from "@/lib/plan/today-model";
+
+type Props = {
+  session: SessionView;
+  sportName: string;
+  preview: boolean;
+  /** Vista previa: se guarda solo en la pantalla. */
+  onPreviewSave: (logged: LoggedDetails) => void;
+  onClose: () => void;
+};
+
+/**
+ * Hoja "Registrar sesión" (ADR 0016): tiempo real y, en natación, distancia (opcional) con el ritmo al tiro;
+ * en los demás deportes, intensidad del 1 al 3. <dialog> nativo, como la hoja de ajustes del día.
+ */
+export function LogSheet({ session, sportName, preview, onPreviewSave, onClose }: Props) {
+  const ref = useRef<HTMLDialogElement>(null);
+  // Si se cae la red, la acción del servidor lanza: se convierte en un mensaje en la hoja (no se pierde lo escrito).
+  const [state, action, pending] = useActionState<CompleteState, FormData>(async (prev, fd) => {
+    try {
+      return await completeSession(prev, fd);
+    } catch {
+      return { formError: "No hay conexión. Lo que escribiste sigue aquí: inténtalo de nuevo.", at: Date.now() };
+    }
+  }, {});
+  const [previewErrors, setPreviewErrors] = useState<CompleteState["errors"]>(undefined);
+  const swim = session.sportId === "swimming";
+  const [duration, setDuration] = useState(String(session.logged?.durationMin ?? session.durationMin));
+  const [distance, setDistance] = useState(session.logged?.distanceM ? String(session.logged.distanceM) : "");
+  const [intensity, setIntensity] = useState<Intensity | null>(session.logged?.intensity ?? (swim ? null : session.intensity));
+  const durRef = useRef<HTMLInputElement>(null);
+  const distRef = useRef<HTMLInputElement>(null);
+  const intensityRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!ref.current?.open) ref.current?.showModal();
+  }, []);
+  const err = previewErrors ?? state.errors ?? {};
+  useEffect(() => {
+    if (state.ok) onClose();
+  }, [state, onClose]);
+  // Lleva el foco al primer campo con error.
+  useEffect(() => {
+    if (err.duration) durRef.current?.focus();
+    else if (err.distance) distRef.current?.focus();
+    else if (err.intensity) intensityRef.current?.focus();
+  }, [err.duration, err.distance, err.intensity]);
+
+  const close = () => !pending && onClose();
+  const distNum = Number(distance);
+  const live = swim && distance.trim() !== "" && Number.isFinite(distNum) ? swimPreview(Number(duration), distNum) : null;
+  const needsIntensity = !swim || distance.trim() === "";
+  const field = "mt-1 h-12 w-full rounded-xl border-[1.5px] bg-white px-3 text-lg";
+
+  return (
+    <dialog
+      ref={ref}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+      // Si el navegador cierra el diálogo por su cuenta mientras se guarda, se reabre para mostrar el resultado.
+      onClose={() => (pending ? ref.current?.showModal() : onClose())}
+      onClick={(e) => e.target === ref.current && close()}
+      aria-labelledby="log-sheet-title"
+      className="m-0 mt-auto w-full max-w-none bg-transparent p-0 backdrop:bg-black/40"
+    >
+      <form
+        action={(fd) => {
+          if (preview) {
+            // Vista previa: misma validación, pero se guarda solo en la pantalla.
+            const r = parseLogInput({ sportId: session.sportId, duration, distance, intensity });
+            if (!r.ok) return setPreviewErrors(r.errors);
+            onPreviewSave({ durationMin: r.value.durationMin, distanceM: r.value.distanceM, intensity: r.value.intensity });
+            onClose();
+            return;
+          }
+          setPreviewErrors(undefined);
+          action(fd);
+        }}
+        aria-busy={pending}
+        className="mx-auto max-w-[430px] rounded-t-[28px] bg-page px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-ink"
+        noValidate
+      >
+        <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line" aria-hidden="true" />
+        <h2 id="log-sheet-title" className="font-display text-[30px] font-extrabold leading-none">
+          Registrar {sportName.toLowerCase()}
+        </h2>
+        <input type="hidden" name="sessionId" value={session.id} />
+
+        <fieldset disabled={pending} className="mt-5 flex flex-col gap-4">
+          <div className="flex gap-3">
+            <div className="flex-1">
+              <label htmlFor="log-duration" className="text-[13px] font-semibold">
+                Tiempo (min)
+              </label>
+              <input
+                ref={durRef}
+                id="log-duration"
+                name="duration"
+                inputMode="numeric"
+                enterKeyHint="done"
+                autoComplete="off"
+                value={duration}
+                onChange={(e) => setDuration(e.target.value.replace(/\D/g, "").slice(0, 3))}
+                aria-invalid={Boolean(err.duration)}
+                aria-describedby={err.duration ? "log-duration-err" : undefined}
+                className={`${field} ${err.duration ? "border-buoy" : "border-line"}`}
+              />
+            </div>
+            {swim && (
+              <div className="flex-1">
+                <label htmlFor="log-distance" className="text-[13px] font-semibold">
+                  Distancia (m) <span className="font-normal text-muted">opcional</span>
+                </label>
+                <input
+                  ref={distRef}
+                  id="log-distance"
+                  name="distance"
+                  inputMode="numeric"
+                  enterKeyHint="done"
+                  autoComplete="off"
+                  placeholder="Ej. 1500"
+                  value={distance}
+                  onChange={(e) => setDistance(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                  aria-invalid={Boolean(err.distance)}
+                  aria-describedby={err.distance ? "log-distance-err" : "log-pace"}
+                  className={`${field} ${err.distance ? "border-buoy" : "border-line"}`}
+                />
+              </div>
+            )}
+          </div>
+          {err.duration && <p id="log-duration-err" className="-mt-2 text-[13px]">{err.duration}</p>}
+          {err.distance && <p id="log-distance-err" className="-mt-2 text-[13px]">{err.distance}</p>}
+          {swim && (
+            <p id="log-pace" className="-mt-2 min-h-5 text-sm" aria-live="polite">
+              {live ? (
+                <>
+                  Ritmo <strong className="font-semibold">{live.pace}/100 m</strong>, {live.band}. Incluye las pausas.
+                </>
+              ) : (
+                <span className="text-muted">Con la distancia calculamos tu ritmo y tu esfuerzo real.</span>
+              )}
+            </p>
+          )}
+
+          {needsIntensity && (
+            <fieldset>
+              <legend className="text-[13px] font-semibold">Intensidad</legend>
+              <div className="mt-1 grid grid-cols-3 gap-2">
+                {LEVELS.map((l) => (
+                  <label
+                    key={l.value}
+                    className={`flex cursor-pointer flex-col items-center rounded-[14px] border-[1.5px] px-2 py-2.5 text-center has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink ${
+                      intensity === l.value ? "border-ink bg-white" : "border-line bg-white/60"
+                    }`}
+                  >
+                    <input
+                      ref={l.n === 1 ? intensityRef : undefined}
+                      type="radio"
+                      name="intensity"
+                      value={l.value}
+                      aria-describedby={err.intensity ? "log-intensity-err" : undefined}
+                      checked={intensity === l.value}
+                      onChange={() => setIntensity(l.value)}
+                      className="sr-only"
+                    />
+                    <span className="font-display text-[26px] font-extrabold leading-none">{l.n}</span>
+                    <span className="mt-1 text-[13px] font-semibold">{l.label}</span>
+                    <span className="mt-0.5 text-[11px] leading-tight text-muted">{l.help[session.sportId] ?? l.help.default}</span>
+                  </label>
+                ))}
+              </div>
+              {err.intensity && (
+                <p id="log-intensity-err" role="alert" className="mt-1 text-[13px]">
+                  {err.intensity}
+                </p>
+              )}
+            </fieldset>
+          )}
+        </fieldset>
+
+        <p className="mt-3 min-h-5 text-sm" aria-live="polite">
+          {pending ? "Guardando…" : state.formError ? <span className="text-buoy">{state.formError}</span> : ""}
+        </p>
+        <div className="mt-1 flex gap-2.5">
+          <button
+            type="button"
+            onClick={close}
+            aria-disabled={pending}
+            className="h-[52px] flex-1 rounded-2xl border-[1.5px] border-line font-semibold aria-disabled:opacity-60"
+          >
+            Cancelar
+          </button>
+          <button
+            type="submit"
+            aria-disabled={pending}
+            onClick={(e) => pending && e.preventDefault()}
+            className="h-[52px] flex-[2] rounded-2xl bg-btn font-semibold text-btn-text aria-disabled:opacity-60"
+          >
+            {pending ? "Guardando…" : "Guardar"}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}

@@ -23,10 +23,16 @@ export type DayView = {
   /** Si ese día tiene un ajuste derivado de otro (la víspera de "Carga normal"), el día de origen. */
   derivedFrom?: string;
 };
+export type LoggedDetails = { durationMin: number; distanceM?: number | null; intensity?: PlannedSession["intensity"] | null };
+
 export type SessionView = {
   id: string;
+  sportId: string;
+  sportName: string;
   title: string;
   durationMin: number;
+  /** Lo que se registró al marcarla hecha (tiempo real, distancia, intensidad). */
+  logged?: LoggedDetails;
   intensity: PlannedSession["intensity"];
   status: PlannedSession["status"];
 };
@@ -58,6 +64,8 @@ export function buildTodayModel(input: {
   sportNames: Record<string, string>;
   adjustments?: Record<string, DayAdjustment>;
   derivedFrom?: Record<string, string>;
+  /** Registro por toque de cada sesión planificada (id de sesión → detalles). */
+  loggedBySession?: Record<string, LoggedDetails>;
 }): TodayModel {
   const { weekStart, today, goal, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -82,7 +90,16 @@ export function buildTodayModel(input: {
 
   const todaySessions = sessions
     .filter((s) => s.date === today && (s.status === "pending" || s.status === "done" || s.status === "skipped"))
-    .map((s) => ({ id: s.id, title: `${name(s.sportId)}, ${s.durationMin} min`, durationMin: s.durationMin, intensity: s.intensity, status: s.status }));
+    .map((s) => ({
+      id: s.id,
+      sportId: s.sportId,
+      sportName: name(s.sportId),
+      title: `${name(s.sportId)}, ${s.durationMin} min`,
+      durationMin: s.durationMin,
+      intensity: s.intensity,
+      status: s.status,
+      logged: s.status === "done" ? input.loggedBySession?.[s.id] : undefined,
+    }));
 
   const nextSession = sessions.find((s) => s.status === "pending" && s.date > today);
   const next = nextSession
