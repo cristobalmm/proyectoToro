@@ -54,3 +54,14 @@ explique cómo se calcula.
 - El **texto honesto** habla de días (constancia), no de minutos. Usa pasado ("te faltaron") solo el domingo.
 - Al registrar, la **constancia** y el texto se recalculan en pantalla al instante con `liveConsistency` (core).
   Esfuerzo y rendimiento se actualizan cuando responde el servidor (un instante después).
+
+## Cuerpo y meta (fase 3a-5)
+- Ajustes → "Tu cuerpo y tu meta": meta de días (1–7), estatura opcional, pesos con fecha (no futura, hasta 1 año
+  atrás, uno por día: si ya hay uno ese día se reemplaza) y el interruptor del recordatorio. Las reglas viven en
+  `packages/core/src/body.ts`; el servidor revalida todo con el "hoy" de la zona del perfil.
+- El recordatorio aparece en Hoy si está activado y pasaron **28 días** desde el último peso (o nunca hubo uno).
+  "Ahora no" lo oculta **7 días** con una cookie de este dispositivo: es una preferencia de pantalla, no un dato,
+  así que no se agregó una columna. La cookie lleva el id del usuario: en un equipo compartido, posponer no
+  afecta a otra cuenta. Consecuencia aceptada: posponer en el celular no lo pospone en el computador.
+- La estatura y el peso se guardan, pero **todavía no entran en ningún cálculo visible**, y la app lo dice. La energía
+  estimada (`energyKcal`) llega en la fase 3a-6.
