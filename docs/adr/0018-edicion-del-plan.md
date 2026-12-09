@@ -49,8 +49,20 @@ Decisiones del dueño (9 dic 2026): opción 1 para las exigentes, A y B recomend
   editadas por ti (`editedByUser`). Si involucra una del motor, o no dice qué sesiones, es nueva y el plan no se
   guarda. Así se compara por sesión, no por nombre de regla (pendiente de la revisión de v2-4).
 - La regla central queda: el motor nunca guarda advertencias propias; solo se conservan las que aceptaste tú.
-- Límite conocido: si un cambio de calendario deja con advertencia una sesión tuya (por ejemplo, una exigente
-  en un día que pasó a ser de evaluación), se conserva; Hoy lo mostrará (v2-5c).
+- Al editar, solo se te pide confirmar advertencias en las que participa **la sesión que estás editando**
+  (aunque ya fuera tuya: su visto bueno se da ahora). Si una advertencia toca sesiones del motor (por ejemplo, al
+  quitar una sesión su exigente pasa a ser "demasiadas", o pusiste una exigente pegada a una del motor), primero
+  el motor rearma lo suyo desde hoy: nunca se te pide aceptar algo que el motor puede evitar. Solo si después de
+  eso la advertencia sigue tocando tu sesión, se te pide confirmarla. Antes de editar, el servidor pone el plan al día
+  (calendario cambiado, adaptación diaria) por la misma razón.
+- Toda edición (también agregar y confirmar advertencias) queda atada al plan que viste: si el plan cambió, no se
+  guarda y la app vuelve a mostrar el plan nuevo.
+- "Reubícala" de verdad cambia el día: al rearmar después de quitar, el motor no usa el día que quitaste.
+- Si un cambio de calendario o de ajustes deja con un **bloqueo** una sesión tuya pendiente (por ejemplo, ese día
+  ahora estás fuera de casa sin piscina), al replanificar **vuelve al motor y se reemplaza** (`releaseBlockedEdits`),
+  y la nota del plan lo dice. Si se conservara, el plan nunca se podría guardar y la semana dejaría de adaptarse.
+- Límite conocido: si el cambio deja solo una **advertencia** en una sesión tuya (por ejemplo, una exigente en un
+  día que pasó a ser de evaluación), se conserva; Hoy lo mostrará (v2-5c).
 
 ### 4. Meta por semana
 - **Quitar** (solo sesiones pendientes desde hoy) pregunta: **"Un día menos esta semana"** (la meta de esa semana
@@ -59,10 +71,10 @@ Decisiones del dueño (9 dic 2026): opción 1 para las exigentes, A y B recomend
   ninguna de las suyas.
 - La meta cuenta **días**, no sesiones (como `generatePlanV2`): agregar una segunda sesión en un día que ya cuenta
   no sube la meta, y quitar una de dos sesiones del mismo día no la baja.
-- `applyPlanEdit` devuelve `targetDelta` (−1, 0 o +1); el servidor lo guarda como ajuste de la semana y
-  `effectiveTargetDays(base, ajuste)` lo combina con la meta del perfil (entre 0 y 7). La meta del perfil no cambia.
-  El servidor guarda el ajuste ya acotado (que `base + ajuste` quede entre 0 y 7), para que un −1 nunca se pierda
-  contra +1 acumulados por sobre 7.
+- `applyPlanEdit` devuelve `targetDelta` (−1, 0 o +1); `nextTargetAdjust` calcula el ajuste nuevo de la semana,
+  ya acotado (meta del perfil + ajuste entre 0 y 7, para que un −1 nunca se pierda contra +1 acumulados sobre 7),
+  y `effectiveTargetDays` los combina. La meta del perfil no cambia. Si cambias la meta del perfil a mitad de
+  semana, el ajuste se mantiene y la suma se vuelve a acotar.
 
 ### 5. Alternativa a cada advertencia
 `alternativeFor(warning, sessions, ctx, index)` propone un cambio a la sesión editada que elimina esa advertencia sin
@@ -83,8 +95,14 @@ tenía (por ejemplo, un día fuera de casa o pegado a otra exigente). Si no hay 
 - `validatePlanV2` devuelve `notices` además de `blocks` y `warnings`; `ok` no depende de los avisos.
 - Toda la lógica nueva es pura y va en `packages/core` (`applyPlanEdit`, `unacceptedWarnings`, `alternativeFor`,
   `effectiveTargetDays`), con tests primero.
-- La RPC de edición (v2-5b) es la segunda defensa: candado, plan esperado, nada fuera de la semana, y no guarda
-  advertencias si `p_accept_warnings` es falso.
+- La RPC de edición `edit_week_plan` (v2-5b) es la segunda defensa: candado de la semana, solo la semana actual,
+  plan esperado **y estado esperado de cada sesión** (un check-in en otra pestaña no se pisa), nada fuera de la
+  semana, ninguna sesión futura hecha, y cada advertencia debe venir en `p_accepted_rules` (reemplaza el
+  `p_accept_warnings` booleano del ADR 0017 §5: así la base sabe *qué* aceptaste).
+- Registros: si corriges una sesión hecha, su registro por toque se corrige **solo en los campos que cambiaste**
+  (la duración real que registraste no se pierde si solo corriges el día o el deporte); la distancia se borra si
+  deja de ser natación o de ser plausible. Si la desmarcas, su registro se borra. Los registros de otras fuentes
+  (importados) no se tocan.
 
 ## Plan de trabajo
 1. **v2-5a** Este ADR y el core (sin migración).

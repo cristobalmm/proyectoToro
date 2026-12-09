@@ -1,0 +1,241 @@
+import { describe, expect, it } from "vitest";
+import { addDays, datesOfWeek } from "@coach/core";
+import { keptOnReplan, planEdit, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
+
+// Semana: lunes 7 … domingo 13 de diciembre de 2026. Hoy: miércoles 9.
+const MON = "2026-12-07";
+const D = (i: number) => addDays(MON, i);
+const TODAY = D(2);
+const PLAN = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const s = (n: number, date: string, extra: Partial<StoredSession> = {}): StoredSession => ({
+  sourceId: id(n), date, sportId: "swimming", durationMin: 45, intensity: "moderate", status: "pending", purpose: "base", ...extra,
+});
+
+/** Lunes hecho, viernes exigente (motor), domingo moderada. Meta 3 días. */
+const state = (extra: Partial<EditFlowState> = {}): EditFlowState => ({
+  today: TODAY,
+  weekStart: MON,
+  planId: PLAN,
+  currentSessions: [
+    s(1, D(0), { status: "done" }),
+    s(2, D(4), { intensity: "hard", purpose: "quality" }),
+    s(3, D(6)),
+  ],
+  baseTargetDays: 3,
+  targetDaysAdjust: 0,
+  sports: [{ sportId: "swimming", typicalDurationMin: 45 }, { sportId: "tennis", typicalDurationMin: 60 }],
+  focusSportId: "swimming",
+  calendar: { availableDates: datesOfWeek(MON) },
+  logs: [{ date: D(0), sportId: "swimming", durationMin: 45, source: "manual", plannedSessionId: id(1), tap: true }],
+  prevWeekSessions: [],
+  ...extra,
+});
+
+const save = (r: ReturnType<typeof planEdit>) => {
+  if (r.kind !== "save") throw new Error(`se esperaba save, llegó ${r.kind}: ${"message" in r ? r.message : ""}`);
+  return r;
+};
+
+describe("keptOnReplan", () => {
+  it("conserva lo pasado, lo resuelto y lo tuyo; lo pendiente del motor desde hoy se rehace", () => {
+    expect(keptOnReplan(s(1, D(1)), TODAY)).toBe(true);
+    expect(keptOnReplan(s(1, D(4), { status: "skipped" }), TODAY)).toBe(true);
+    expect(keptOnReplan(s(1, D(4), { editedByUser: true }), TODAY)).toBe(true);
+    expect(keptOnReplan(s(1, D(4)), TODAY)).toBe(false);
+    expect(keptOnReplan(s(1, TODAY), TODAY)).toBe(false);
+  });
+});
+
+describe("planEdit — guardar", () => {
+  it("cambiar la duración de una sesión futura: se guarda tuya, sin mover las demás", () => {
+    const r = save(planEdit(state(), { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
+    expect(r.rpc.sessions).toHaveLength(3);
+    expect(r.rpc.sessions[2]).toEqual({ sourceId: id(3), date: D(6), sportId: "swimming", durationMin: 30, intensity: "moderate", status: "pending", editedByUser: true });
+    expect(r.rpc.sessions[1]).toMatchObject({ sourceId: id(2), purpose: "quality" });
+    expect(r.rpc.targetDaysAdjust).toBe(0);
+    expect(r.rpc.warnings).toEqual([]);
+    expect(r.rpc.rationale).toMatch(/^Editaste tu semana\./);
+  });
+
+  it("envía los estados de todas las sesiones que leyó (para detectar un check-in simultáneo)", () => {
+    const r = save(planEdit(state(), { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
+    expect(r.rpc.expectedStatuses).toEqual({ [id(1)]: "done", [id(2)]: "pending", [id(3)]: "pending" });
+    expect(r.rpc.expectedPlanId).toBe(PLAN);
+  });
+
+  it("agregar de hoy en adelante sube la meta de la semana", () => {
+    const r = save(planEdit(state(), { kind: "add", session: { date: D(2), sportId: "tennis", durationMin: 60, intensity: "moderate" } }, [], PLAN));
+    expect(r.rpc.targetDaysAdjust).toBe(1);
+    expect(r.rpc.sessions.at(-1)).toMatchObject({ date: D(2), status: "pending", editedByUser: true });
+    expect(r.rpc.sessions.at(-1)).not.toHaveProperty("sourceId");
+    expect(r.rpc.rationale).toMatch(/4 días/);
+  });
+
+  it("quitar con 'un día menos' baja la meta y no mueve las demás", () => {
+    const st = state({ currentSessions: [s(1, D(0), { status: "done" }), s(2, D(4)), s(3, D(6))] });
+    const r = save(planEdit(st, { kind: "remove", sessionId: id(3), mode: "fewer" }, [], PLAN));
+    expect(r.rpc.targetDaysAdjust).toBe(-1);
+    expect(r.rpc.sessions.map((x) => x.sourceId)).toEqual([id(1), id(2)]);
+    expect(r.rpc.rationale).toMatch(/^Editaste tu semana\./);
+  });
+
+  it("si al quitar una sesión la exigente del motor queda de más, el motor reacomoda lo suyo (no es un error)", () => {
+    // Quedan 2 sesiones: 1 exigente de 2 supera 1 de cada 3.
+    const r = save(planEdit(state(), { kind: "remove", sessionId: id(3), mode: "fewer" }, [], PLAN));
+    expect(r.rpc.targetDaysAdjust).toBe(-1);
+    expect(r.rpc.sessions.filter((x) => x.intensity === "hard")).toEqual([]);
+    expect(r.rpc.warnings).toEqual([]);
+    expect(r.rpc.rationale).toMatch(/reacomodé/);
+  });
+
+  it("quitar con 'reubícala' mantiene la meta y el motor pone otra sesión", () => {
+    const r = save(planEdit(state(), { kind: "remove", sessionId: id(3), mode: "relocate" }, [], PLAN));
+    expect(r.rpc.targetDaysAdjust).toBe(0);
+    expect(r.rpc.sessions).toHaveLength(3);
+    expect(r.rpc.sessions.some((x) => x.sourceId === id(3))).toBe(false);
+    // "Reubícala" de verdad: ninguna sesión pendiente queda el domingo que quitaste.
+    expect(r.rpc.sessions.filter((x) => x.status === "pending").map((x) => x.date)).not.toContain(D(6));
+    expect(r.rpc.rationale).toMatch(/reacomodé/);
+  });
+
+  it("un ajuste guardado ya en el máximo no sube más (meta 7)", () => {
+    const r = save(planEdit(state({ baseTargetDays: 6, targetDaysAdjust: 1 }), { kind: "add", session: { date: D(5), sportId: "tennis", durationMin: 60, intensity: "moderate" } }, [], PLAN));
+    expect(r.rpc.targetDaysAdjust).toBe(1);
+  });
+});
+
+describe("planEdit — días pasados y registros", () => {
+  it("marcar hecha una sesión pasada olvidada escribe su registro con todos los campos", () => {
+    const st = state({ currentSessions: [s(1, D(1)), s(2, D(4)), s(3, D(6))], logs: [] });
+    const r = save(planEdit(st, { kind: "update", sessionId: id(1), changes: { status: "done" } }, [], PLAN));
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(1))).toMatchObject({ status: "done", log: "write", logFields: ["date", "sportId", "durationMin", "intensity"] });
+  });
+
+  it("corregir el deporte de una hecha solo corrige ese campo del registro (la duración real se conserva)", () => {
+    const r = save(planEdit(state(), { kind: "update", sessionId: id(1), changes: { sportId: "tennis" } }, [], PLAN));
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(1))).toMatchObject({ sportId: "tennis", editedByUser: true, log: "write", logFields: ["sportId"] });
+  });
+
+  it("desmarcar una hecha borra su registro y el motor ya no cuenta ese día (rearma desde hoy)", () => {
+    // Meta 3: lunes hecho + 2 del motor. Si el lunes no fue, el motor necesita 3 días desde hoy.
+    const r = save(planEdit(state(), { kind: "update", sessionId: id(1), changes: { status: "skipped" } }, [], PLAN));
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(1))).toMatchObject({ status: "skipped", log: "clear" });
+    const futureDays = new Set(r.rpc.sessions.filter((x) => x.date >= TODAY && x.status === "pending").map((x) => x.date));
+    expect(futureDays.size).toBe(3);
+    expect(r.rpc.rationale).toMatch(/reacomodé/);
+  });
+
+  it("agregar una sesión pasada (hecha) la registra y el motor planifica un día menos", () => {
+    const r = save(planEdit(state(), { kind: "add", session: { date: D(1), sportId: "tennis", durationMin: 60, intensity: "moderate" } }, [], PLAN));
+    expect(r.rpc.targetDaysAdjust).toBe(0);
+    expect(r.rpc.sessions.find((x) => x.date === D(1))).toMatchObject({ status: "done", log: "write" });
+    const futureDays = new Set(r.rpc.sessions.filter((x) => x.date >= TODAY && x.status === "pending").map((x) => x.date));
+    expect(futureDays.size).toBe(1);
+  });
+
+  it("una hecha que no cambió no toca su registro", () => {
+    const r = save(planEdit(state(), { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
+    expect(r.rpc.sessions[0]).not.toHaveProperty("log");
+  });
+});
+
+describe("planEdit — advertencias", () => {
+  // Hoy (miércoles) ya hiciste una exigente; mover el domingo al jueves como exigente queda pegado a ella.
+  const withHardToday = () =>
+    state({
+      currentSessions: [s(1, D(0), { status: "done" }), s(2, D(2), { status: "done", intensity: "hard" }), s(3, D(6))],
+      logs: [
+        { date: D(0), sportId: "swimming", durationMin: 45, source: "manual", plannedSessionId: id(1), tap: true },
+        { date: D(2), sportId: "swimming", durationMin: 45, source: "manual", plannedSessionId: id(2), tap: true },
+      ],
+    });
+  const hardThursday = { kind: "update", sessionId: id(3), changes: { date: D(3), intensity: "hard" } } as const;
+
+  it("una advertencia de tu edición pide confirmación, con alternativa", () => {
+    const r = planEdit(withHardToday(), hardThursday, [], PLAN);
+    expect(r.kind).toBe("confirm");
+    if (r.kind !== "confirm") return;
+    expect(r.planId).toBe(PLAN);
+    const w = r.warnings.find((x) => x.rule === "hard_back_to_back");
+    expect(w?.alternative).toEqual({ intensity: "moderate" });
+    expect(w?.message).toMatch(/48 horas/);
+  });
+
+  it("confirmada, se guarda con las advertencias y las reglas aceptadas", () => {
+    const first = planEdit(withHardToday(), hardThursday, [], PLAN);
+    if (first.kind !== "confirm") throw new Error("se esperaba confirmación");
+    const r = save(planEdit(withHardToday(), hardThursday, first.warnings.map((x) => x.rule), PLAN));
+    expect(r.rpc.warnings.map((x) => x.rule)).toContain("hard_back_to_back");
+    expect(r.rpc.acceptedRules).toContain("hard_back_to_back");
+  });
+
+  it("toda edición exige el plan que viste (también agregar): si no calza, el plan cambió", () => {
+    expect(planEdit(withHardToday(), hardThursday, ["hard_back_to_back"], id(99))).toEqual({ kind: "error", message: STALE });
+    expect(planEdit(withHardToday(), hardThursday, ["hard_back_to_back"], null)).toEqual({ kind: "error", message: STALE });
+    const add = { kind: "add", session: { date: D(5), sportId: "tennis", durationMin: 60, intensity: "moderate" } } as const;
+    expect(planEdit(state(), add, [], null)).toEqual({ kind: "error", message: STALE });
+  });
+
+  it("aceptar otra regla no basta", () => {
+    expect(planEdit(withHardToday(), hardThursday, ["session_spike"], PLAN).kind).toBe("confirm");
+  });
+
+  it("una exigente tuya pegada a una del motor no se te pide aceptar: el motor mueve la suya", () => {
+    // Domingo → jueves exigente; el viernes es exigente del motor.
+    const r = save(planEdit(state(), hardThursday, [], PLAN));
+    expect(r.rpc.warnings).toEqual([]);
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(3))).toMatchObject({ date: D(3), intensity: "hard", editedByUser: true });
+    const hardDays = r.rpc.sessions.filter((x) => x.intensity === "hard").map((x) => x.date);
+    expect(hardDays).not.toContain(D(4));
+    expect(r.rpc.rationale).toMatch(/reacomodé/);
+  });
+
+  it("una advertencia en sesiones del motor no se te pide aceptar: el motor reacomoda lo suyo", () => {
+    // El viernes (del motor) ya no está entre tus horarios.
+    const st = state({ calendar: { availableDates: datesOfWeek(MON).filter((d) => d !== D(4)) } });
+    const r = save(planEdit(st, { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
+    expect(r.rpc.warnings).toEqual([]);
+    expect(r.rpc.sessions.some((x) => x.date === D(4))).toBe(false);
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(3))).toMatchObject({ durationMin: 30, editedByUser: true });
+  });
+
+  it("al rearmar se conserva la sesión que editaste aunque solo cambiara su estado (y su registro se borra)", () => {
+    // Hoy hecha (del motor) → la desmarcas; además el viernes ya no está entre tus horarios (fuerza rearmar).
+    const st = state({
+      currentSessions: [s(1, D(0), { status: "done" }), s(2, D(2), { status: "done" }), s(3, D(4))],
+      logs: [
+        { date: D(0), sportId: "swimming", durationMin: 45, source: "manual", plannedSessionId: id(1), tap: true },
+        { date: D(2), sportId: "swimming", durationMin: 45, source: "manual", plannedSessionId: id(2), tap: true },
+      ],
+      calendar: { availableDates: datesOfWeek(MON).filter((d) => d !== D(4)) },
+    });
+    const r = save(planEdit(st, { kind: "update", sessionId: id(2), changes: { status: "pending" } }, [], PLAN));
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(2))).toMatchObject({ date: D(2), status: "pending", log: "clear" });
+    expect(r.rpc.sessions.filter((x) => x.date === D(2))).toHaveLength(1);
+  });
+
+  it("un bloqueo nunca se guarda", () => {
+    const st = state({ calendar: { availableDates: datesOfWeek(MON), awayDates: [D(5)], placeBoundSports: ["swimming"] } });
+    const r = planEdit(st, { kind: "update", sessionId: id(3), changes: { date: D(5) } }, ["date_not_available"], PLAN);
+    expect(r.kind).toBe("error");
+  });
+});
+
+describe("planEdit — errores", () => {
+  it("sin plan, o con una sesión que ya no existe: el plan cambió", () => {
+    expect(planEdit(state({ planId: null }), { kind: "remove", sessionId: id(3), mode: "fewer" }, [], PLAN)).toEqual({ kind: "error", message: STALE });
+    expect(planEdit(state(), { kind: "remove", sessionId: id(42), mode: "fewer" }, [], PLAN)).toEqual({ kind: "error", message: STALE });
+  });
+
+  it("un deporte que no es tuyo no se acepta", () => {
+    const r = planEdit(state(), { kind: "update", sessionId: id(3), changes: { sportId: "padel" } }, [], PLAN);
+    expect(r).toMatchObject({ kind: "error", message: expect.stringMatching(/deporte/) });
+  });
+
+  it("los errores de applyPlanEdit llegan en palabras", () => {
+    const r = planEdit(state(), { kind: "update", sessionId: id(3), changes: { date: D(1) } }, [], PLAN);
+    expect(r).toMatchObject({ kind: "error", message: expect.stringMatching(/pasada|no ha pasado/) });
+  });
+});
