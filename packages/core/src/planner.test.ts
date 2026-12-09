@@ -509,11 +509,11 @@ describe("validatePlanV2 — forma (bloqueos)", () => {
 
   it("un plan razonable es ok, sin bloqueos ni advertencias", () => {
     const plan = [session(D(0)), session(D(2), "tennis", 60), session(D(4))];
-    expect(validatePlanV2(plan, c)).toEqual({ ok: true, blocks: [], warnings: [] });
+    expect(validatePlanV2(plan, c)).toEqual({ ok: true, blocks: [], warnings: [], notices: [] });
   });
 
   it("una semana vacía es ok", () => {
-    expect(validatePlanV2([], c)).toEqual({ ok: true, blocks: [], warnings: [] });
+    expect(validatePlanV2([], c)).toEqual({ ok: true, blocks: [], warnings: [], notices: [] });
   });
 
   it("bloquea un contexto inválido (semana que no parte en lunes o fromDate mal formado)", () => {
@@ -581,7 +581,7 @@ describe("validatePlanV2 — advertencias por sesión", () => {
   it("no advierte disponibilidad de días que ya pasaron ni de sesiones hechas", () => {
     const c = context({ fromDate: D(3), availableDates: [D(4)] });
     const plan = [session(D(0), "swimming", 45, { status: "done" }), session(D(1), "tennis", 60, { status: "skipped" }), session(D(4))];
-    expect(validatePlanV2(plan, c)).toEqual({ ok: true, blocks: [], warnings: [] });
+    expect(validatePlanV2(plan, c)).toEqual({ ok: true, blocks: [], warnings: [], notices: [] });
   });
 
   it("advierte una exigente en un día de noHardDates (pero no una moderada)", () => {
@@ -704,7 +704,7 @@ describe("validatePlanV2 — el pasado es contexto", () => {
   it("dos exigentes seguidas ya hechas no impiden planificar sesiones moderadas", () => {
     const c = context({ fromDate: D(2) });
     const past = [session(D(0), "swimming", 45, { status: "done", intensity: "hard" }), session(D(1), "tennis", 60, { status: "done", intensity: "hard" })];
-    expect(validatePlanV2([...past, session(D(3)), session(D(5))], c)).toEqual({ ok: true, blocks: [], warnings: [] });
+    expect(validatePlanV2([...past, session(D(3)), session(D(5))], c)).toEqual({ ok: true, blocks: [], warnings: [], notices: [] });
   });
 
   it("si el pasado ya tiene demasiadas exigentes, cualquier exigente futura lo empeora", () => {
@@ -746,7 +746,7 @@ describe("generatePlanV2 — lo generado pasa validatePlanV2 en casos concretos"
     ];
     const r = generatePlanV2({ targetDays: 5, sports: SPORTS, focusSportId: "tennis", context: c, existingSessions: existing, trainedDates: [D(0)] });
     expect(r.sessions.length).toBeGreaterThan(0);
-    expect(validatePlanV2([...existing, ...r.sessions], c)).toEqual({ ok: true, blocks: [], warnings: [] });
+    expect(validatePlanV2([...existing, ...r.sessions], c)).toEqual({ ok: true, blocks: [], warnings: [], notices: [] });
   });
 });
 
@@ -975,5 +975,214 @@ describe("revisión v2-2", () => {
       { ...ctx, recentMaxMin: { swimming: 50 } },
     );
     expect(r.warnings.find((w) => w.rule === "session_spike")?.message).toMatch(/corredores/);
+  });
+});
+
+describe("validatePlanV2 · edición (ADR 0018)", () => {
+  // "Hoy" es el miércoles 9: lunes y martes ya pasaron.
+  const TODAY = D(2);
+  const c = context({ fromDate: TODAY });
+  const hard = (date: string, extra: Partial<PlannedSession> = {}) => session(date, "swimming", 45, { intensity: "hard", ...extra });
+  const mine = { editedByUser: true } as const;
+  const find = (r: PlanValidationV2, rule: string) => r.warnings.find((w) => w.rule === rule);
+
+  describe("avisos (notices)", () => {
+    it("una semana vacía devuelve notices vacío", () => {
+      expect(validatePlanV2([], c).notices).toEqual([]);
+    });
+
+    it("un contexto inválido también devuelve notices (vacío)", () => {
+      expect(validatePlanV2([], context({ weekStart: D(1) })).notices).toEqual([]);
+    });
+
+    it("una exigente tuya del martes + una del motor el viernes (4 activas): ok, sin advertencias y con 1 aviso", () => {
+      const plan = [
+        session(D(0), "swimming", 45, { status: "done" }),
+        hard(D(1), { status: "done", ...mine }),
+        hard(D(4)),
+        session(D(6)),
+      ];
+      const r = validatePlanV2(plan, c);
+      expect(r.ok).toBe(true);
+      expect(r.blocks).toEqual([]);
+      expect(r.warnings).toEqual([]);
+      expect(r.notices).toHaveLength(1);
+      expect(r.notices[0]).toMatchObject({ rule: "extra_hard", level: "info" });
+    });
+
+    it("el aviso dice cuántas exigentes hay en total y cuál es el máximo recomendado", () => {
+      const plan = [
+        session(D(0), "swimming", 45, { status: "done" }),
+        hard(D(1), { status: "done", ...mine }),
+        hard(D(4)),
+        session(D(6)),
+      ];
+      const msg = validatePlanV2(plan, c).notices[0]?.message ?? "";
+      expect(msg).toMatch(/\b2\b/); // exigentes en total
+      expect(msg).toMatch(/\b1\b/); // máximo recomendado: floor(4 / 3)
+    });
+
+    it("con exigentes tuyas futuras sobre 1 de cada 3 tampoco hay advertencia, solo aviso", () => {
+      const r = validatePlanV2([hard(D(2), mine), session(D(3)), hard(D(5), mine)], c);
+      expect(r.ok).toBe(true);
+      expect(warnRules(r)).not.toContain("too_many_hard");
+      expect(r.notices).toEqual([expect.objectContaining({ rule: "extra_hard", level: "info" })]);
+    });
+
+    it("solo exigentes tuyas (todas exigentes, ninguna seguida): ok con aviso", () => {
+      const r = validatePlanV2([hard(D(2), mine), hard(D(4), mine), hard(D(6), mine)], c);
+      expect(r.ok).toBe(true);
+      expect(r.warnings).toEqual([]);
+      expect(r.notices.map((n) => n.rule)).toEqual(["extra_hard"]);
+    });
+
+    it("sin exigentes tuyas no hay aviso, aunque haya demasiadas exigentes del motor", () => {
+      const twoOfThree = [hard(D(2)), hard(D(4)), session(D(6))];
+      const r = validatePlanV2(twoOfThree, c);
+      expect(warnRules(r)).toContain("too_many_hard");
+      expect(r.notices).toEqual([]);
+    });
+
+    it("con exigentes tuyas dentro del máximo no hay aviso", () => {
+      const r = validatePlanV2([hard(D(2), mine), session(D(4)), session(D(6))], c);
+      expect(r.notices).toEqual([]);
+      expect(isClean(r)).toBe(true);
+    });
+
+    it("si las exigentes del motor ya disparan too_many_hard, no se repite con un aviso", () => {
+      const plan = [session(D(0), "swimming", 45, { status: "done" }), hard(D(2)), hard(D(4)), hard(D(6), mine)];
+      const r = validatePlanV2(plan, c);
+      expect(warnRules(r)).toContain("too_many_hard");
+      expect(r.notices).toEqual([]);
+    });
+
+    it("el aviso indica tus exigentes en sessionIndexes", () => {
+      const r = validatePlanV2([hard(D(2), mine), session(D(3)), hard(D(5), mine)], c);
+      expect(r.notices[0]?.sessionIndexes).toEqual([0, 2]);
+    });
+
+    it("el aviso usa singular y no dice 'como máximo 0'", () => {
+      const r = validatePlanV2([hard(D(3), mine), session(D(5))], c);
+      const msg = r.notices[0]?.message ?? "";
+      expect(msg).toMatch(/1 sesión exigente/);
+      expect(msg).not.toMatch(/como máximo 0/);
+    });
+
+    it("ok no depende de los avisos", () => {
+      const r = validatePlanV2([hard(D(2), mine), session(D(3)), hard(D(5), mine)], c);
+      expect(r.notices.length).toBeGreaterThan(0);
+      expect(r.ok).toBe(r.blocks.length === 0 && r.warnings.length === 0);
+      expect(r.ok).toBe(true);
+    });
+  });
+
+  describe("too_many_hard cuenta solo las exigentes del motor", () => {
+    it("advierte si las exigentes sin editar superan floor(activas / 3), aunque también haya tuyas", () => {
+      const plan = [session(D(0), "swimming", 45, { status: "done" }), hard(D(2)), hard(D(4)), hard(D(6), mine)];
+      const w = find(validatePlanV2(plan, c), "too_many_hard");
+      expect(w).toBeDefined();
+      expect(w?.level).toBe("warn");
+    });
+
+    it("sessionIndexes de too_many_hard incluye solo las exigentes futuras sin editar", () => {
+      const plan = [session(D(0), "swimming", 45, { status: "done" }), hard(D(2)), hard(D(4)), hard(D(6), mine)];
+      expect(find(validatePlanV2(plan, c), "too_many_hard")?.sessionIndexes).toEqual([1, 2]);
+    });
+
+    it("el pasado sigue siendo contexto: exigentes hechas de más + una futura del motor → sessionIndexes solo la futura", () => {
+      const plan = [
+        hard(D(0), { status: "done" }),
+        hard(D(1), { status: "done" }),
+        session(D(2)),
+        hard(D(4)),
+        session(D(6)),
+      ];
+      const w = find(validatePlanV2(plan, c), "too_many_hard");
+      expect(w?.sessionIndexes).toEqual([3]);
+    });
+  });
+
+  describe("advertencias globales con sessionIndexes", () => {
+    it("hard_back_to_back indica las exigentes futuras pegadas (índices del arreglo de entrada)", () => {
+      const plan = [
+        session(D(0), "swimming", 45, { status: "skipped" }), // no activa: igual ocupa el índice 0
+        hard(D(3)),
+        hard(D(4)),
+        session(D(6)),
+      ];
+      const w = find(validatePlanV2(plan, c), "hard_back_to_back");
+      expect(w).toMatchObject({ level: "warn" });
+      expect(w?.sessionIndexes).toEqual([1, 2]);
+    });
+
+    it("hard_back_to_back no incluye la exigente pasada, solo la futura que queda pegada a ella", () => {
+      const plan = [hard(D(1), { status: "done" }), hard(D(2)), session(D(4)), session(D(6))];
+      expect(find(validatePlanV2(plan, c), "hard_back_to_back")?.sessionIndexes).toEqual([1]);
+    });
+
+    it("hard_back_to_back no incluye una exigente futura que no está pegada a otra", () => {
+      const plan = [hard(D(2)), hard(D(3)), session(D(4)), hard(D(6))];
+      expect(find(validatePlanV2(plan, c), "hard_back_to_back")?.sessionIndexes).toEqual([0, 1]);
+    });
+
+    it("hard_back_to_back con la exigente del domingo anterior indica la exigente del lunes", () => {
+      const ctx = context({ prevHardDate: PREV_SUN });
+      const plan = [session(D(2)), hard(D(0)), session(D(4))];
+      expect(find(validatePlanV2(plan, ctx), "hard_back_to_back")?.sessionIndexes).toEqual([1]);
+    });
+
+    it("dos exigentes tuyas en días seguidos siguen siendo advertencia (con ambas sesiones)", () => {
+      const r = validatePlanV2([hard(D(3), mine), hard(D(4), mine), session(D(6))], c);
+      expect(r.ok).toBe(false);
+      expect(find(r, "hard_back_to_back")?.sessionIndexes).toEqual([0, 1]);
+    });
+
+    it("not_enough_rest_days indica las sesiones futuras en días sin nada hecho ni pasado", () => {
+      const plan = [
+        session(D(0), "swimming", 20, { status: "done" }),
+        session(D(1), "swimming", 20, { status: "done" }),
+        session(D(2), "swimming", 20, { status: "done" }),
+        session(D(2), "tennis", 20), // hoy ya hay una hecha: no es la que quita el descanso
+        session(D(3), "swimming", 20),
+        session(D(4), "swimming", 20),
+        session(D(5), "swimming", 20),
+        session(D(6), "swimming", 20),
+      ];
+      const w = find(validatePlanV2(plan, c), "not_enough_rest_days");
+      expect(w).toMatchObject({ level: "warn" });
+      expect(w?.sessionIndexes).toEqual([4, 5, 6, 7]);
+    });
+
+    it("las advertencias por sesión siguen usando sessionIndex", () => {
+      const r = validatePlanV2([session(D(3))], context({ fromDate: TODAY, availableDates: [D(4)] }));
+      expect(find(r, "date_not_available")).toMatchObject({ sessionIndex: 0 });
+    });
+  });
+
+  describe("lo pasado editado es un hecho: no advierte", () => {
+    it("una sesión hecha y editada muy sobre el máximo reciente no genera session_spike", () => {
+      const ctx = context({ fromDate: TODAY, recentMaxMin: { swimming: 40 } });
+      const r = validatePlanV2([session(D(1), "swimming", 150, { status: "done", ...mine })], ctx);
+      expect(warnRules(r)).not.toContain("session_spike");
+      expect(isClean(r)).toBe(true);
+    });
+
+    it("una sesión pasada editada en un día no disponible no genera date_not_available", () => {
+      const ctx = context({ fromDate: TODAY, availableDates: [D(4)] });
+      const r = validatePlanV2([session(D(0), "tennis", 60, { status: "done", ...mine })], ctx);
+      expect(isClean(r)).toBe(true);
+    });
+
+    it("una exigente pasada editada en un día cargado no genera no_hard_day", () => {
+      const ctx = context({ fromDate: TODAY, noHardDates: [D(1)] });
+      const r = validatePlanV2([hard(D(1), { status: "done", ...mine })], ctx);
+      expect(warnRules(r)).not.toContain("no_hard_day");
+    });
+
+    it("dos exigentes pasadas editadas en días seguidos no generan hard_back_to_back", () => {
+      const r = validatePlanV2([hard(D(0), { status: "done", ...mine }), hard(D(1), { status: "done", ...mine }), session(D(4))], c);
+      expect(warnRules(r)).not.toContain("hard_back_to_back");
+      expect(r.ok).toBe(true);
+    });
   });
 });

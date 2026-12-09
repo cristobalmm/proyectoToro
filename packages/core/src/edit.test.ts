@@ -1,0 +1,611 @@
+import { describe, expect, it } from "vitest";
+import { addDays, datesOfWeek } from "./dates";
+import { alternativeFor, applyPlanEdit, effectiveTargetDays, unacceptedWarnings } from "./edit";
+import type { EditCtx, PlanEdit, SessionChanges } from "./edit";
+import * as core from "./index";
+import { validatePlanV2 } from "./planner";
+import type { PlanCheck, PlanContextV2, PlanValidationV2 } from "./planner";
+import type { PlannedSession } from "./types";
+
+// Semana de referencia: lunes 2026-12-07 … domingo 2026-12-13. Hoy: miércoles 9.
+const MON = "2026-12-07";
+const D = (i: number) => addDays(MON, i); // 0 = lunes … 6 = domingo
+const WEEK = datesOfWeek(MON);
+const TODAY = D(2);
+const NEXT_MON = D(7);
+const PREV_SUN = D(-1);
+const ctx: EditCtx = { weekStart: MON, today: TODAY };
+
+const session = (date: string, extra: Partial<PlannedSession> = {}): PlannedSession => ({
+  date, sportId: "swimming", durationMin: 45, intensity: "moderate", status: "pending", ...extra,
+});
+
+/** Semana típica a mitad de semana. */
+const base = (): PlannedSession[] => [
+  session(D(0), { status: "done", purpose: "base" }), // 0 · lunes, hecha
+  session(D(1), { sportId: "tennis", durationMin: 60, status: "skipped", purpose: "base" }), // 1 · martes, omitida
+  session(D(2), { intensity: "hard", purpose: "quality" }), // 2 · hoy, pendiente
+  session(D(4), { sportId: "tennis", durationMin: 60, purpose: "base" }), // 3 · viernes, pendiente
+  session(D(5), { intensity: "easy", purpose: "recovery" }), // 4 · sábado, pendiente
+  session(D(3), { status: "moved" }), // 5 · jueves, movida
+];
+
+const ok = (r: ReturnType<typeof applyPlanEdit>) => {
+  if (!r.ok) throw new Error(`se esperaba ok, llegó ${r.error}`);
+  return r;
+};
+const errorOf = (r: ReturnType<typeof applyPlanEdit>) => (r.ok ? null : r.error);
+const update = (index: number, changes: SessionChanges): PlanEdit => ({ kind: "update", index, changes });
+
+describe("edit — exportaciones", () => {
+  it("index.ts re-exporta las funciones de edición", () => {
+    expect(typeof core.applyPlanEdit).toBe("function");
+    expect(typeof core.unacceptedWarnings).toBe("function");
+    expect(typeof core.alternativeFor).toBe("function");
+    expect(typeof core.effectiveTargetDays).toBe("function");
+  });
+});
+
+describe("applyPlanEdit — validación general", () => {
+  it("rechaza un índice fuera de rango, negativo o no entero", () => {
+    for (const index of [-1, 6, 100, 1.5, Number.NaN]) {
+      expect(errorOf(applyPlanEdit(base(), update(index, { durationMin: 30 }), ctx)), `índice ${index}`).toBe("index_out_of_range");
+      expect(errorOf(applyPlanEdit(base(), { kind: "remove", index, mode: "fewer" }, ctx)), `índice ${index}`).toBe("index_out_of_range");
+    }
+  });
+
+  it("en una semana vacía cualquier índice está fuera de rango", () => {
+    expect(errorOf(applyPlanEdit([], update(0, { durationMin: 30 }), ctx))).toBe("index_out_of_range");
+    expect(errorOf(applyPlanEdit([], { kind: "remove", index: 0, mode: "relocate" }, ctx))).toBe("index_out_of_range");
+  });
+
+  it("una sesión movida no se puede editar ni quitar", () => {
+    expect(errorOf(applyPlanEdit(base(), update(5, { durationMin: 30 }), ctx))).toBe("not_editable");
+    expect(errorOf(applyPlanEdit(base(), { kind: "remove", index: 5, mode: "fewer" }, ctx))).toBe("not_editable");
+  });
+
+  it("una sesión de otra semana no se puede editar", () => {
+    const sessions = [...base(), session(NEXT_MON), session(PREV_SUN, { status: "done" })];
+    expect(errorOf(applyPlanEdit(sessions, update(6, { durationMin: 30 }), ctx))).toBe("outside_week");
+    expect(errorOf(applyPlanEdit(sessions, update(7, { durationMin: 30 }), ctx))).toBe("outside_week");
+  });
+
+  it("nunca modifica el arreglo de entrada ni sus sesiones", () => {
+    const edits: PlanEdit[] = [
+      update(3, { durationMin: 75, intensity: "hard" }),
+      { kind: "remove", index: 3, mode: "fewer" },
+      { kind: "add", session: { date: D(6), sportId: "tennis", durationMin: 60, intensity: "moderate" } },
+      update(5, { durationMin: 10 }), // error
+    ];
+    for (const edit of edits) {
+      const input = base();
+      const snapshot = structuredClone(input);
+      const r = applyPlanEdit(input, edit, ctx);
+      expect(input).toEqual(snapshot);
+      if (r.ok) expect(r.sessions).not.toBe(input);
+    }
+  });
+});
+
+describe("applyPlanEdit — update", () => {
+  it("cambia la sesión, la marca como editada por ti y borra su purpose", () => {
+    const r = ok(applyPlanEdit(base(), update(3, { durationMin: 75, intensity: "hard" }), ctx));
+    expect(r.sessions[3]).toEqual({ date: D(4), sportId: "tennis", durationMin: 75, intensity: "hard", status: "pending", editedByUser: true });
+    expect(Object.hasOwn(r.sessions[3]!, "purpose")).toBe(false);
+    expect(r.targetDelta).toBe(0);
+    expect(r.index).toBe(3);
+  });
+
+  it("deja el resto de las sesiones iguales y en el mismo orden", () => {
+    const before = base();
+    const r = ok(applyPlanEdit(before, update(3, { sportId: "swimming" }), ctx));
+    expect(r.sessions).toHaveLength(before.length);
+    r.sessions.forEach((s, i) => {
+      if (i !== 3) expect(s).toEqual(before[i]);
+    });
+  });
+
+  it("cambia el deporte", () => {
+    const r = ok(applyPlanEdit(base(), update(4, { sportId: "tennis" }), ctx));
+    expect(r.sessions[4]).toMatchObject({ sportId: "tennis", editedByUser: true });
+  });
+
+  it("mueve una sesión futura a otro día futuro de la semana", () => {
+    const r = ok(applyPlanEdit(base(), update(3, { date: D(6) }), ctx));
+    expect(r.sessions[3]).toMatchObject({ date: D(6), status: "pending", editedByUser: true });
+  });
+
+  it("mueve una sesión futura a hoy (hoy cuenta como 'de hoy en adelante')", () => {
+    expect(ok(applyPlanEdit(base(), update(3, { date: TODAY }), ctx)).sessions[3]?.date).toBe(TODAY);
+  });
+
+  it("mueve una sesión de hoy a un día futuro", () => {
+    expect(ok(applyPlanEdit(base(), update(2, { date: D(6) }), ctx)).sessions[2]?.date).toBe(D(6));
+  });
+
+  it("mueve una sesión pasada a otro día pasado de la semana", () => {
+    const r = ok(applyPlanEdit(base(), update(0, { date: D(1) }), ctx));
+    expect(r.sessions[0]).toMatchObject({ date: D(1), status: "done", editedByUser: true });
+  });
+
+  it("corrige una sesión pasada: deporte, duración e intensidad distintos a lo planificado", () => {
+    const r = ok(applyPlanEdit(base(), update(0, { sportId: "tennis", durationMin: 90, intensity: "hard" }), ctx));
+    expect(r.sessions[0]).toEqual({ date: D(0), sportId: "tennis", durationMin: 90, intensity: "hard", status: "done", editedByUser: true });
+  });
+
+  it("no cruza hoy: una sesión futura no pasa a un día pasado", () => {
+    expect(errorOf(applyPlanEdit(base(), update(3, { date: D(1) }), ctx))).toBe("crosses_today");
+    expect(errorOf(applyPlanEdit(base(), update(2, { date: D(0) }), ctx))).toBe("crosses_today");
+  });
+
+  it("no cruza hoy: una sesión pasada no pasa a hoy ni al futuro", () => {
+    expect(errorOf(applyPlanEdit(base(), update(0, { date: TODAY }), ctx))).toBe("crosses_today");
+    expect(errorOf(applyPlanEdit(base(), update(1, { date: D(5) }), ctx))).toBe("crosses_today");
+  });
+
+  it("no mueve una sesión fuera de la semana", () => {
+    expect(errorOf(applyPlanEdit(base(), update(3, { date: NEXT_MON }), ctx))).toBe("outside_week");
+    expect(errorOf(applyPlanEdit(base(), update(0, { date: PREV_SUN }), ctx))).toBe("outside_week");
+  });
+
+  describe("estado", () => {
+    it("una sesión pasada se puede marcar hecha u omitida", () => {
+      expect(ok(applyPlanEdit(base(), update(1, { status: "done" }), ctx)).sessions[1]?.status).toBe("done");
+      expect(ok(applyPlanEdit(base(), update(0, { status: "skipped" }), ctx)).sessions[0]?.status).toBe("skipped");
+    });
+
+    it("una pendiente pasada (olvidada) se puede marcar hecha", () => {
+      const sessions = [session(D(1))];
+      expect(ok(applyPlanEdit(sessions, update(0, { status: "done" }), ctx)).sessions[0]).toMatchObject({ status: "done" });
+    });
+
+    it("cambiar solo el estado no la vuelve tuya: conserva purpose y no marca editedByUser", () => {
+      const r = ok(applyPlanEdit(base(), update(1, { status: "done" }), ctx));
+      expect(r.sessions[1]).toMatchObject({ status: "done", purpose: "base" });
+      expect(r.sessions[1]?.editedByUser).toBeUndefined();
+    });
+
+    it("un cambio con los mismos valores tampoco la vuelve tuya", () => {
+      const r = ok(applyPlanEdit(base(), update(3, { sportId: "tennis", durationMin: 60 }), ctx));
+      expect(r.sessions[3]).toEqual(base()[3]);
+    });
+
+    it("cambios vacíos no cambian nada", () => {
+      expect(ok(applyPlanEdit(base(), update(2, {}), ctx)).sessions).toEqual(base());
+    });
+
+    it("una sesión pasada no puede quedar pendiente", () => {
+      expect(errorOf(applyPlanEdit(base(), update(0, { status: "pending" }), ctx))).toBe("invalid_status");
+    });
+
+    it("hoy se puede marcar hecha, omitida o pendiente", () => {
+      for (const status of ["done", "skipped", "pending"] as const) {
+        expect(ok(applyPlanEdit(base(), update(2, { status }), ctx)).sessions[2]?.status, status).toBe(status);
+      }
+    });
+
+    it("una sesión futura no puede quedar hecha ni omitida", () => {
+      expect(errorOf(applyPlanEdit(base(), update(3, { status: "done" }), ctx))).toBe("invalid_status");
+      expect(errorOf(applyPlanEdit(base(), update(3, { status: "skipped" }), ctx))).toBe("invalid_status");
+    });
+
+    it("el estado se valida con la fecha resultante: hoy → viernes y hecha es inválido", () => {
+      expect(errorOf(applyPlanEdit(base(), update(2, { date: D(4), status: "done" }), ctx))).toBe("invalid_status");
+    });
+
+    it("una sesión hecha hoy mantiene su estado al moverla a un día futuro solo si vuelve a pendiente", () => {
+      const sessions = [session(TODAY, { status: "done" })];
+      expect(errorOf(applyPlanEdit(sessions, update(0, { date: D(5) }), ctx))).toBe("invalid_status");
+      expect(ok(applyPlanEdit(sessions, update(0, { date: D(5), status: "pending" }), ctx)).sessions[0]).toMatchObject({ date: D(5), status: "pending" });
+    });
+
+    it("nunca se puede poner el estado 'moved'", () => {
+      for (const index of [0, 2, 3]) {
+        expect(errorOf(applyPlanEdit(base(), update(index, { status: "moved" }), ctx)), `índice ${index}`).toBe("invalid_status");
+      }
+    });
+  });
+});
+
+describe("applyPlanEdit — remove", () => {
+  it("'Un día menos esta semana': quita la sesión y baja la meta en 1", () => {
+    const before = base();
+    const r = ok(applyPlanEdit(before, { kind: "remove", index: 3, mode: "fewer" }, ctx));
+    expect(r.sessions).toEqual([before[0], before[1], before[2], before[4], before[5]]);
+    expect(r.targetDelta).toBe(-1);
+    expect(r.index).toBeNull();
+  });
+
+  it("'Reubícala': quita la sesión y la meta no cambia", () => {
+    const r = ok(applyPlanEdit(base(), { kind: "remove", index: 4, mode: "relocate" }, ctx));
+    expect(r.sessions).toHaveLength(5);
+    expect(r.sessions.some((s) => s.date === D(5))).toBe(false);
+    expect(r.targetDelta).toBe(0);
+    expect(r.index).toBeNull();
+  });
+
+  it("se puede quitar una sesión pendiente de hoy", () => {
+    expect(ok(applyPlanEdit(base(), { kind: "remove", index: 2, mode: "fewer" }, ctx)).sessions).toHaveLength(5);
+  });
+
+  it("quitar la única sesión deja la semana vacía", () => {
+    const r = ok(applyPlanEdit([session(D(4))], { kind: "remove", index: 0, mode: "fewer" }, ctx));
+    expect(r.sessions).toEqual([]);
+  });
+
+  it("no se pueden quitar sesiones pasadas (hechas, omitidas ni pendientes olvidadas)", () => {
+    const sessions = [...base(), session(D(1))];
+    for (const index of [0, 1, 6]) {
+      expect(errorOf(applyPlanEdit(sessions, { kind: "remove", index, mode: "fewer" }, ctx)), `índice ${index}`).toBe("not_removable");
+    }
+  });
+
+  it("no se puede quitar una sesión hecha u omitida de hoy en adelante", () => {
+    const sessions = [session(TODAY, { status: "done" }), session(D(5), { status: "skipped" })];
+    expect(errorOf(applyPlanEdit(sessions, { kind: "remove", index: 0, mode: "relocate" }, ctx))).toBe("not_removable");
+    expect(errorOf(applyPlanEdit(sessions, { kind: "remove", index: 1, mode: "relocate" }, ctx))).toBe("not_removable");
+  });
+});
+
+describe("applyPlanEdit — la meta cuenta días, no sesiones (ADR 0018 §4)", () => {
+  const add = (date: string): PlanEdit => ({ kind: "add", session: { date, sportId: "tennis", durationMin: 60, intensity: "moderate" } });
+
+  it("agregar una segunda sesión en un día que ya tiene una no sube la meta", () => {
+    expect(ok(applyPlanEdit(base(), add(D(4)), ctx)).targetDelta).toBe(0);
+    expect(ok(applyPlanEdit(base(), add(TODAY), ctx)).targetDelta).toBe(0);
+  });
+
+  it("agregar en un día con solo una omitida o movida sí sube la meta", () => {
+    const sessions = [session(D(5), { status: "skipped" }), session(D(6), { status: "moved" })];
+    expect(ok(applyPlanEdit(sessions, add(D(5)), ctx)).targetDelta).toBe(1);
+    expect(ok(applyPlanEdit(sessions, add(D(6)), ctx)).targetDelta).toBe(1);
+  });
+
+  it("quitar una de dos sesiones del mismo día no cambia la meta, con cualquier modo", () => {
+    const sessions = [session(D(4)), session(D(4), { sportId: "tennis" }), session(D(6))];
+    expect(ok(applyPlanEdit(sessions, { kind: "remove", index: 0, mode: "fewer" }, ctx)).targetDelta).toBe(0);
+    expect(ok(applyPlanEdit(sessions, { kind: "remove", index: 1, mode: "relocate" }, ctx)).targetDelta).toBe(0);
+  });
+
+  it("solo copia los campos conocidos (datos que llegan desde JSON)", () => {
+    const junk = { kind: "add", session: { date: D(6), sportId: "tennis", durationMin: 60, intensity: "moderate", purpose: "long", status: "done" } } as unknown as PlanEdit;
+    expect(ok(applyPlanEdit([], junk, ctx)).sessions[0]).toEqual({ date: D(6), sportId: "tennis", durationMin: 60, intensity: "moderate", status: "pending", editedByUser: true });
+    const junkUpdate = { kind: "update", index: 0, changes: { durationMin: 30, purpose: "long", editedByUser: false } } as unknown as PlanEdit;
+    expect(ok(applyPlanEdit([session(D(6))], junkUpdate, ctx)).sessions[0]).toEqual({ date: D(6), sportId: "swimming", durationMin: 30, intensity: "moderate", status: "pending", editedByUser: true });
+  });
+});
+
+describe("applyPlanEdit — add", () => {
+  const add = (date: string): PlanEdit => ({ kind: "add", session: { date, sportId: "tennis", durationMin: 60, intensity: "moderate" } });
+
+  it("agregar de hoy en adelante es extra: queda pendiente, editada y la meta sube en 1", () => {
+    const before = base();
+    const r = ok(applyPlanEdit(before, add(D(6)), ctx));
+    expect(r.sessions).toHaveLength(before.length + 1);
+    expect(r.sessions.slice(0, before.length)).toEqual(before);
+    expect(r.sessions.at(-1)).toEqual({ date: D(6), sportId: "tennis", durationMin: 60, intensity: "moderate", status: "pending", editedByUser: true });
+    expect(r.targetDelta).toBe(1);
+    expect(r.index).toBe(before.length);
+  });
+
+  it("agregar hoy (sin otra sesión hoy) también es extra (pendiente, +1)", () => {
+    const r = ok(applyPlanEdit(base().filter((s) => s.date !== TODAY), add(TODAY), ctx));
+    expect(r.sessions.at(-1)).toMatchObject({ date: TODAY, status: "pending", editedByUser: true });
+    expect(r.targetDelta).toBe(1);
+  });
+
+  it("agregar en un día pasado es un hecho: queda hecha, editada y cuenta para la meta (0)", () => {
+    const r = ok(applyPlanEdit(base(), add(D(1)), ctx));
+    expect(r.sessions.at(-1)).toEqual({ date: D(1), sportId: "tennis", durationMin: 60, intensity: "moderate", status: "done", editedByUser: true });
+    expect(r.targetDelta).toBe(0);
+    expect(r.index).toBe(6);
+  });
+
+  it("agregar el lunes (primer día de la semana) en una semana vacía", () => {
+    const r = ok(applyPlanEdit([], add(MON), ctx));
+    expect(r.sessions).toHaveLength(1);
+    expect(r.sessions[0]).toMatchObject({ date: MON, status: "done" });
+    expect(r.index).toBe(0);
+  });
+
+  it("la sesión agregada no tiene purpose", () => {
+    const r = ok(applyPlanEdit(base(), add(D(6)), ctx));
+    expect(Object.hasOwn(r.sessions.at(-1)!, "purpose")).toBe(false);
+  });
+
+  it("no agrega fuera de la semana", () => {
+    expect(errorOf(applyPlanEdit(base(), add(NEXT_MON), ctx))).toBe("outside_week");
+    expect(errorOf(applyPlanEdit(base(), add(PREV_SUN), ctx))).toBe("outside_week");
+  });
+
+  it("acepta cualquier día de la semana", () => {
+    for (const d of WEEK) expect(applyPlanEdit(base(), add(d), ctx).ok, d).toBe(true);
+  });
+});
+
+describe("unacceptedWarnings", () => {
+  const warn = (extra: Partial<PlanCheck> = {}): PlanCheck => ({ rule: "x", message: "m", level: "warn", ...extra });
+  const validation = (warnings: PlanCheck[], extra: Partial<PlanValidationV2> = {}): PlanValidationV2 => ({
+    ok: warnings.length === 0, blocks: [], warnings, notices: [], ...extra,
+  });
+  const sessions = [
+    session(D(2), { editedByUser: true }), // 0 · tuya
+    session(D(4)), // 1 · del motor
+    session(D(5), { editedByUser: true }), // 2 · tuya
+    session(D(6), { editedByUser: false }), // 3 · explícitamente no editada
+  ];
+
+  it("sin advertencias devuelve []", () => {
+    expect(unacceptedWarnings(validation([]), sessions)).toEqual([]);
+  });
+
+  it("una advertencia de una sesión tuya (sessionIndex) está aceptada", () => {
+    expect(unacceptedWarnings(validation([warn({ sessionIndex: 0 })]), sessions)).toEqual([]);
+  });
+
+  it("una advertencia de una sesión del motor no está aceptada", () => {
+    const w = warn({ sessionIndex: 1 });
+    expect(unacceptedWarnings(validation([w]), sessions)).toEqual([w]);
+  });
+
+  it("editedByUser: false no cuenta como tuya", () => {
+    const w = warn({ sessionIndex: 3 });
+    expect(unacceptedWarnings(validation([w]), sessions)).toEqual([w]);
+  });
+
+  it("una advertencia global está aceptada solo si todas sus sesiones son tuyas", () => {
+    const mineOnly = warn({ rule: "hard_back_to_back", sessionIndexes: [0, 2] });
+    const mixed = warn({ rule: "hard_back_to_back", sessionIndexes: [0, 1] });
+    expect(unacceptedWarnings(validation([mineOnly, mixed]), sessions)).toEqual([mixed]);
+  });
+
+  it("una advertencia que no dice qué sesiones la causan es nueva (no aceptada)", () => {
+    const noIdx = warn({ rule: "too_many_hard" });
+    const emptyIdx = warn({ rule: "too_many_hard", sessionIndexes: [] });
+    expect(unacceptedWarnings(validation([noIdx, emptyIdx]), sessions)).toEqual([noIdx, emptyIdx]);
+  });
+
+  it("sessionIndexes tiene prioridad sobre sessionIndex", () => {
+    expect(unacceptedWarnings(validation([warn({ sessionIndexes: [0], sessionIndex: 1 })]), sessions)).toEqual([]);
+    const w = warn({ sessionIndexes: [1], sessionIndex: 0 });
+    expect(unacceptedWarnings(validation([w]), sessions)).toEqual([w]);
+  });
+
+  it("un índice que no existe no cuenta como tuyo", () => {
+    const w = warn({ sessionIndexes: [0, 99] });
+    expect(unacceptedWarnings(validation([w]), sessions)).toEqual([w]);
+  });
+
+  it("solo devuelve advertencias: ignora bloqueos y avisos", () => {
+    const v = validation([], {
+      ok: false,
+      blocks: [{ rule: "away_from_home", message: "m", level: "block", sessionIndex: 1 }],
+      notices: [{ rule: "extra_hard", message: "m", level: "info" }],
+    });
+    expect(unacceptedWarnings(v, sessions)).toEqual([]);
+  });
+
+  it("conserva el orden de las advertencias no aceptadas", () => {
+    const a = warn({ rule: "a", sessionIndex: 1 });
+    const b = warn({ rule: "b", sessionIndex: 0 });
+    const c = warn({ rule: "c" });
+    expect(unacceptedWarnings(validation([a, b, c]), sessions)).toEqual([a, c]);
+  });
+
+  it("con validatePlanV2: dos exigentes tuyas seguidas se toleran; una tuya pegada a una del motor no", () => {
+    const pc: PlanContextV2 = { weekStart: MON, fromDate: TODAY, availableDates: WEEK };
+    const both = [session(D(3), { intensity: "hard", editedByUser: true }), session(D(4), { intensity: "hard", editedByUser: true }), session(D(6))];
+    expect(unacceptedWarnings(validatePlanV2(both, pc), both)).toEqual([]);
+
+    const mixed = [session(D(3), { intensity: "hard", editedByUser: true }), session(D(4), { intensity: "hard" }), session(D(6))];
+    expect(unacceptedWarnings(validatePlanV2(mixed, pc), mixed).map((w) => w.rule)).toContain("hard_back_to_back");
+  });
+});
+
+describe("alternativeFor", () => {
+  const pc = (extra: Partial<PlanContextV2> = {}): PlanContextV2 => ({ weekStart: MON, fromDate: TODAY, availableDates: WEEK, ...extra });
+  const involves = (w: PlanCheck, index: number) =>
+    (w.sessionIndexes ?? (w.sessionIndex !== undefined ? [w.sessionIndex] : [])).includes(index);
+  const warningFor = (sessions: PlannedSession[], c: PlanContextV2, rule: string, index: number) => {
+    const w = validatePlanV2(sessions, c).warnings.find((x) => x.rule === rule && involves(x, index));
+    if (!w) throw new Error(`no se generó ${rule} para la sesión ${index}`);
+    return w;
+  };
+  const applyAlt = (sessions: PlannedSession[], index: number, changes: SessionChanges) =>
+    sessions.map((s, i) => (i === index ? { ...s, ...changes } : s));
+
+  describe("exigente → moderada", () => {
+    it("hard_back_to_back con la sesión exigente propone moderada", () => {
+      const sessions = [session(D(3), { intensity: "hard", editedByUser: true }), session(D(4), { intensity: "hard" }), session(D(6))];
+      const w = warningFor(sessions, pc(), "hard_back_to_back", 0);
+      expect(alternativeFor(w, sessions, pc(), 0)).toEqual({ intensity: "moderate" });
+    });
+
+    it("no_hard_day propone moderada y aplicarla elimina la advertencia de esa sesión", () => {
+      const c = pc({ noHardDates: [D(4)] });
+      const sessions = [session(D(2)), session(D(4), { intensity: "hard", editedByUser: true }), session(D(6))];
+      const w = warningFor(sessions, c, "no_hard_day", 1);
+      const alt = alternativeFor(w, sessions, c, 1);
+      expect(alt).toEqual({ intensity: "moderate" });
+      const after = validatePlanV2(applyAlt(sessions, 1, alt!), c);
+      expect(after.warnings.filter((x) => x.rule === "no_hard_day" && involves(x, 1))).toEqual([]);
+    });
+  });
+
+  describe("session_spike → el tope", () => {
+    it("propone floor(máximo reciente × 1,1)", () => {
+      const c = pc({ recentMaxMin: { swimming: 55 } });
+      const sessions = [session(D(4), { durationMin: 90, editedByUser: true })];
+      const w = warningFor(sessions, c, "session_spike", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toEqual({ durationMin: 60 });
+    });
+
+    it("usa el máximo del deporte de esa sesión", () => {
+      const c = pc({ recentMaxMin: { swimming: 30, tennis: 40 } });
+      const sessions = [session(D(3)), session(D(5), { sportId: "tennis", durationMin: 120 })];
+      const w = warningFor(sessions, c, "session_spike", 1);
+      expect(alternativeFor(w, sessions, c, 1)).toEqual({ durationMin: 44 });
+    });
+
+    it("aplicar la alternativa elimina la advertencia de esa sesión", () => {
+      const c = pc({ recentMaxMin: { swimming: 47 } });
+      const sessions = [session(D(2)), session(D(4), { durationMin: 120, editedByUser: true })];
+      const w = warningFor(sessions, c, "session_spike", 1);
+      const alt = alternativeFor(w, sessions, c, 1);
+      expect(alt).not.toBeNull();
+      const after = validatePlanV2(applyAlt(sessions, 1, alt!), c);
+      expect(after.warnings.filter((x) => x.rule === "session_spike" && involves(x, 1))).toEqual([]);
+    });
+  });
+
+  describe("date_not_available → el día disponible libre más cercano", () => {
+    it("elige el día disponible más cercano", () => {
+      const c = pc({ availableDates: [D(2), D(5), D(6)] });
+      const sessions = [session(D(4))];
+      const w = warningFor(sessions, c, "date_not_available", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toEqual({ date: D(5) });
+    });
+
+    it("en empate elige el más temprano", () => {
+      const c = pc({ availableDates: [D(3), D(5)] });
+      const sessions = [session(D(4))];
+      const w = warningFor(sessions, c, "date_not_available", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toEqual({ date: D(3) });
+    });
+
+    it("salta días con otra sesión activa (pendiente o hecha)", () => {
+      const c = pc({ availableDates: [TODAY, D(3), D(5), D(6)] });
+      const sessions = [session(D(4)), session(D(3)), session(D(5)), session(TODAY, { status: "done" })];
+      const w = warningFor(sessions, c, "date_not_available", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toEqual({ date: D(6) });
+    });
+
+    it("un día con una sesión omitida o movida cuenta como libre", () => {
+      const c = pc({ availableDates: [D(5), D(6)] });
+      const sessions = [session(D(4)), session(D(5), { status: "skipped" }), session(D(6), { status: "moved" })];
+      const w = warningFor(sessions, c, "date_not_available", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toEqual({ date: D(5) });
+    });
+
+    it("no propone días anteriores a fromDate aunque estén más cerca", () => {
+      const c = pc({ availableDates: [D(1), D(6)] });
+      const sessions = [session(D(3))];
+      const w = warningFor(sessions, c, "date_not_available", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toEqual({ date: D(6) });
+    });
+
+    it("no propone días fuera de la semana", () => {
+      const c = pc({ availableDates: [NEXT_MON, D(8)] });
+      const sessions = [session(D(6))];
+      const w = warningFor(sessions, c, "date_not_available", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toBeNull();
+    });
+
+    it("sin días disponibles libres devuelve null", () => {
+      const c = pc({ availableDates: [D(5)] });
+      const sessions = [session(D(4)), session(D(5))];
+      const w = warningFor(sessions, c, "date_not_available", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toBeNull();
+      expect(alternativeFor(w, [session(D(4))], pc({ availableDates: [] }), 0)).toBeNull();
+    });
+
+    it("aplicar la alternativa elimina la advertencia de esa sesión", () => {
+      const c = pc({ availableDates: [D(2), D(3), D(6)] });
+      const sessions = [session(D(2)), session(D(5), { editedByUser: true })];
+      const w = warningFor(sessions, c, "date_not_available", 1);
+      const alt = alternativeFor(w, sessions, c, 1);
+      expect(alt).not.toBeNull();
+      const after = validatePlanV2(applyAlt(sessions, 1, alt!), c);
+      expect(after.warnings.filter((x) => x.rule === "date_not_available" && involves(x, 1))).toEqual([]);
+    });
+  });
+
+  it("date_not_available no propone un día que crea un bloqueo o una advertencia nueva en esa sesión", () => {
+    // Viernes: fuera de casa sin piscina y día cargado. Sábado: libre y sin problemas, pero más lejos.
+    const c = pc({ availableDates: [D(4), D(6)], awayDates: [D(4)], placeBoundSports: ["swimming"], noHardDates: [D(4)] });
+    const sessions = [session(D(3), { intensity: "hard", editedByUser: true })];
+    const w = warningFor(sessions, c, "date_not_available", 0);
+    expect(alternativeFor(w, sessions, c, 0)).toEqual({ date: D(6) });
+  });
+
+  it("date_not_available no propone un día pegado a otra exigente", () => {
+    const c = pc({ availableDates: [D(4), D(6)] });
+    const sessions = [session(D(3), { intensity: "hard", editedByUser: true }), session(D(5), { intensity: "hard" })];
+    const w = warningFor(sessions, c, "date_not_available", 0);
+    expect(alternativeFor(w, sessions, c, 0)).toBeNull();
+  });
+
+  it("aplicar cualquier alternativa no deja bloqueos ni advertencias en esa sesión", () => {
+    const c = pc({ availableDates: [D(4), D(5), D(6)], noHardDates: [D(3)], recentMaxMin: { swimming: 40 } });
+    const sessions = [session(D(3), { intensity: "hard", durationMin: 60, editedByUser: true }), session(D(6))];
+    for (const w of validatePlanV2(sessions, c).warnings.filter((x) => involves(x, 0))) {
+      const alt = alternativeFor(w, sessions, c, 0);
+      if (!alt) continue;
+      const r = validatePlanV2(applyAlt(sessions, 0, alt), c);
+      expect([...r.blocks, ...r.warnings].filter((x) => involves(x, 0) && x.rule === w.rule), w.rule).toEqual([]);
+      expect(r.blocks.filter((x) => involves(x, 0)), w.rule).toEqual([]);
+    }
+  });
+
+  it("para otras reglas no hay alternativa segura (null)", () => {
+    const sessions = [session(D(3), { intensity: "hard" })];
+    for (const rule of ["not_enough_rest_days", "too_much_in_one_day", "too_many_hard", "regla_desconocida"]) {
+      const w: PlanCheck = { rule, message: "m", level: "warn", sessionIndexes: [0] };
+      expect(alternativeFor(w, sessions, pc(), 0), rule).toBeNull();
+    }
+  });
+
+  it("no modifica las sesiones de entrada", () => {
+    const c = pc({ availableDates: [D(5)], recentMaxMin: { swimming: 40 } });
+    const sessions = [session(D(4), { durationMin: 90 })];
+    const snapshot = structuredClone(sessions);
+    for (const w of validatePlanV2(sessions, c).warnings) alternativeFor(w, sessions, c, 0);
+    expect(sessions).toEqual(snapshot);
+  });
+});
+
+describe("effectiveTargetDays", () => {
+  it("sin ajuste devuelve la meta del perfil", () => {
+    expect(effectiveTargetDays(4, 0)).toBe(4);
+  });
+
+  it("suma el ajuste de la semana", () => {
+    expect(effectiveTargetDays(4, -1)).toBe(3);
+    expect(effectiveTargetDays(4, 1)).toBe(5);
+    expect(effectiveTargetDays(3, 2)).toBe(5);
+  });
+
+  it("nunca baja de 0", () => {
+    expect(effectiveTargetDays(0, -1)).toBe(0);
+    expect(effectiveTargetDays(1, -3)).toBe(0);
+  });
+
+  it("nunca supera 7", () => {
+    expect(effectiveTargetDays(7, 1)).toBe(7);
+    expect(effectiveTargetDays(6, 3)).toBe(7);
+  });
+
+  it("una meta del perfil fuera de rango se recorta a [0, 7]", () => {
+    expect(effectiveTargetDays(10, 0)).toBe(7);
+    expect(effectiveTargetDays(-2, 0)).toBe(0);
+    expect(effectiveTargetDays(Number.POSITIVE_INFINITY, 0)).toBe(7);
+    expect(effectiveTargetDays(Number.NEGATIVE_INFINITY, 0)).toBe(0);
+  });
+
+  it("un ajuste no finito se trata como 0", () => {
+    expect(effectiveTargetDays(4, Number.NaN)).toBe(4);
+    expect(effectiveTargetDays(4, Number.POSITIVE_INFINITY)).toBe(4);
+    expect(effectiveTargetDays(4, Number.NEGATIVE_INFINITY)).toBe(4);
+  });
+
+  it("siempre devuelve un entero entre 0 y 7", () => {
+    for (const b of [-3, 0, 2.5, 4, 7, 9]) {
+      for (const a of [-8, -1, 0, 0.4, 1, 8]) {
+        const r = effectiveTargetDays(b, a);
+        expect(Number.isInteger(r), `${b}, ${a}`).toBe(true);
+        expect(r).toBeGreaterThanOrEqual(0);
+        expect(r).toBeLessThanOrEqual(7);
+      }
+    }
+  });
+});

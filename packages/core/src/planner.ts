@@ -65,12 +65,22 @@ export interface GeneratePlanV2Result {
   shortBy: number;
 }
 
-export type PlanCheck = { rule: string; message: string; level: "block" | "warn"; sessionIndex?: number };
+export type PlanCheck = {
+  rule: string;
+  message: string;
+  level: "block" | "warn" | "info";
+  /** La sesión que la causa (reglas por sesión). */
+  sessionIndex?: number;
+  /** Las sesiones futuras que la causan o la empeoran (reglas globales, ADR 0018 §3). */
+  sessionIndexes?: number[];
+};
 export interface PlanValidationV2 {
-  /** Sin bloqueos ni advertencias. */
+  /** Sin bloqueos ni advertencias (los avisos no cuentan). */
   ok: boolean;
   blocks: PlanCheck[];
   warnings: PlanCheck[];
+  /** Avisos informativos: no bloquean ni piden confirmación (p. ej. exigentes tuyas de más, ADR 0018 §2). */
+  notices: PlanCheck[];
 }
 
 /** Tope de duración por sesión según el máximo reciente (o Infinity si no hay historial). */
@@ -95,6 +105,8 @@ export function recentMaxBySport(logs: SessionLog[], fromDate: ISODate): Partial
 const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const STATUSES: SessionStatus[] = ["pending", "done", "skipped", "moved"];
 const isHard = (s: PlannedSession) => s.intensity === "hard";
+/** Exigente que armó el motor (las tuyas no cuentan para "demasiadas exigentes", ADR 0018 §2). */
+const isEngineHard = (s: PlannedSession) => isHard(s) && s.editedByUser !== true;
 
 /**
  * ¿La sesión cuenta como entrenamiento? Hechas siempre; pendientes solo desde hoy.
@@ -111,6 +123,8 @@ type Aggregate = {
   fails: (list: PlannedSession[]) => boolean;
   /** Si el pasado ya viola la regla: ¿lo futuro la empeora? */
   worsens: (past: PlannedSession[], future: PlannedSession[]) => boolean;
+  /** Sesiones futuras que la causan o la empeoran (para saber si son tuyas, ADR 0018 §3). */
+  involved: (past: PlannedSession[], future: PlannedSession[]) => PlannedSession[];
 };
 
 /**
@@ -120,7 +134,8 @@ type Aggregate = {
 export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): PlanValidationV2 {
   const blocks: PlanCheck[] = [];
   const warnings: PlanCheck[] = [];
-  const result = () => ({ ok: blocks.length === 0 && warnings.length === 0, blocks, warnings });
+  const notices: PlanCheck[] = [];
+  const result = () => ({ ok: blocks.length === 0 && warnings.length === 0, blocks, warnings, notices });
 
   if (!validContext(ctx)) {
     blocks.push({ rule: "invalid_context", level: "block", message: "El contexto del plan no es válido." });
@@ -211,6 +226,11 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
           const day = [...p, ...f].filter((s) => s.date === x.date);
           return day.length > RULES.maxSessionsPerDay || day.reduce((m, s) => m + s.durationMin, 0) > RULES.maxDailyMinutes;
         }),
+      involved: (p, f) =>
+        f.filter((x) => {
+          const day = [...p, ...f].filter((s) => s.date === x.date);
+          return day.length > RULES.maxSessionsPerDay || day.reduce((m, s) => m + s.durationMin, 0) > RULES.maxDailyMinutes;
+        }),
     },
     {
       rule: "hard_back_to_back",
@@ -221,13 +241,19 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
         const set = hardDates([...p, ...f]);
         return f.some((x) => isHard(x) && (set.has(addDays(x.date, -1)) || set.has(addDays(x.date, 1))));
       },
+      involved: (p, f) => {
+        const set = hardDates([...p, ...f]);
+        return f.filter((x) => isHard(x) && (set.has(addDays(x.date, -1)) || set.has(addDays(x.date, 1))));
+      },
     },
     {
       rule: "too_many_hard",
       level: "warn",
       message: `Demasiadas sesiones exigentes: como máximo 1 de cada ${PLAN_V2.HARD_EVERY}. La mayoría debería ser suave o moderada.`,
-      fails: (list) => list.filter(isHard).length > Math.floor(list.length / PLAN_V2.HARD_EVERY),
-      worsens: (_p, f) => f.some(isHard),
+      // Solo las exigentes del motor: las tuyas son tu decisión (ADR 0018 §2; abajo se avisan).
+      fails: (list) => list.filter(isEngineHard).length > Math.floor(list.length / PLAN_V2.HARD_EVERY),
+      worsens: (_p, f) => f.some(isEngineHard),
+      involved: (_p, f) => f.filter(isEngineHard),
     },
     {
       rule: "not_enough_rest_days",
@@ -235,6 +261,7 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
       message: `Deja al menos ${PLAN_V2.MIN_REST_DAYS} día sin entrenar en la semana.`,
       fails: (list) => 7 - new Set(list.map((s) => s.date)).size < PLAN_V2.MIN_REST_DAYS,
       worsens: (p, f) => f.some((x) => !p.some((y) => y.date === x.date)),
+      involved: (p, f) => f.filter((x) => !p.some((y) => y.date === x.date)),
     },
   ];
 
@@ -242,7 +269,29 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
     if (!c.fails(active)) continue;
     // El pasado es contexto: si ya violaba la regla, solo cuenta si lo futuro la empeora (ADR 0011).
     if (c.fails(past) && !c.worsens(past, future)) continue;
-    (c.level === "block" ? blocks : warnings).push({ rule: c.rule, level: c.level, message: c.message });
+    // Por identidad y recorriendo la entrada: si el mismo objeto aparece dos veces, ambos índices cuentan.
+    const involved = new Set(c.involved(past, future));
+    const sessionIndexes = sessions.flatMap((x, i) => (involved.has(x) ? [i] : []));
+    (c.level === "block" ? blocks : warnings).push({ rule: c.rule, level: c.level, message: c.message, sessionIndexes });
+  }
+
+  // Exigentes tuyas por sobre 1 de cada 3: no es advertencia, pero se dice con honestidad (ADR 0018 §2).
+  // Si el exceso ya es del motor, lo dice too_many_hard: no se repite.
+  const hardTotal = active.filter(isHard).length;
+  const hardMax = Math.floor(active.length / PLAN_V2.HARD_EVERY);
+  const mineHard = sessions.flatMap((x, i) => (isHard(x) && x.editedByUser === true && active.includes(x) ? [i] : []));
+  if (mineHard.length > 0 && hardTotal > hardMax && !warnings.some((w) => w.rule === "too_many_hard")) {
+    const total = hardTotal === 1 ? "1 sesión exigente" : `${hardTotal} sesiones exigentes`;
+    const recommended =
+      hardMax === 0
+        ? `con ${active.length === 1 ? "1 sesión" : `${active.length} sesiones`} en la semana, lo recomendado es que ninguna sea exigente`
+        : `lo recomendado es como máximo ${hardMax === 1 ? "1" : hardMax}`;
+    notices.push({
+      rule: "extra_hard",
+      level: "info",
+      message: `Esta semana tendrías ${total}; ${recommended}. Es tu decisión: deja al menos un día entre ellas.`,
+      sessionIndexes: mineHard,
+    });
   }
   return result();
 }
