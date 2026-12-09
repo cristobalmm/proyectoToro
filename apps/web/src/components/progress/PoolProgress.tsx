@@ -11,8 +11,8 @@ const FLOATS = Array.from({ length: 20 }, (_, i) => (i % 5 === 0 ? "bg-buoy" : "
  */
 export function PoolProgress({ slide }: Props) {
   const pct = Math.min(Math.max(slide.ratio, 0), 1);
-  // El agua sube como máximo hasta la corchera (≈ 74% del alto; arriba queda la marca).
-  const waterHeight = `${Math.round(pct * 74)}%`;
+  // El agua sube como máximo hasta la corchera (≈ 68% del alto; arriba quedan la marca y su texto).
+  const waterHeight = `${Math.round(pct * 68)}%`;
 
   return (
     <div
@@ -22,10 +22,14 @@ export function PoolProgress({ slide }: Props) {
     >
       {/* La marca pintada en la pared de la piscina, sobre la corchera */}
       <Wordmark decorative className="absolute left-3.5 top-2.5" />
-      <p className="absolute right-3.5 top-[46px] max-w-[60%] text-right text-xs font-semibold text-[#0b3a53]" aria-hidden="true">
+      {/* Hasta 2 líneas de texto (46–78 px) caben sobre la corchera, que va a 82 px: el texto nunca queda tapado. */}
+      <p
+        className="absolute right-3.5 top-[46px] line-clamp-2 max-w-[62%] text-right text-xs font-semibold leading-4 text-[#0b3a53]"
+        aria-hidden="true"
+      >
         {slide.mark}
       </p>
-      <div className="absolute inset-x-0 top-[64px] flex h-3 items-center gap-[3px] px-1.5" aria-hidden="true">
+      <div className="absolute inset-x-0 top-[82px] flex h-3 items-center gap-[3px] px-1.5" aria-hidden="true">
         {FLOATS.map((color, i) => (
           <span key={i} className={`h-2.5 flex-1 rounded-full ${color}`} />
         ))}
