@@ -10,6 +10,7 @@ import { applyStatus } from "@/lib/plan/apply-status";
 import { DaySheet } from "./DaySheet";
 import { MetricCarousel } from "./MetricCarousel";
 import { LogSheet } from "./LogSheet";
+import { PostSessionSheet } from "./PostSessionSheet";
 import { SessionSheet } from "./SessionSheet";
 import { consistencyNow, honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
@@ -73,6 +74,28 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   const closeLog = useCallback(() => {
     setLogging((id) => {
       if (id) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-log="${id}"]`)?.focus());
+      return null;
+    });
+  }, []);
+
+  // Tarjeta de una sesión hecha (fase 3a-6): al registrarla o al tocar "Ver resumen".
+  const [cardFor, setCardFor] = useState<{ id: string; justSaved: boolean; focus: string } | null>(null);
+  const openCard = cardFor ? m.cards[cardFor.id] : undefined;
+  // Si la tarjeta no llegó con el plan actualizado (sesión reemplazada, error), no queda nada colgando: se cierra
+  // y el foco vuelve a la sesión. Así nunca aparece sola más tarde.
+  // (Con 2 s de margen: el plan actualizado puede llegar un instante después del guardado.)
+  useEffect(() => {
+    if (!cardFor || openCard) return;
+    const focus = cardFor.focus;
+    const t = setTimeout(() => {
+      setCardFor(null);
+      document.querySelector<HTMLElement>(focus)?.focus();
+    }, 2000);
+    return () => clearTimeout(t);
+  }, [cardFor, openCard]);
+  const closeCard = useCallback(() => {
+    setCardFor((cur) => {
+      if (cur) requestAnimationFrame(() => document.querySelector<HTMLElement>(cur.focus)?.focus());
       return null;
     });
   }, []);
@@ -226,6 +249,17 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                 </div>
               ) : (
                 <div className="flex gap-2.5">
+                  {s.status === "done" && m.cards[s.id] && (
+                    <button
+                      type="button"
+                      onClick={() => setCardFor({ id: s.id, justSaved: false, focus: `[data-card="${s.id}"]` })}
+                      aria-haspopup="dialog"
+                      data-card={s.id}
+                      className="h-11 rounded-[14px] bg-btn px-4 text-sm font-semibold text-btn-text"
+                    >
+                      Ver resumen
+                    </button>
+                  )}
                   {s.status === "done" && (
                     <button
                       type="button"
@@ -266,6 +300,12 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           preview={Boolean(preview)}
           onPreviewSave={(logged) => setLocalModel((cur) => applyStatus(cur, { id: loggingSession.id, status: "done", logged }))}
           onClose={closeLog}
+          onSaved={() => {
+            const id = loggingSession.id;
+            setLogging(null);
+            // Al cerrar la tarjeta, el foco vuelve a "Ver resumen" de esa sesión (o a su botón de registro).
+            setCardFor({ id, justSaved: true, focus: `[data-card="${id}"], [data-log="${id}"]` });
+          }}
         />
       )}
       {openDayView && (
@@ -292,6 +332,12 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                 }
               : undefined
           }
+          onShowCard={(id) => {
+            const day = openDayView.date;
+            setOpenDay(null);
+            setCardFor({ id, justSaved: false, focus: `[data-day="${day}"]` });
+          }}
+          cards={m.cards}
           onAddSession={
             (m.planId !== null || preview) && m.userSports.length > 0
               ? (date) => {
@@ -301,6 +347,16 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                 }
               : undefined
           }
+        />
+      )}
+      {cardFor && openCard && (
+        <PostSessionSheet
+          key={cardFor.id}
+          card={openCard}
+          weekText={honestText(m)}
+          next={m.next}
+          justSaved={cardFor.justSaved}
+          onClose={closeCard}
         />
       )}
       {editing && (editingSession || editing.addDate) && (

@@ -97,8 +97,9 @@ export default async function Home({ searchParams }: Props) {
       .lte("date", today)
       .order("date", { ascending: false })
       .limit(HISTORY_LIMIT),
-    // Solo la fecha del último pesaje: el peso no hace falta para decidir el recordatorio.
-    supabase.from("body_weights").select("measured_on").order("measured_on", { ascending: false }).limit(1).maybeSingle(),
+    // Último pesaje: la fecha decide el recordatorio; el peso, la energía estimada de las tarjetas (se calcula aquí,
+    // en el servidor: el peso no se envía al navegador).
+    supabase.from("body_weights").select("measured_on, weight_kg").order("measured_on", { ascending: false }).limit(1).maybeSingle(),
     // Tus deportes, en tu orden de preferencia (para editar o agregar sesiones).
     supabase.from("user_sports").select("sport_id, preference").order("preference", { ascending: false }).order("sport_id"),
     // Semanas con meta propia (quitaste o agregaste días, ADR 0018 §4): cuentan así para la racha.
@@ -186,6 +187,7 @@ export default async function Home({ searchParams }: Props) {
     planId: (planRes.data?.id as string | undefined) ?? null,
     userSports: (userSportsRes.data ?? []).map((u) => u.sport_id as string),
     weekTargets,
+    weightKg: weightRes.error ? null : Number(weightRes.data?.weight_kg) || null,
   });
   // Recordatorio de pesaje: si la consulta falla, simplemente no se muestra (no es crítico).
   const reminder = weightRes.error

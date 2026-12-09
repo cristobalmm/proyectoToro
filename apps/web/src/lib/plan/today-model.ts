@@ -1,5 +1,6 @@
 import type { DayAdjustment } from "./day-adjust";
 import { metricSlides, type MetricSlide } from "./metric-slides";
+import { cardView, type CardView } from "./post-session-text";
 import {
   addDays,
   consistencyBase,
@@ -12,6 +13,7 @@ import {
   type LiveConsistency,
   datesOfWeek,
   dominantSport,
+  postSessionCard,
   weekMinutes,
   type PlannedSession,
   type SessionLog,
@@ -64,6 +66,8 @@ export type TodayModel = {
   userSports: { id: string; name: string }[];
   /** Meta de días de esta semana (perfil + ajuste de la semana). */
   weekTargetDays: number;
+  /** Tarjeta de cada sesión hecha de la semana (id → textos). Se calcula en el servidor: el peso no llega al navegador. */
+  cards: Record<string, CardView>;
   theme: SportTheme;
   minutes: number;
   days: DayView[];
@@ -114,6 +118,8 @@ export function buildTodayModel(input: {
   userSports?: string[];
   /** Meta de días de cada semana que tiene una propia (lunes → días; ADR 0018 §4). La de esta semana incluida. */
   weekTargets?: Partial<Record<string, number>>;
+  /** Último peso registrado (kg), para la energía estimada de las tarjetas. Nunca sale del servidor. */
+  weightKg?: number | null;
 }): TodayModel {
   const { weekStart, today, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -173,6 +179,28 @@ export function buildTodayModel(input: {
     tennisMinutes: sportWeekComparison(history, "tennis", "minutes", weekStart, today),
   });
 
+  // Tarjeta de cada sesión hecha (fase 3a-6): con lo que registraste (tiempo, distancia, intensidad) o lo planificado.
+  const cards = Object.fromEntries(
+    visible
+      .filter((s) => s.status === "done")
+      .map((s) => {
+        const logged = input.loggedBySession?.[s.id];
+        const card = postSessionCard({
+          session: {
+            date: s.date,
+            sportId: s.sportId,
+            durationMin: logged?.durationMin ?? s.durationMin,
+            ...(logged?.distanceM ? { distanceM: logged.distanceM } : {}),
+            // Solo la intensidad registrada: si no hay, la tarjeta dice que usó "moderada" (no la planificada).
+            ...(logged?.intensity ? { intensity: logged.intensity } : {}),
+          },
+          history,
+          weightKg: input.weightKg ?? null,
+        });
+        return [s.id, cardView(card, name(s.sportId))];
+      }),
+  );
+
   const consistency = {
     ...consistencyBase(history, weekStart, today, targetDays, weekTargets),
     futureDays: new Set(future.map((s) => s.date)).size,
@@ -187,6 +215,7 @@ export function buildTodayModel(input: {
     sessionsByDay,
     userSports: (input.userSports ?? []).map((id) => ({ id, name: name(id) })),
     weekTargetDays,
+    cards,
     theme,
     minutes,
     days,
