@@ -1,7 +1,9 @@
 import {
+  cleanRouteName,
   distancePlausible,
   elevationPlausible,
   MAX_ELEVATION_GAIN_M,
+  MAX_ROUTE_NAME,
   MAX_RUN_KMH,
   MAX_SESSION_MIN,
   MAX_SWIM_DISTANCE_M,
@@ -19,8 +21,16 @@ export const LEVELS: { value: Intensity; n: 1 | 2 | 3; label: string; help: Reco
   { value: "hard", n: 3, label: "Intenso", help: { tennis: "Partido competitivo", default: "Casi no puedes hablar" } },
 ];
 
-export type LogInput = { sportId: string; durationMin: number; distanceM: number | null; elevationM: number | null; intensity: Intensity | null };
-export type LogField = "duration" | "distance" | "elevation" | "intensity";
+export type LogInput = {
+  sportId: string;
+  durationMin: number;
+  distanceM: number | null;
+  elevationM: number | null;
+  /** Nombre del cerro o ruta (solo trekking), ya limpio; null si no se anotó. */
+  routeName: string | null;
+  intensity: Intensity | null;
+};
+export type LogField = "duration" | "distance" | "elevation" | "route" | "intensity";
 
 /** Qué campo de distancia pide cada deporte (ADR 0019): metros en natación, km en trote y trekking. */
 export function distanceField(sportId: string): { unit: "m" | "km"; label: string; recommended: boolean } | null {
@@ -53,6 +63,8 @@ export function parseLogInput(raw: {
   distance: unknown;
   /** Desnivel (m), solo trekking. */
   elevation?: unknown;
+  /** Nombre del cerro o ruta, solo trekking (ADR 0020). */
+  route?: unknown;
   intensity: unknown;
 }): LogInputResult {
   const errors: Partial<Record<LogField, string>> = {};
@@ -96,6 +108,13 @@ export function parseLogInput(raw: {
     }
   }
 
+  // Nombre del cerro (solo trekking): opcional; en otros deportes se ignora.
+  let routeName: string | null = null;
+  if (raw.sportId === "hiking" && typeof raw.route === "string" && raw.route.trim() !== "") {
+    routeName = cleanRouteName(raw.route);
+    if (routeName === null) errors.route = `El nombre puede tener hasta ${MAX_ROUTE_NAME} caracteres.`;
+  }
+
   const intensity = isIntensity(raw.intensity) ? raw.intensity : null;
   if (!intensity && !(swim && distance !== null)) errors.intensity = "Elige qué tan intensa fue.";
 
@@ -103,7 +122,7 @@ export function parseLogInput(raw: {
   // En natación con distancia, la intensidad no se usa para el cálculo (manda la velocidad): no se guarda.
   return {
     ok: true,
-    value: { sportId: raw.sportId, durationMin: duration, distanceM: distance, elevationM: elevation, intensity: swim && distance !== null ? null : intensity },
+    value: { sportId: raw.sportId, durationMin: duration, distanceM: distance, elevationM: elevation, routeName, intensity: swim && distance !== null ? null : intensity },
   };
 }
 

@@ -447,3 +447,85 @@ describe("postSessionCard — el delta de ritmo calza con los números que se mu
     expect(fact).toMatchObject({ recentSecPer100m: 186, deltaSec: -6 });
   });
 });
+
+describe("postSessionCard — comparación de ruta (trekking)", () => {
+  const manquehue = (n: number, durationMin: number): SessionLog =>
+    log(daysAgo(n), "hiking", durationMin, { routeName: "Cerro Manquehue" });
+
+  it("trekking con nombre y subidas previas compara contra tu mejor tiempo (150, 142, 160; hoy 130 → −12)", () => {
+    const card = postSessionCard({
+      session: { date: S, sportId: "hiking", durationMin: 130, routeName: "  Cerro   Manquehue " },
+      history: [],
+      routeLogs: [manquehue(30, 150), manquehue(20, 142), manquehue(10, 160)],
+      weightKg: 70,
+    });
+    expect(card.route).toEqual({ kind: "vs_best", name: "Cerro Manquehue", bestMin: 142, deltaMin: -12, comparable: 3, assumed: true });
+  });
+
+  it("trekking con nombre y sin routeLogs es la primera vez en esa ruta", () => {
+    const card = postSessionCard(input({ date: S, sportId: "hiking", durationMin: 130, routeName: "Cerro Manquehue" }));
+    expect(card.route).toEqual({ kind: "first_time", name: "Cerro Manquehue" });
+  });
+
+  it("natación no tiene comparación de ruta aunque traiga nombre", () => {
+    const card = postSessionCard({
+      session: { date: S, sportId: "swimming", durationMin: 30, distanceM: 1500, routeName: "Cerro Manquehue" },
+      history: [],
+      routeLogs: [log(daysAgo(7), "swimming", 30, { routeName: "Cerro Manquehue" })],
+      weightKg: 70,
+    });
+    expect(card.route).toBeNull();
+  });
+
+  it("trekking sin nombre de ruta no tiene comparación", () => {
+    const card = postSessionCard({
+      session: { date: S, sportId: "hiking", durationMin: 130 },
+      history: [],
+      routeLogs: [manquehue(10, 150)],
+      weightKg: 70,
+    });
+    expect(card.route).toBeNull();
+  });
+
+  it("usa solo routeLogs: las caminatas de history no se comparan por ruta", () => {
+    const card = postSessionCard({
+      session: { date: S, sportId: "hiking", durationMin: 130, routeName: "Cerro Manquehue" },
+      history: [manquehue(30, 150), manquehue(20, 142)],
+      weightKg: 70,
+    });
+    expect(card.route).toEqual({ kind: "first_time", name: "Cerro Manquehue" });
+  });
+
+  it("la ruta no cuenta entre los datos de progreso ni los reemplaza", () => {
+    const history = [manquehue(1, 60), manquehue(2, 60), manquehue(3, 60)];
+    const card = postSessionCard({
+      session: { date: S, sportId: "hiking", durationMin: 130, routeName: "Cerro Manquehue" },
+      history,
+      routeLogs: history,
+      weightKg: 70,
+    });
+    expect(card.progress).toEqual([{ kind: "longest_in_28d", metric: "duration", value: 130 }]);
+    expect(card.route).toMatchObject({ kind: "vs_best", bestMin: 60, comparable: 3 });
+  });
+
+  it("la ruta no depende del peso", () => {
+    const card = postSessionCard({
+      session: { date: S, sportId: "hiking", durationMin: 130, routeName: "Cerro Manquehue" },
+      history: [],
+      routeLogs: [manquehue(10, 140)],
+      weightKg: null,
+    });
+    expect(card.energy).toEqual({ kind: "needs_weight" });
+    expect(card.route).toMatchObject({ kind: "vs_best", bestMin: 140, deltaMin: -10 });
+  });
+
+  it("una sesión de trekking inválida no tiene comparación de ruta", () => {
+    const card = postSessionCard({
+      session: { date: S, sportId: "hiking", durationMin: 0, routeName: "Cerro Manquehue" },
+      history: [],
+      routeLogs: [manquehue(10, 140)],
+      weightKg: 70,
+    });
+    expect(card.route).toBeNull();
+  });
+});

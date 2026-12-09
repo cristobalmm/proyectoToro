@@ -48,3 +48,42 @@ describe("tarjetas de las sesiones hechas (fase 3a-6)", () => {
     expect(json).not.toContain("73,4");
   });
 });
+
+describe("nombre del trekking (ADR 0020)", () => {
+  const hikeLog = (date: string, durationMin: number, routeName: string): SessionLog => ({
+    date, sportId: "hiking", durationMin, routeName, source: "tap",
+  });
+  const routeLogs = [hikeLog("2026-11-01", 150, "Cerro Manquehue"), hikeLog("2026-11-20", 142, "cerro manquehue"), hikeLog("2026-10-01", 300, "La Campana")];
+  const m = buildTodayModel({
+    weekStart: WEEK,
+    today: TODAY,
+    sessions: [row("h", "2026-12-08", "done", { sportId: "hiking", durationMin: 120 })],
+    logs: [] as SessionLog[],
+    sportNames: { hiking: "Trekking" },
+    loggedBySession: { h: { durationMin: 130, routeName: "Cerro Manquehue" } },
+    routeLogs,
+    targetDays: 3,
+  });
+
+  it("la tarjeta compara con tus salidas anteriores al mismo cerro", () => {
+    expect(m.cards.h?.route?.text).toBe("12 min menos que tu mejor vez (2 h 22 min, de 2 salidas).");
+  });
+  it("sugerencias: un nombre por cerro, con la forma más reciente, el más reciente primero", () => {
+    expect(m.routeSuggestions).toEqual(["cerro manquehue", "La Campana"]);
+  });
+  it("sin routeLogs no hay sugerencias", () => {
+    expect(model({ weightKg: 70 }).routeSuggestions).toEqual([]);
+  });
+});
+
+describe("routeSuggestions", () => {
+  it("máximo 20 cerros, del más reciente al más antiguo", async () => {
+    const { routeSuggestions } = await import("./today-model");
+    const logs: SessionLog[] = Array.from({ length: 25 }, (_, i) => ({
+      date: `2026-11-${String(i + 1).padStart(2, "0")}`, sportId: "hiking", durationMin: 60, routeName: `Cerro ${i + 1}`, source: "tap",
+    }));
+    const s = routeSuggestions(logs);
+    expect(s).toHaveLength(20);
+    expect(s[0]).toBe("Cerro 25");
+  });
+});

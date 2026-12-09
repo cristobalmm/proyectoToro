@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PostSessionCard } from "@coach/core";
-import { cardView, formatPace } from "./post-session-text";
+import { cardView, formatDuration, formatPace } from "./post-session-text";
 
 const card = (extra: Partial<PostSessionCard> = {}): PostSessionCard => ({
   sportId: "swimming",
@@ -12,6 +12,7 @@ const card = (extra: Partial<PostSessionCard> = {}): PostSessionCard => ({
   energy: { kind: "estimate", kcal: 441, met: 8, basis: "speed" },
   worked: { groups: [{ label: "Tren superior", muscles: ["dorsal ancho", "tríceps"] }], caveat: "Ojo: falta estudiar más.", sources: ["F3"] },
   progress: [],
+  route: null,
   ...extra,
 });
 
@@ -108,5 +109,52 @@ describe("cardView — trote y trekking (ADR 0019)", () => {
     expect(v.pace).toBeNull();
     expect(v.energy?.note).toMatch(/pendiente/);
     expect(v.energy?.note).toMatch(/bajadas/);
+  });
+});
+
+describe("formatDuration", () => {
+  it("minutos, horas y horas con minutos", () => {
+    expect(formatDuration(45)).toBe("45 min");
+    expect(formatDuration(120)).toBe("2 h");
+    expect(formatDuration(142)).toBe("2 h 22 min");
+  });
+});
+
+describe("cardView — nombre del trekking (ADR 0020)", () => {
+  const hike = (route: PostSessionCard["route"]) => cardView(card({ sportId: "hiking", paceSecPer100m: null, route }), "Trekking").route;
+
+  it("sin nombre no hay sección", () => {
+    expect(hike(null)).toBeNull();
+  });
+  it("primera vez", () => {
+    expect(hike({ kind: "first_time", name: "Cerro Manquehue" })).toEqual({
+      title: "Cerro Manquehue",
+      text: "Primera vez que registras Cerro Manquehue: la próxima vez que vayas compararemos tu tiempo.",
+      note: null,
+    });
+  });
+  it("más rápido que tu mejor vez, con la aclaración del tiempo total", () => {
+    const r = hike({ kind: "vs_best", name: "Cerro Manquehue", bestMin: 142, deltaMin: -12, comparable: 3, assumed: false })!;
+    expect(r.text).toBe("12 min menos que tu mejor vez (2 h 22 min, de 3 salidas).");
+    expect(r.note).toBe("Es el tiempo total de la salida, con pausas y bajada.");
+  });
+  it("más lento que tu única salida parecida (no dice \"la última\": otras pudieron ser por otra ruta)", () => {
+    const r = hike({ kind: "vs_best", name: "La Campana", bestMin: 300, deltaMin: 75, comparable: 1, assumed: false })!;
+    expect(r.text).toBe("1 h 15 min más que tu salida parecida anterior (5 h).");
+  });
+  it("mismo tiempo", () => {
+    expect(hike({ kind: "vs_best", name: "X", bestMin: 90, deltaMin: 0, comparable: 2, assumed: false })!.text).toBe(
+      "Mismo tiempo que tu mejor vez (1 h 30 min, de 2 salidas).",
+    );
+  });
+  it("si no se pudo verificar la ruta, lo dice", () => {
+    expect(hike({ kind: "vs_best", name: "X", bestMin: 90, deltaMin: -5, comparable: 2, assumed: true })!.note).toContain(
+      "no pudimos confirmar que fuera la misma ruta",
+    );
+  });
+  it("rutas distintas no se comparan", () => {
+    expect(hike({ kind: "not_comparable", name: "Cerro Manquehue", previous: 2 })!.text).toBe(
+      "Ya registraste Cerro Manquehue, pero con otra distancia o desnivel (más de 10% de diferencia): no comparamos tiempos de rutas distintas.",
+    );
   });
 });

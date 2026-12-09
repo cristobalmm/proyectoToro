@@ -33,6 +33,8 @@ export interface SessionLog {
   distanceM?: number;
   /** Desnivel de subida (m), solo trekking (ADR 0019). */
   elevationGainM?: number;
+  /** Nombre del cerro o ruta, solo trekking (ADR 0020). */
+  routeName?: string;
   /** Intensidad registrada (tenis 1–3 → easy/moderate/hard; natación sin distancia). */
   intensity?: Intensity;
   /** Esfuerzo percibido 1–10 */

@@ -11,6 +11,8 @@ export type CardView = {
   /** Lo que trabaja el deporte según los estudios (no lo que midió tu sesión). */
   worked: { title: string; groups: { label: string; muscles: string[] }[]; caveat: string | null; sources: string } | null;
   progress: string[];
+  /** Trekking con nombre: tu tiempo en ese cerro vs. tus salidas anteriores parecidas (ADR 0020). */
+  route: { title: string; text: string; note: string | null } | null;
 };
 
 const nf = new Intl.NumberFormat("es-CL");
@@ -22,6 +24,39 @@ const ARTICLE: Partial<Record<string, string>> = { swimming: "la", tennis: "el",
 export function formatPace(secPer100m: number): string {
   const s = Math.round(secPer100m);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** 142 → "2 h 22 min"; 45 → "45 min". */
+export function formatDuration(min: number): string {
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}
+
+function routeView(r: NonNullable<PostSessionCard["route"]>): NonNullable<CardView["route"]> {
+  if (r.kind === "first_time") {
+    return { title: r.name, text: `Primera vez que registras ${r.name}: la próxima vez que vayas compararemos tu tiempo.`, note: null };
+  }
+  if (r.kind === "not_comparable") {
+    return {
+      title: r.name,
+      text: `Ya registraste ${r.name}, pero con otra distancia o desnivel (más de 10% de diferencia): no comparamos tiempos de rutas distintas.`,
+      note: null,
+    };
+  }
+  const ref = r.comparable === 1 ? `tu salida parecida anterior (${formatDuration(r.bestMin)})` : `tu mejor vez (${formatDuration(r.bestMin)}, de ${r.comparable} salidas)`;
+  const text =
+    r.deltaMin === 0
+      ? `Mismo tiempo que ${ref}.`
+      : `${formatDuration(Math.abs(r.deltaMin))} ${r.deltaMin < 0 ? "menos" : "más"} que ${ref}.`;
+  const note = [
+    "Es el tiempo total de la salida, con pausas y bajada.",
+    r.assumed ? "A alguna salida le falta la distancia o el desnivel, así que no pudimos confirmar que fuera la misma ruta." : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  return { title: r.name, text, note };
 }
 
 const BASIS_NOTE = {
@@ -87,5 +122,6 @@ export function cardView(card: PostSessionCard, sportName: string): CardView {
         }
       : null,
     progress,
+    route: card.route ? routeView(card.route) : null,
   };
 }

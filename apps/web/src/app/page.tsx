@@ -3,6 +3,9 @@ import { cookies } from "next/headers";
 
 /** Máximo de registros del historial (holgado para 53 semanas de un usuario). */
 const HISTORY_LIMIT = 2000;
+/** Trekkings con nombre que se leen (comparación y sugerencias). Es global, no por cerro: con más de 500, "tu mejor vez"
+ * ignora las más antiguas (lejano: revisar si algún día se acerca). */
+const ROUTE_LIMIT = 500;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { TodayView } from "@/components/today/TodayView";
@@ -23,12 +26,12 @@ type Props = { searchParams: Promise<{ demo?: string; peso?: string }> };
 
 /**
  * Pantalla Hoy (fase 1c): tu plan real de la semana y check-in.
- * Sin Supabase configurado muestra una vista previa con datos de ejemplo (`?demo=tennis`).
+ * Sin Supabase configurado muestra una vista previa con datos de ejemplo (`?demo=tennis`, `?demo=hiking`).
  */
 export default async function Home({ searchParams }: Props) {
   if (!isSupabaseConfigured()) {
     const { demo, peso } = await searchParams;
-    const { model, today } = previewModel(demo === "tennis" ? "tennis" : "swimming");
+    const { model, today } = previewModel(demo === "tennis" || demo === "hiking" ? demo : "swimming");
     // `?peso=1` muestra la tarjeta de pesaje en la vista previa.
     const notice = peso ? <WeighCard reminder={{ due: true, reason: "interval", daysSince: 29 }} /> : undefined;
     return <TodayView model={model} dateLabel={longDateEs(today)} preview notice={notice} />;
@@ -67,7 +70,7 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, edited_by_user)")
@@ -110,6 +113,15 @@ export default async function Home({ searchParams }: Props) {
       .neq("target_days_adjust", 0)
       .gte("week_start", addDays(weekStart, -7 * 53))
       .lte("week_start", weekStart),
+    // Tus trekkings con nombre (ADR 0020): comparar el mismo cerro y sugerir nombres. Sin límite de fecha.
+    supabase
+      .from("session_logs")
+      .select("planned_session_id, date, sport_id, duration_min, distance_m, elevation_gain_m, route_name, source")
+      .eq("sport_id", "hiking")
+      .not("route_name", "is", null)
+      .lte("date", today)
+      .order("date", { ascending: false })
+      .limit(ROUTE_LIMIT),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -153,12 +165,25 @@ export default async function Home({ searchParams }: Props) {
     rpe: l.rpe ?? undefined,
     source: l.source,
   }));
+  // No es crítico: si falla, la tarjeta no compara cerros y no hay sugerencias.
+  if (routeRes.error) console.error("[home] rutas", routeRes.error);
+  const routeRows = routeRes.error ? [] : (routeRes.data ?? []);
+  const routeNameBySession = new Map(
+    routeRows.filter((l) => l.planned_session_id && l.source === "tap").map((l) => [l.planned_session_id as string, l.route_name as string]),
+  );
   const loggedBySession = Object.fromEntries(
     (logsRes.data ?? [])
       .filter((l) => l.planned_session_id && l.source === "tap")
       .map((l) => [
         l.planned_session_id as string,
-        { durationMin: l.duration_min, distanceM: l.distance_m, elevationM: l.elevation_gain_m, intensity: l.intensity },
+        {
+          durationMin: l.duration_min,
+          distanceM: l.distance_m,
+          elevationM: l.elevation_gain_m,
+          // Del registro con nombre (consulta aparte, tolerante a fallos): Hoy no depende de la columna nueva.
+          routeName: routeNameBySession.get(l.planned_session_id as string) ?? null,
+          intensity: l.intensity,
+        },
       ]),
   );
   const sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
@@ -184,6 +209,15 @@ export default async function Home({ searchParams }: Props) {
   const weekTargets = Object.fromEntries(
     (weekAdjustRes.data ?? []).map((w) => [w.week_start as string, effectiveTargetDays(baseTarget, w.target_days_adjust as number)]),
   );
+  const routeLogs: SessionLog[] = routeRows.map((l) => ({
+    date: l.date,
+    sportId: l.sport_id,
+    durationMin: l.duration_min,
+    distanceM: l.distance_m ?? undefined,
+    elevationGainM: l.elevation_gain_m ?? undefined,
+    routeName: l.route_name ?? undefined,
+    source: l.source,
+  }));
   const model = buildTodayModel({
     weekStart, today, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
     targetDays: baseTarget,
@@ -193,6 +227,7 @@ export default async function Home({ searchParams }: Props) {
     userSports: (userSportsRes.data ?? []).map((u) => u.sport_id as string),
     weekTargets,
     weightKg: weightRes.error ? null : Number(weightRes.data?.weight_kg) || null,
+    routeLogs,
   });
   // Recordatorio de pesaje: si la consulta falla, simplemente no se muestra (no es crítico).
   const reminder = weightRes.error

@@ -11,6 +11,8 @@ import { saveFailure } from "@/lib/save-failure";
 type Props = {
   session: SessionView;
   sportName: string;
+  /** Cerros que ya usaste (trekking), para escribirlos igual. */
+  routeSuggestions?: string[];
   preview: boolean;
   /** Vista previa: se guarda solo en la pantalla. */
   onPreviewSave: (logged: LoggedDetails) => void;
@@ -23,7 +25,7 @@ type Props = {
  * Hoja "Registrar sesión" (ADR 0016): tiempo real y, en natación, distancia (opcional) con el ritmo al tiro;
  * en los demás deportes, intensidad del 1 al 3. <dialog> nativo, como la hoja de ajustes del día.
  */
-export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, onSaved }: Props) {
+export function LogSheet({ session, sportName, routeSuggestions = [], preview, onPreviewSave, onClose, onSaved }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   // Si se cae la red, la acción del servidor lanza: se convierte en un mensaje en la hoja (no se pierde lo escrito).
   const [state, action, pending] = useActionState<CompleteState, FormData>(async (prev, fd) => {
@@ -46,6 +48,8 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
   );
   const [elevation, setElevation] = useState(session.logged?.elevationM != null ? String(session.logged.elevationM) : "");
   const elevRef = useRef<HTMLInputElement>(null);
+  const [route, setRoute] = useState(session.logged?.routeName ?? "");
+  const routeRef = useRef<HTMLInputElement>(null);
   const [intensity, setIntensity] = useState<Intensity | null>(session.logged?.intensity ?? (swim ? null : session.intensity));
   const durRef = useRef<HTMLInputElement>(null);
   const distRef = useRef<HTMLInputElement>(null);
@@ -61,11 +65,12 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
   }, [state, onClose, onSaved]);
   // Lleva el foco al primer campo con error.
   useEffect(() => {
-    if (err.duration) durRef.current?.focus();
+    if (err.route) routeRef.current?.focus();
+    else if (err.duration) durRef.current?.focus();
     else if (err.distance) distRef.current?.focus();
     else if (err.elevation) elevRef.current?.focus();
     else if (err.intensity) intensityRef.current?.focus();
-  }, [err.duration, err.distance, err.elevation, err.intensity]);
+  }, [err.route, err.duration, err.distance, err.elevation, err.intensity]);
 
   const close = () => !pending && onClose();
   const distNum = Number(distance);
@@ -94,9 +99,15 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
         action={(fd) => {
           if (preview) {
             // Vista previa: misma validación, pero se guarda solo en la pantalla.
-            const r = parseLogInput({ sportId: session.sportId, duration, distance, elevation, intensity });
+            const r = parseLogInput({ sportId: session.sportId, duration, distance, elevation, route, intensity });
             if (!r.ok) return setPreviewErrors(r.errors);
-            onPreviewSave({ durationMin: r.value.durationMin, distanceM: r.value.distanceM, elevationM: r.value.elevationM, intensity: r.value.intensity });
+            onPreviewSave({
+              durationMin: r.value.durationMin,
+              distanceM: r.value.distanceM,
+              elevationM: r.value.elevationM,
+              routeName: r.value.routeName,
+              intensity: r.value.intensity,
+            });
             onClose();
             return;
           }
@@ -114,6 +125,43 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
         <input type="hidden" name="sessionId" value={session.id} />
 
         <fieldset disabled={pending} className="mt-5 flex flex-col gap-4">
+          {hiking && (
+            <div>
+              <label htmlFor="log-route" className="text-[13px] font-semibold">
+                Cerro o ruta <span className="font-normal text-muted">opcional</span>
+              </label>
+              <input
+                ref={routeRef}
+                id="log-route"
+                name="route"
+                list={routeSuggestions.length > 0 ? "log-route-list" : undefined}
+                enterKeyHint="next"
+                autoComplete="off"
+                autoCapitalize="words"
+                // Sin maxLength: cuenta unidades UTF-16 (un emoji vale 2); el límite de 60 caracteres lo dice el error.
+                placeholder="Ej. Cerro Manquehue"
+                value={route}
+                onChange={(e) => setRoute(e.target.value)}
+                aria-invalid={Boolean(err.route)}
+                aria-describedby={err.route ? "log-route-err" : "log-route-help"}
+                className={`${field} ${err.route ? "border-buoy" : "border-line"}`}
+              />
+              {routeSuggestions.length > 0 && (
+                <datalist id="log-route-list">
+                  {routeSuggestions.map((r) => (
+                    <option key={r} value={r} />
+                  ))}
+                </datalist>
+              )}
+              {err.route ? (
+                <p id="log-route-err" className="mt-1 text-[13px]">{err.route}</p>
+              ) : (
+                <p id="log-route-help" className="mt-1 text-[13px] text-muted">
+                  Si vuelves al mismo cerro, comparamos tu tiempo con tus salidas anteriores parecidas.
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex gap-3">
             <div className="flex-1">
               <label htmlFor="log-duration" className="text-[13px] font-semibold">

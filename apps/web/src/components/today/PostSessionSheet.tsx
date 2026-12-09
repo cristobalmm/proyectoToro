@@ -73,6 +73,16 @@ export function PostSessionSheet({ card, weekText, next, justSaved, onClose }: P
           </section>
         )}
 
+        {card.route && (
+          <section aria-labelledby="card-route" className={section}>
+            <h3 id="card-route" className={heading}>
+              {card.route.title}
+            </h3>
+            <p className="mt-1 text-[15px] leading-[1.45]">{card.route.text}</p>
+            {card.route.note && <p className="mt-0.5 text-[13px] text-muted">{card.route.note}</p>}
+          </section>
+        )}
+
         {card.progress.length > 0 && (
           <section aria-labelledby="card-progress" className={section}>
             <h3 id="card-progress" className={heading}>

@@ -2,6 +2,8 @@ import type { DayAdjustment } from "./day-adjust";
 import { metricSlides, type MetricSlide } from "./metric-slides";
 import { cardView, type CardView } from "./post-session-text";
 import {
+  cleanRouteName,
+  routeKey,
   addDays,
   consistencyBase,
   consistencyStreak,
@@ -44,6 +46,8 @@ export type LoggedDetails = {
   distanceM?: number | null;
   /** Desnivel de subida (m), solo trekking. */
   elevationM?: number | null;
+  /** Nombre del cerro o ruta, solo trekking (ADR 0020). */
+  routeName?: string | null;
   intensity?: PlannedSession["intensity"] | null;
 };
 
@@ -74,6 +78,8 @@ export type TodayModel = {
   weekTargetDays: number;
   /** Tarjeta de cada sesión hecha de la semana (id → textos). Se calcula en el servidor: el peso no llega al navegador. */
   cards: Record<string, CardView>;
+  /** Nombres de cerros que ya usaste (el más reciente primero), para sugerirlos al registrar un trekking. */
+  routeSuggestions: string[];
   theme: SportTheme;
   minutes: number;
   days: DayView[];
@@ -126,6 +132,8 @@ export function buildTodayModel(input: {
   weekTargets?: Partial<Record<string, number>>;
   /** Último peso registrado (kg), para la energía estimada de las tarjetas. Nunca sale del servidor. */
   weightKg?: number | null;
+  /** Tus trekkings con nombre, para comparar el mismo cerro y sugerir nombres. */
+  routeLogs?: SessionLog[];
 }): TodayModel {
   const { weekStart, today, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -198,11 +206,13 @@ export function buildTodayModel(input: {
             durationMin: logged?.durationMin ?? s.durationMin,
             ...(logged?.distanceM ? { distanceM: logged.distanceM } : {}),
             ...(logged?.elevationM != null ? { elevationGainM: logged.elevationM } : {}),
+            ...(logged?.routeName ? { routeName: logged.routeName } : {}),
             // Solo la intensidad registrada: si no hay, la tarjeta dice que usó "moderada" (no la planificada).
             ...(logged?.intensity ? { intensity: logged.intensity } : {}),
           },
           history,
           weightKg: input.weightKg ?? null,
+          routeLogs: input.routeLogs ?? [],
         });
         return [s.id, cardView(card, name(s.sportId))];
       }),
@@ -223,6 +233,7 @@ export function buildTodayModel(input: {
     userSports: (input.userSports ?? []).map((id) => ({ id, name: name(id) })),
     weekTargetDays,
     cards,
+    routeSuggestions: routeSuggestions(input.routeLogs ?? []),
     theme,
     minutes,
     days,
@@ -272,4 +283,20 @@ export function honestText(m: TodayModel): string {
     return `Llevas ${a} de ${t} días. Te ${o.needed === 1 ? "falta 1" : `faltan ${o.needed}`} y ${plan}: ${need}.`;
   }
   return `Llevas ${a} de ${t} días. Aunque cumplas todo lo planificado, llegas a ${days(o.maxDays)}: esta semana te ${t - o.maxDays === 1 ? "faltaría 1 día" : `faltarían ${t - o.maxDays} días`}.`;
+}
+
+const MAX_ROUTE_SUGGESTIONS = 20;
+/** Un nombre por cerro (sin distinguir mayúsculas ni tildes), con la forma más reciente; el más reciente primero. */
+export function routeSuggestions(routeLogs: SessionLog[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const l of [...routeLogs].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0))) {
+    if (l.sportId !== "hiking" || !l.routeName) continue;
+    const name = cleanRouteName(l.routeName);
+    if (name === null || seen.has(routeKey(name))) continue;
+    seen.add(routeKey(name));
+    out.push(name);
+    if (out.length === MAX_ROUTE_SUGGESTIONS) break;
+  }
+  return out;
 }
