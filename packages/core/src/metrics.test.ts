@@ -66,6 +66,22 @@ describe("valores MET contra docs/research/conocimiento-deportes.md", () => {
         moderate: { met: 3.8, code: "02022" },
         hard: { met: 7.5, code: "02020" },
       },
+      // Investigación §6.1 (ADR 0019).
+      football: {
+        easy: { met: 7.0, code: "15610" },
+        moderate: { met: 7.0, code: "15610" },
+        hard: { met: 9.5, code: "15605" },
+      },
+      hiking: {
+        easy: { met: 3.8, code: "17081" },
+        moderate: { met: 5.3, code: "17082" },
+        hard: { met: 6.0, code: "17080" },
+      },
+      gym: {
+        easy: { met: 3.5, code: "02054" },
+        moderate: { met: 5.0, code: "02052" },
+        hard: { met: 6.0, code: "02050" },
+      },
     });
   });
 

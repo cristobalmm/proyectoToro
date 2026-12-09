@@ -3,7 +3,8 @@
 import type { Intensity } from "@coach/core";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { completeSession, type CompleteState } from "@/app/actions/checkin";
-import { LEVELS, parseLogInput, swimPreview } from "@/lib/plan/log-input";
+import { distanceField, formatPace, LEVELS, parseLogInput, swimPreview } from "@/lib/plan/log-input";
+import { runSpeed } from "@coach/core";
 import type { LoggedDetails, SessionView } from "@/lib/plan/today-model";
 import { saveFailure } from "@/lib/save-failure";
 
@@ -36,7 +37,15 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
   const [previewErrors, setPreviewErrors] = useState<CompleteState["errors"]>(undefined);
   const swim = session.sportId === "swimming";
   const [duration, setDuration] = useState(String(session.logged?.durationMin ?? session.durationMin));
-  const [distance, setDistance] = useState(session.logged?.distanceM ? String(session.logged.distanceM) : "");
+  // Natación en metros; trote y trekking en km (ADR 0019).
+  const dField = distanceField(session.sportId);
+  const inKm = dField?.unit === "km";
+  const hiking = session.sportId === "hiking";
+  const [distance, setDistance] = useState(
+    session.logged?.distanceM ? (inKm ? String(session.logged.distanceM / 1000).replace(".", ",") : String(session.logged.distanceM)) : "",
+  );
+  const [elevation, setElevation] = useState(session.logged?.elevationM != null ? String(session.logged.elevationM) : "");
+  const elevRef = useRef<HTMLInputElement>(null);
   const [intensity, setIntensity] = useState<Intensity | null>(session.logged?.intensity ?? (swim ? null : session.intensity));
   const durRef = useRef<HTMLInputElement>(null);
   const distRef = useRef<HTMLInputElement>(null);
@@ -54,12 +63,17 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
   useEffect(() => {
     if (err.duration) durRef.current?.focus();
     else if (err.distance) distRef.current?.focus();
+    else if (err.elevation) elevRef.current?.focus();
     else if (err.intensity) intensityRef.current?.focus();
-  }, [err.duration, err.distance, err.intensity]);
+  }, [err.duration, err.distance, err.elevation, err.intensity]);
 
   const close = () => !pending && onClose();
   const distNum = Number(distance);
   const live = swim && distance.trim() !== "" && Number.isFinite(distNum) ? swimPreview(Number(duration), distNum) : null;
+  // Trote: ritmo por km mientras se escribe (calculado en el motor).
+  const runKm = Number(distance.replace(",", "."));
+  const runLive =
+    session.sportId === "running" && distance.trim() !== "" && Number.isFinite(runKm) ? runSpeed(runKm * 1000, Number(duration)) : null;
   const needsIntensity = !swim || distance.trim() === "";
   const field = "mt-1 h-12 w-full rounded-xl border-[1.5px] bg-white px-3 text-lg";
 
@@ -80,9 +94,9 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
         action={(fd) => {
           if (preview) {
             // Vista previa: misma validación, pero se guarda solo en la pantalla.
-            const r = parseLogInput({ sportId: session.sportId, duration, distance, intensity });
+            const r = parseLogInput({ sportId: session.sportId, duration, distance, elevation, intensity });
             if (!r.ok) return setPreviewErrors(r.errors);
-            onPreviewSave({ durationMin: r.value.durationMin, distanceM: r.value.distanceM, intensity: r.value.intensity });
+            onPreviewSave({ durationMin: r.value.durationMin, distanceM: r.value.distanceM, elevationM: r.value.elevationM, intensity: r.value.intensity });
             onClose();
             return;
           }
@@ -119,21 +133,24 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
                 className={`${field} ${err.duration ? "border-buoy" : "border-line"}`}
               />
             </div>
-            {swim && (
+            {dField && (
               <div className="flex-1">
                 <label htmlFor="log-distance" className="text-[13px] font-semibold">
-                  Distancia (m) <span className="font-normal text-muted">opcional</span>
+                  {inKm ? "Distancia (km)" : "Distancia (m)"}{" "}
+                  <span className="font-normal text-muted">{dField.recommended ? "recomendado" : "opcional"}</span>
                 </label>
                 <input
                   ref={distRef}
                   id="log-distance"
                   name="distance"
-                  inputMode="numeric"
+                  inputMode={inKm ? "decimal" : "numeric"}
                   enterKeyHint="done"
                   autoComplete="off"
-                  placeholder="Ej. 1500"
+                  placeholder={inKm ? "Ej. 5,2" : "Ej. 1500"}
                   value={distance}
-                  onChange={(e) => setDistance(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                  onChange={(e) =>
+                    setDistance(inKm ? e.target.value.replace(/[^\d.,]/g, "").slice(0, 6) : e.target.value.replace(/\D/g, "").slice(0, 5))
+                  }
                   aria-invalid={Boolean(err.distance)}
                   aria-describedby={err.distance ? "log-distance-err" : "log-pace"}
                   className={`${field} ${err.distance ? "border-buoy" : "border-line"}`}
@@ -141,8 +158,45 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
               </div>
             )}
           </div>
+          {hiking && (
+            <div>
+              <label htmlFor="log-elevation" className="text-[13px] font-semibold">
+                Desnivel de subida (m) <span className="font-normal text-muted">recomendado</span>
+              </label>
+              <input
+                ref={elevRef}
+                id="log-elevation"
+                name="elevation"
+                inputMode="numeric"
+                enterKeyHint="done"
+                autoComplete="off"
+                placeholder="Ej. 600"
+                value={elevation}
+                onChange={(e) => setElevation(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                aria-invalid={Boolean(err.elevation)}
+                aria-describedby={err.elevation ? "log-elevation-err" : "log-pace"}
+                className={`${field} ${err.elevation ? "border-buoy" : "border-line"}`}
+              />
+            </div>
+          )}
+          {err.elevation && <p id="log-elevation-err" className="-mt-2 text-[13px]">{err.elevation}</p>}
           {err.duration && <p id="log-duration-err" className="-mt-2 text-[13px]">{err.duration}</p>}
           {err.distance && <p id="log-distance-err" className="-mt-2 text-[13px]">{err.distance}</p>}
+          {inKm && (
+            <p id="log-pace" className="-mt-2 min-h-5 text-sm" aria-live="polite">
+              {runLive ? (
+                <>
+                  Ritmo <strong className="font-semibold">{formatPace(runLive.secPerKm)}/km</strong>.
+                </>
+              ) : (
+                <span className="text-muted">
+                  {hiking
+                    ? "Con la distancia y el desnivel calculamos la pendiente y la usamos para estimar tu esfuerzo y tu energía."
+                    : "Con la distancia calculamos tu ritmo y usamos tu velocidad para estimar tu esfuerzo y tu energía."}
+                </span>
+              )}
+            </p>
+          )}
           {swim && (
             <p id="log-pace" className="-mt-2 min-h-5 text-sm" aria-live="polite">
               {live ? (

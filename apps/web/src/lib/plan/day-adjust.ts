@@ -2,7 +2,9 @@ import { addDays, type DayOverride, type ISODate } from "@coach/core";
 
 /** Lo que el usuario elige en la hoja al tocar un día (ADR 0014). */
 export type DayChoice = "none" | "away" | "home" | "heavy" | "light" | "rest";
-export type Facility = "pool" | "court";
+export type Facility = "pool" | "court" | "field" | "gym";
+/** Instalaciones que se pueden marcar en "Fuera de casa", en el orden en que se muestran. */
+export const FACILITIES: Facility[] = ["pool", "court", "field", "gym"];
 
 export const CHOICES: { value: DayChoice; label: string; help: string }[] = [
   { value: "none", label: "Sin ajuste", help: "Se usa lo que diga tu calendario." },
@@ -13,7 +15,12 @@ export const CHOICES: { value: DayChoice; label: string; help: string }[] = [
   { value: "rest", label: "No puedo entrenar", help: "El día sale del plan." },
 ];
 
-export const FACILITY_LABEL: Record<Facility, string> = { pool: "Hay piscina", court: "Hay cancha" };
+export const FACILITY_LABEL: Record<Facility, string> = {
+  pool: "Hay piscina",
+  court: "Hay cancha de tenis",
+  field: "Hay cancha de fútbol",
+  gym: "Hay gimnasio",
+};
 
 export interface DayAdjustment {
   date: ISODate;
@@ -120,7 +127,7 @@ export function adjustmentsOfWeek(rows: StoredRow[]): { byDay: Record<ISODate, D
 }
 
 export function isFacility(v: unknown): v is Facility {
-  return v === "pool" || v === "court";
+  return FACILITIES.includes(v as Facility);
 }
 
 export function isDayChoice(v: unknown): v is DayChoice {

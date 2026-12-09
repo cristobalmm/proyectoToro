@@ -19,7 +19,7 @@ export interface DayAvailability {
   freeSlots: { start: string; end: string }[];
 }
 
-export type SportRequirement = "pool" | "court" | "partner";
+export type SportRequirement = "pool" | "court" | "field" | "gym" | "partner";
 
 /** Ajuste del usuario por rango de fechas (ADR 0006). `undefined` = no sobreescribe. */
 export interface ContextOverride {

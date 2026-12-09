@@ -1,11 +1,11 @@
 // Tarjeta después de cada sesión (fase 3a-6, ADR 0004 y 0016), sin IA: cada dato sale de tus registros o de la
 // investigación (docs/research/conocimiento-deportes.md). Puro: sin I/O.
 import { addDays } from "./dates";
-import { energyKcal, isValidLog, sessionMet, swimPace } from "./metrics";
+import { energyKcal, isValidLog, runSpeed, sessionMet, swimPace } from "./metrics";
 import type { ISODate, Intensity, SessionLog, SportId } from "./types";
 
 export interface PostSessionInput {
-  session: { date: ISODate; sportId: SportId; durationMin: number; distanceM?: number; intensity?: Intensity };
+  session: { date: ISODate; sportId: SportId; durationMin: number; distanceM?: number; elevationGainM?: number; intensity?: Intensity };
   /** Cualquier registro: solo cuentan los válidos de días ANTERIORES (nunca se compara consigo misma ni con el mismo día). */
   history: SessionLog[];
   /** Último peso (kg) o null. */
@@ -13,7 +13,7 @@ export interface PostSessionInput {
 }
 
 export type PostSessionEnergy =
-  | { kind: "estimate"; kcal: number; met: number; basis: "speed" | "intensity" | "default" }
+  | { kind: "estimate"; kcal: number; met: number; basis: "speed" | "grade" | "intensity" | "default" }
   /** El deporte tiene MET, pero falta un peso plausible. */
   | { kind: "needs_weight" }
   /** El deporte no tiene datos de energía. */
@@ -55,6 +55,31 @@ export const SPORT_WORKED: Partial<Record<SportId, SportWorked>> = {
     caveat: "Viene de estudios del saque y la derecha (en parte con jugadores de alto rendimiento): describe el deporte, no mide tu sesión.",
     sources: ["F6", "F7", "F8", "F9"],
   },
+  // ADR 0019 (investigación §6.2).
+  football: {
+    groups: [
+      {
+        label: "Piernas (pierna que patea y de apoyo)",
+        muscles: ["iliaco", "glúteo mayor", "glúteo medio", "vasto lateral y medial", "isquiotibiales", "gastrocnemio"],
+      },
+      { label: "Solo la pierna que patea", muscles: ["aductores de cadera", "tibial anterior"] },
+    ],
+    caveat: "Viene de estudios del pateo (empeine y borde interno), no de correr y cambiar de dirección en un partido: describe el deporte, no mide tu sesión.",
+    sources: ["F34", "F35"],
+  },
+  hiking: {
+    groups: [
+      { label: "Al subir (más que en plano)", muscles: ["glúteo mayor", "vasto medial", "gemelos y sóleo"] },
+      { label: "Al bajar", muscles: ["cuádriceps", "tibial anterior"] },
+    ],
+    caveat: "Viene de estudios de caminar con pendiente en trotadora, no en un cerro real: describe el deporte, no mide tu sesión.",
+    sources: ["F36", "F37"],
+  },
+  running: {
+    groups: [{ label: "Piernas (más mientras más rápido)", muscles: ["glúteo mayor", "vasto lateral", "bíceps femoral", "gastrocnemio", "tibial anterior"] }],
+    caveat: "Viene de un estudio con corredores de medio fondo de élite: describe el deporte, no mide tu sesión.",
+    sources: ["F38"],
+  },
 };
 
 const RECENT_DAYS = 56;
@@ -69,6 +94,10 @@ export interface PostSessionCard {
   distanceM: number | null;
   /** Natación con distancia plausible (s/100 m, entero); si no, null. */
   paceSecPer100m: number | null;
+  /** Trote con distancia plausible (s/km, entero); si no, null. */
+  paceSecPerKm: number | null;
+  /** Desnivel de subida (m), trekking; si no, null. */
+  elevationGainM: number | null;
   energy: PostSessionEnergy;
   worked: SportWorked | null;
   /** Como máximo 2 datos, solo si los registros alcanzan para decirlos. */
@@ -85,6 +114,12 @@ export function postSessionCard(input: PostSessionInput): PostSessionCard {
     durationMin: s.durationMin,
     distanceM: s.distanceM ?? null,
     paceSecPer100m: pace ? Math.round(pace.secPer100m) : null,
+    paceSecPerKm: (() => {
+      if (s.sportId !== "running" || s.distanceM === undefined || !valid) return null;
+      const sp = runSpeed(s.distanceM, s.durationMin);
+      return sp ? Math.round(sp.secPerKm) : null;
+    })(),
+    elevationGainM: s.sportId === "hiking" && s.elevationGainM !== undefined ? s.elevationGainM : null,
     worked: SPORT_WORKED[s.sportId] ?? null,
   };
   if (!valid) return { ...base, energy: { kind: "unavailable" }, progress: [] };

@@ -76,7 +76,7 @@ export default async function Home({ searchParams }: Props) {
       .maybeSingle(),
     supabase
       .from("session_logs")
-      .select("planned_session_id, date, sport_id, duration_min, distance_m, intensity, rpe, source")
+      .select("planned_session_id, date, sport_id, duration_min, distance_m, elevation_gain_m, intensity, rpe, source")
       .gte("date", weekStart)
       .lte("date", today),
     supabase.from("sports").select("id, name"),
@@ -92,7 +92,7 @@ export default async function Home({ searchParams }: Props) {
     // Historial para la racha (hasta 52 semanas completas) y las comparaciones (ADR 0016), columnas mínimas.
     supabase
       .from("session_logs")
-      .select("planned_session_id, date, sport_id, duration_min, distance_m, intensity, source")
+      .select("planned_session_id, date, sport_id, duration_min, distance_m, elevation_gain_m, intensity, source")
       .gte("date", addDays(weekStart, -7 * 53))
       .lte("date", today)
       .order("date", { ascending: false })
@@ -148,6 +148,7 @@ export default async function Home({ searchParams }: Props) {
     sportId: l.sport_id,
     durationMin: l.duration_min,
     distanceM: l.distance_m ?? undefined,
+    elevationGainM: l.elevation_gain_m ?? undefined,
     intensity: l.intensity ?? undefined,
     rpe: l.rpe ?? undefined,
     source: l.source,
@@ -155,7 +156,10 @@ export default async function Home({ searchParams }: Props) {
   const loggedBySession = Object.fromEntries(
     (logsRes.data ?? [])
       .filter((l) => l.planned_session_id && l.source === "tap")
-      .map((l) => [l.planned_session_id as string, { durationMin: l.duration_min, distanceM: l.distance_m, intensity: l.intensity }]),
+      .map((l) => [
+        l.planned_session_id as string,
+        { durationMin: l.duration_min, distanceM: l.distance_m, elevationM: l.elevation_gain_m, intensity: l.intensity },
+      ]),
   );
   const sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
 
@@ -165,6 +169,7 @@ export default async function Home({ searchParams }: Props) {
     sportId: l.sport_id,
     durationMin: l.duration_min,
     distanceM: l.distance_m ?? undefined,
+    elevationGainM: l.elevation_gain_m ?? undefined,
     intensity: l.intensity ?? undefined,
     source: l.source,
   }));

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { getConstraints } from "./rules";
 import { applyCalendar, applyOverrides, classifyEvent, dayContexts, hasExamWeek, normalizeTitle, placeBoundSportsOf } from "./calendar";
 import type { BusyBlock, CalendarRule, DayContext, DayEvent, DayOverride, EventCategory, RawEvent } from "./calendar";
 import { RULES } from "./rules";
@@ -637,6 +638,27 @@ describe("placeBoundSportsOf", () => {
       { sportId: "boxeo", requirements: ["partner"] },
       { sportId: "running" },
     ])).toEqual(["swimming", "tennis"]);
+  });
+
+  it("la cancha de fútbol y el gimnasio también son lugares (ADR 0019)", () => {
+    expect(placeBoundSportsOf([
+      { sportId: "football", requirements: ["field", "partner"] },
+      { sportId: "gym", requirements: ["gym"] },
+      { sportId: "hiking", requirements: [] },
+    ])).toEqual(["football", "gym"]);
+  });
+
+  it("fuera de casa con gimnasio: se puede gimnasio, no fútbol", () => {
+    const slots = [0, 1, 2, 3, 4, 5, 6].map((weekday) => ({ weekday, startTime: "07:00", endTime: "22:00" }));
+    const base = getConstraints(slots, [], "2026-12-07", "2026-12-07", 150);
+    const ctx = applyOverrides(dayContexts([], datesOfWeekFrom("2026-12-07")), [
+      { dateFrom: "2026-12-09", dateTo: "2026-12-09", away: true, facilities: ["gym"] },
+    ]);
+    const c = applyCalendar(base, ctx, slots, [
+      { sportId: "football", requirements: ["field", "partner"] },
+      { sportId: "gym", requirements: ["gym"] },
+    ]);
+    expect(c.awayAllowedSports?.["2026-12-09"]).toEqual(["gym"]);
   });
 });
 

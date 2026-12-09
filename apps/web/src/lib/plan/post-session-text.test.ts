@@ -7,6 +7,8 @@ const card = (extra: Partial<PostSessionCard> = {}): PostSessionCard => ({
   durationMin: 45,
   distanceM: 1500,
   paceSecPer100m: 180,
+  paceSecPerKm: null,
+  elevationGainM: null,
   energy: { kind: "estimate", kcal: 441, met: 8, basis: "speed" },
   worked: { groups: [{ label: "Tren superior", muscles: ["dorsal ancho", "tríceps"] }], caveat: "Ojo: falta estudiar más.", sources: ["F3"] },
   progress: [],
@@ -80,5 +82,31 @@ describe("cardView", () => {
     expect(v.worked?.sources).toBe("Fuente: F3 (en la investigación del proyecto).");
     expect(v.worked?.title).toBe("Qué trabaja la natación");
     expect(cardView(card({ worked: null }), "Fútbol").worked).toBeNull();
+  });
+});
+
+describe("cardView — trote y trekking (ADR 0019)", () => {
+  it("trote: km y ritmo por km", () => {
+    const v = cardView(card({ sportId: "running", durationMin: 30, distanceM: 5200, paceSecPer100m: null, paceSecPerKm: 346 }), "Trote");
+    expect(v.title).toBe("Trote: 30 min, 5,2 km");
+    expect(v.pace).toBe("Ritmo: 5:46 /km");
+  });
+
+  it("trekking: km y desnivel; la energía por pendiente dice que incluye bajadas", () => {
+    const v = cardView(
+      card({
+        sportId: "hiking",
+        durationMin: 180,
+        distanceM: 10000,
+        paceSecPer100m: null,
+        elevationGainM: 600,
+        energy: { kind: "estimate", kcal: 1168, met: 7.0, basis: "grade" },
+      }),
+      "Trekking",
+    );
+    expect(v.title).toBe("Trekking: 180 min, 10 km, 600 m de desnivel");
+    expect(v.pace).toBeNull();
+    expect(v.energy?.note).toMatch(/pendiente/);
+    expect(v.energy?.note).toMatch(/bajadas/);
   });
 });

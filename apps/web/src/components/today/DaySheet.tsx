@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveDayAdjustment, type DayAdjustState } from "@/app/actions/day-adjust";
-import { CHOICES, FACILITY_LABEL, type DayAdjustment, type DayChoice, type Facility } from "@/lib/plan/day-adjust";
+import { CHOICES, FACILITIES, FACILITY_LABEL, type DayAdjustment, type DayChoice, type Facility } from "@/lib/plan/day-adjust";
 import type { CardView } from "@/lib/plan/post-session-text";
 import { saveFailure } from "@/lib/save-failure";
 import type { SessionView } from "@/lib/plan/today-model";
@@ -200,7 +200,7 @@ export function DaySheet({
                 {/* Opciones extra, fuera de la etiqueta del radio: cada control con su propio nombre. */}
                 {c.value === "away" && choice === "away" && (
                   <div className="mt-2 flex flex-wrap gap-2 pl-7">
-                    {(["pool", "court"] as Facility[]).map((f) => (
+                    {FACILITIES.map((f) => (
                       <label key={f} className="inline-flex h-11 items-center gap-2 rounded-xl border-[1.5px] border-line px-3 text-sm">
                         <input
                           type="checkbox"

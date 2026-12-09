@@ -1,4 +1,16 @@
-import { MAX_SESSION_MIN, MAX_SWIM_DISTANCE_M, MAX_SWIM_M_PER_MIN, swimBand, swimPace, type Intensity } from "@coach/core";
+import {
+  distancePlausible,
+  elevationPlausible,
+  MAX_ELEVATION_GAIN_M,
+  MAX_RUN_KMH,
+  MAX_SESSION_MIN,
+  MAX_SWIM_DISTANCE_M,
+  MAX_SWIM_M_PER_MIN,
+  runSpeed,
+  swimBand,
+  swimPace,
+  type Intensity,
+} from "@coach/core";
 
 /** Intensidad 1–3 (como la pide el usuario) ↔ intensidad del motor. */
 export const LEVELS: { value: Intensity; n: 1 | 2 | 3; label: string; help: Record<string, string> }[] = [
@@ -7,8 +19,25 @@ export const LEVELS: { value: Intensity; n: 1 | 2 | 3; label: string; help: Reco
   { value: "hard", n: 3, label: "Intenso", help: { tennis: "Partido competitivo", default: "Casi no puedes hablar" } },
 ];
 
-export type LogInput = { sportId: string; durationMin: number; distanceM: number | null; intensity: Intensity | null };
-export type LogField = "duration" | "distance" | "intensity";
+export type LogInput = { sportId: string; durationMin: number; distanceM: number | null; elevationM: number | null; intensity: Intensity | null };
+export type LogField = "duration" | "distance" | "elevation" | "intensity";
+
+/** Qué campo de distancia pide cada deporte (ADR 0019): metros en natación, km en trote y trekking. */
+export function distanceField(sportId: string): { unit: "m" | "km"; label: string; recommended: boolean } | null {
+  if (sportId === "swimming") return { unit: "m", label: "Distancia (metros)", recommended: false };
+  if (sportId === "running" || sportId === "hiking") return { unit: "km", label: "Distancia (km)", recommended: true };
+  return null;
+}
+
+const MAX_KM = 100;
+/** "5,2" o "5.2" → 5200 m. null si no es un número positivo de hasta 100 km. */
+function kmToMeters(text: string): number | null {
+  const km = Number(text.replace(",", "."));
+  if (!Number.isFinite(km) || km <= 0 || km > MAX_KM) return null;
+  const m = Math.round(km * 1000);
+  return m >= 1 ? m : null;
+}
+const KMH_LIMIT: Record<string, number> = { running: MAX_RUN_KMH, hiking: 15 };
 export type LogInputResult = { ok: true; value: LogInput } | { ok: false; errors: Partial<Record<LogField, string>> };
 
 const isIntensity = (v: unknown): v is Intensity => v === "easy" || v === "moderate" || v === "hard";
@@ -18,9 +47,17 @@ const isIntensity = (v: unknown): v is Intensity => v === "easy" || v === "moder
  * (que además verifica que la sesión sea del usuario) y usa los límites del motor (`@coach/core`).
  * Natación: distancia opcional; sin distancia, se pide intensidad. Otros deportes: intensidad, sin distancia.
  */
-export function parseLogInput(raw: { sportId: string; duration: unknown; distance: unknown; intensity: unknown }): LogInputResult {
+export function parseLogInput(raw: {
+  sportId: string;
+  duration: unknown;
+  distance: unknown;
+  /** Desnivel (m), solo trekking. */
+  elevation?: unknown;
+  intensity: unknown;
+}): LogInputResult {
   const errors: Partial<Record<LogField, string>> = {};
   const swim = raw.sportId === "swimming";
+  const field = distanceField(raw.sportId);
 
   const duration = Number(raw.duration);
   if (!Number.isInteger(duration) || duration < 1 || duration > MAX_SESSION_MIN) {
@@ -36,6 +73,27 @@ export function parseLogInput(raw: { sportId: string; duration: unknown; distanc
     } else if (!errors.duration && distance / duration > MAX_SWIM_M_PER_MIN) {
       errors.distance = "Esa distancia no calza con el tiempo (sería más rápido que el récord mundial). Revisa ambos.";
     }
+  } else if (field?.unit === "km" && typeof distText === "string" && distText !== "") {
+    // Trote y trekking: km con coma o punto; se guarda en metros. Límites del motor (distancePlausible).
+    distance = kmToMeters(distText);
+    if (distance === null) {
+      errors.distance = `Anota los km como número (por ejemplo 5,2), hasta ${MAX_KM}, o déjalo vacío.`;
+    } else if (!errors.duration && !distancePlausible(raw.sportId, distance, duration)) {
+      errors.distance = `Esa distancia no calza con el tiempo (sería más de ${KMH_LIMIT[raw.sportId]} km/h). Revisa ambos.`;
+    }
+  }
+
+  // Desnivel (solo trekking): opcional, entero en metros, nunca mayor que la distancia.
+  let elevation: number | null = null;
+  const elevText = typeof raw.elevation === "string" ? raw.elevation.trim() : raw.elevation;
+  if (raw.sportId === "hiking" && elevText !== "" && elevText !== null && elevText !== undefined) {
+    elevation = Number(elevText);
+    if (!Number.isInteger(elevation) || !elevationPlausible(elevation, errors.distance ? null : distance)) {
+      errors.elevation =
+        Number.isInteger(elevation) && elevation >= 0 && elevation <= MAX_ELEVATION_GAIN_M
+          ? "El desnivel no puede ser mayor que la distancia. Revisa ambos."
+          : `Anota los metros de subida como número entero (0 a ${MAX_ELEVATION_GAIN_M}), o déjalo vacío.`;
+    }
   }
 
   const intensity = isIntensity(raw.intensity) ? raw.intensity : null;
@@ -43,7 +101,10 @@ export function parseLogInput(raw: { sportId: string; duration: unknown; distanc
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   // En natación con distancia, la intensidad no se usa para el cálculo (manda la velocidad): no se guarda.
-  return { ok: true, value: { sportId: raw.sportId, durationMin: duration, distanceM: distance, intensity: swim && distance !== null ? null : intensity } };
+  return {
+    ok: true,
+    value: { sportId: raw.sportId, durationMin: duration, distanceM: distance, elevationM: elevation, intensity: swim && distance !== null ? null : intensity },
+  };
 }
 
 /** "2:40" para 160 s. */
@@ -63,10 +124,28 @@ export function swimPreview(durationMin: number, distanceM: number): { pace: str
   return { pace: formatPace(p.secPer100m), band: BAND_LABELS[band]! };
 }
 
-/** Resumen de lo registrado: "40 min · 1.500 m · 2:40/100 m" o "60 min · intensidad 3". */
-export function loggedSummary(l: { durationMin: number; distanceM?: number | null; intensity?: Intensity | null }): string {
+const km = (m: number) => `${(m / 1000).toLocaleString("es-CL", { maximumFractionDigits: 2 })} km`;
+
+/**
+ * Resumen de lo registrado: "40 min · 1.500 m · 2:40/100 m", "30 min · 5 km · 6:00/km",
+ * "180 min · 10,5 km · 600 m de desnivel" o "60 min · intensidad 3". Sin deporte, una distancia es de natación.
+ */
+export function loggedSummary(l: {
+  sportId?: string;
+  durationMin: number;
+  distanceM?: number | null;
+  elevationM?: number | null;
+  intensity?: Intensity | null;
+}): string {
   const parts = [`${l.durationMin} min`];
-  if (l.distanceM) {
+  if (l.distanceM && (l.sportId === "running" || l.sportId === "hiking")) {
+    parts.push(km(l.distanceM));
+    if (l.sportId === "running") {
+      const sp = runSpeed(l.distanceM, l.durationMin);
+      if (sp) parts.push(`${formatPace(sp.secPerKm)}/km`);
+    }
+    if (l.elevationM !== null && l.elevationM !== undefined) parts.push(`${l.elevationM.toLocaleString("es-CL")} m de desnivel`);
+  } else if (l.distanceM) {
     parts.push(`${l.distanceM.toLocaleString("es-CL")} m`);
     const p = swimPace(l.distanceM, l.durationMin);
     if (p) parts.push(`${formatPace(p.secPer100m)}/100 m`);

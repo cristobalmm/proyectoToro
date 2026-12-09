@@ -33,7 +33,7 @@ describe("ajustes del día: ida y vuelta", () => {
 
   it("los lugares extraños leídos de la BD se descartan", () => {
     const rows = stored(adj({ choice: "away", facilities: ["pool"] }));
-    rows[0]!.available_facilities = ["pool", "gym"];
+    rows[0]!.available_facilities = ["pool", "sauna"];
     expect(fromRows("2026-12-10", rows).facilities).toEqual(["pool"]);
   });
 });
@@ -74,7 +74,8 @@ describe("adjustmentsOfWeek", () => {
 
 describe("adjustmentLabel", () => {
   it("describe los lugares", () => {
-    expect(adjustmentLabel(adj({ choice: "away", facilities: ["pool", "court"] }))).toBe("Fuera de casa, hay piscina y hay cancha");
+    expect(adjustmentLabel(adj({ choice: "away", facilities: ["pool", "court"] }))).toBe("Fuera de casa, hay piscina y hay cancha de tenis");
+    expect(adjustmentLabel(adj({ choice: "away", facilities: ["field", "gym"] }))).toBe("Fuera de casa, hay cancha de fútbol y hay gimnasio");
     expect(adjustmentLabel(adj({ choice: "rest" }))).toBe("No puedo entrenar");
   });
 });

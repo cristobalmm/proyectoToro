@@ -294,9 +294,10 @@ export function applyCalendar(
 }
 
 /** Requisitos que significan "necesita un lugar propio" (un compañero no es un lugar). */
-const PLACE_REQUIREMENTS = new Set(["pool", "court"]);
+/** Requisitos que son un LUGAR (piscina, canchas, gimnasio); "partner" no lo es. ADR 0019 suma field y gym. */
+const PLACE_REQUIREMENTS = new Set(["pool", "court", "field", "gym"]);
 
-/** Deportes que necesitan piscina o cancha: se pasan a `Constraints.placeBoundSports`. */
+/** Deportes que necesitan un lugar (piscina, cancha, gimnasio): se pasan a `Constraints.placeBoundSports`. */
 export function placeBoundSportsOf(sports: { sportId: SportId; requirements?: readonly string[] }[]): SportId[] {
   return sports.filter((s) => (s.requirements ?? []).some((r) => PLACE_REQUIREMENTS.has(r))).map((s) => s.sportId);
 }

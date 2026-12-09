@@ -167,8 +167,9 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 - **Gimnasio:** no hay una fila "moderada" general de pesas; la de sentadilla/peso muerto (02052) es la más cercana.
   Es una estimación gruesa: el gasto real depende mucho de los descansos entre series.
 - **Trekking con distancia y desnivel:** la pendiente promedio (desnivel ÷ distancia) elige una fila de "subir
-  cerros sin carga" [F31]: hasta 5% → 5,3 (17034); 6–10% → 7,0 (17035); 11–20% → 8,8 (17036); más de 20% → 8,5
-  (17038, pendiente fuerte a paso lento). La pendiente promedio incluye las bajadas, así que la estimación queda
+  cerros sin carga" [F31]: hasta 5% → 5,3 (17034); más de 5% y hasta 10% → 7,0 (17035); más de 10% y hasta 20% → 8,8
+  (17036); más de 20% → 8,5 (17038, pendiente fuerte a paso lento). Las filas del *Compendium* dejan huecos (5–6%,
+  10–11%); la app usa la fila siguiente. Un trekking en plano (0%) también usa 5,3. La pendiente promedio incluye las bajadas, así que la estimación queda
   **baja** (conservadora), y la app lo dice. Sin distancia o sin desnivel, se usa la intensidad (tabla de arriba).
 - **Trote con distancia:** la velocidad (km/h) elige la fila de "correr a X mph" [F33] **más rápida que no supere tu
   velocidad** (conservador): 6,4 km/h → 6,5 (12028); 6,9 → 7,8 (12029); 8,0 → 8,5 (12030); 8,9 → 9,0 (12045);
@@ -192,10 +193,11 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 - Comparado con caminar en plano, subir exige más a los **extensores de cadera, rodilla y tobillo**: glúteo mayor,
   vasto medial y gemelos/sóleo. [F36]
 - Bajar exige más al **cuádriceps** y al tibial anterior. [F37]
+- Límite: ambos estudios son de caminar en trotadora con pendiente, no en un cerro real.
 
 **Trote**
-- Con EMG en corredores, la actividad del **glúteo mayor, vasto lateral, bíceps femoral, gastrocnemio y tibial
-  anterior** aumenta con la velocidad. [F38]
+- Con EMG en 17 corredores de medio fondo de élite, la actividad del **glúteo mayor, vasto lateral, bíceps femoral,
+  gastrocnemio y tibial anterior** aumenta con la velocidad. [F38]
 
 **Gimnasio (depende del ejercicio)** — la app solo muestra músculos de ejercicios con fuente:
 - **Press de banca:** pectoral mayor y tríceps (actividad similar), deltoides anterior (menor). [F39]
