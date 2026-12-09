@@ -17,6 +17,8 @@ export interface PlannedSession {
   status: SessionStatus;
   /** Para qué sirve la sesión (motor v2, ADR 0017). Opcional: v1 no lo usa. */
   purpose?: Purpose;
+  /** La editaste tú (ADR 0018): el motor la conserva y sus advertencias aceptadas no bloquean al replanificar. */
+  editedByUser?: boolean;
 }
 
 /** base: sesión normal · long: la más larga del foco (progresión) · quality: exigente · recovery: suave tras una exigente. */

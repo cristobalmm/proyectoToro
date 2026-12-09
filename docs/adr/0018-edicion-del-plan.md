@@ -1,0 +1,92 @@
+# ADR 0018 — Edición del plan: días pasados, exigentes manuales y meta por semana
+
+**Estado:** Aceptado (9 dic 2026). Precisa ADR 0017 §3 y §5.
+
+## Contexto
+ADR 0017 §5 define la edición (mover, cambiar deporte, duración e intensidad, quitar, agregar) y dice que las
+advertencias solo las acepta el usuario. Al diseñar v2-5 aparecieron cuatro problemas:
+
+1. **Olvidos.** Si se te olvidó registrar una sesión, o hiciste algo distinto a lo planificado, hoy solo puedes
+   marcarla como hecha con el deporte y la duración planificados.
+2. **Exigentes manuales.** El motor reparte como máximo 1 exigente cada 3. Si tú agregas otra, no es un error:
+   es tu decisión.
+3. **Advertencias aceptadas vs. replanificación.** Al replanificar (configuración, calendario o adaptación diaria)
+   el plan se valida otra vez. Si tú aceptaste una advertencia, el plan nuevo la tendría y no se guardaría nunca.
+   Las advertencias globales (`hard_back_to_back`, `too_many_hard`, `not_enough_rest_days`) no decían qué sesiones
+   las causaban, así que no había cómo saber si eran "tuyas".
+4. **Quitar y agregar vs. frecuencia.** La frecuencia es la meta: si quitas una sesión, el motor la vuelve a
+   poner; si agregas una, el motor quita una de las suyas.
+
+Decisiones del dueño (9 dic 2026): opción 1 para las exigentes, A y B recomendadas, 3 PR.
+
+## Decisión
+
+### 1. Días pasados de la semana se pueden editar
+- Puedes editar sesiones de **días pasados de la semana actual** (deporte, duración, intensidad, día, marcarla
+  hecha o no hecha) y **agregar** una sesión que hiciste fuera del plan. Las semanas anteriores quedan cerradas
+  (de ellas salen Progreso y la racha), igual que el check-in (`set_session_status`).
+- Lo pasado es un hecho, no una recomendación: **no genera advertencias** (ya era así en `validatePlanV2`).
+- Una edición no cruza "hoy": una sesión pasada no se mueve al futuro ni una futura al pasado.
+  Ninguna sesión futura queda "hecha", y una pendiente de un día pasado (olvidada) se corrige marcándola hecha u
+  omitida: no puede seguir pendiente.
+- Una sesión pasada agregada queda **hecha** y **cuenta para la meta**, igual que hoy cuenta un día entrenado fuera
+  del plan en la adaptación diaria (ADR 0017 §4). Como cambiaron los hechos, el servidor vuelve a armar las
+  sesiones del motor desde hoy.
+
+### 2. "Demasiadas exigentes" solo aplica al motor
+- `too_many_hard` cuenta solo las exigentes **que no editaste tú**. Las tuyas nunca la disparan.
+- Si con las tuyas la semana supera 1 de cada 3, la validación devuelve un **aviso informativo** (`notices`,
+  nivel `info`, regla `extra_hard`, con tus exigentes en `sessionIndexes`): lo dice con honestidad, pero no pide
+  confirmación ni bloquea. Si el exceso ya es del motor, lo dice `too_many_hard` y el aviso no se repite.
+- El motor descuenta tus exigentes de su cuota (ya era así), así que nunca agrega más.
+- **Dos exigentes en días seguidos sigue siendo advertencia**: no es cuántas haces, es dejar 48 horas para
+  recuperarte.
+
+### 3. Advertencias por sesión
+- Cada advertencia dice qué sesiones la causan: `sessionIndex` (de una sesión) o `sessionIndexes` (globales; solo
+  sesiones futuras que la causan o empeoran).
+- `unacceptedWarnings(validation, sessions)`: una advertencia se tolera solo si **todas** sus sesiones son
+  editadas por ti (`editedByUser`). Si involucra una del motor, o no dice qué sesiones, es nueva y el plan no se
+  guarda. Así se compara por sesión, no por nombre de regla (pendiente de la revisión de v2-4).
+- La regla central queda: el motor nunca guarda advertencias propias; solo se conservan las que aceptaste tú.
+- Límite conocido: si un cambio de calendario deja con advertencia una sesión tuya (por ejemplo, una exigente
+  en un día que pasó a ser de evaluación), se conserva; Hoy lo mostrará (v2-5c).
+
+### 4. Meta por semana
+- **Quitar** (solo sesiones pendientes desde hoy) pregunta: **"Un día menos esta semana"** (la meta de esa semana
+  baja en 1) o **"Reubícala"** (la meta no cambia y el motor la pone en otro día).
+- **Agregar** en un día de hoy en adelante es **extra**: la meta de esa semana sube en 1, así el motor no quita
+  ninguna de las suyas.
+- La meta cuenta **días**, no sesiones (como `generatePlanV2`): agregar una segunda sesión en un día que ya cuenta
+  no sube la meta, y quitar una de dos sesiones del mismo día no la baja.
+- `applyPlanEdit` devuelve `targetDelta` (−1, 0 o +1); el servidor lo guarda como ajuste de la semana y
+  `effectiveTargetDays(base, ajuste)` lo combina con la meta del perfil (entre 0 y 7). La meta del perfil no cambia.
+  El servidor guarda el ajuste ya acotado (que `base + ajuste` quede entre 0 y 7), para que un −1 nunca se pierda
+  contra +1 acumulados por sobre 7.
+
+### 5. Alternativa a cada advertencia
+`alternativeFor(warning, sessions, ctx, index)` propone un cambio a la sesión editada que elimina esa advertencia sin
+crear otra en esa sesión: exigente → moderada (`hard_back_to_back`, `no_hard_day`), duración → el tope
+(`session_spike`), día no disponible → el día disponible libre más cercano (`date_not_available`). Cada propuesta se
+verifica con `validatePlanV2`: aplicada, esa sesión no puede quedar con un bloqueo ni con una advertencia que no
+tenía (por ejemplo, un día fuera de casa o pegado a otra exigente). Si no hay una alternativa segura, devuelve
+`null` y la app lo dice.
+
+### 6. Sesiones editadas
+- `PlannedSession.editedByUser` y `planned_sessions.edited_by_user` (migración 0015, v2-5b).
+- Una sesión pasa a ser tuya solo si cambias su día, deporte, duración o intensidad. Marcarla hecha u omitida no
+  cambia de quién es (el motor la sigue manejando y sus reglas siguen aplicando).
+- Una sesión tuya pierde su `purpose`: ese campo describe la intención del motor, no la tuya.
+- Al replanificar se conservan tal cual (además de lo pasado y lo ya resuelto).
+
+## Consecuencias
+- `validatePlanV2` devuelve `notices` además de `blocks` y `warnings`; `ok` no depende de los avisos.
+- Toda la lógica nueva es pura y va en `packages/core` (`applyPlanEdit`, `unacceptedWarnings`, `alternativeFor`,
+  `effectiveTargetDays`), con tests primero.
+- La RPC de edición (v2-5b) es la segunda defensa: candado, plan esperado, nada fuera de la semana, y no guarda
+  advertencias si `p_accept_warnings` es falso.
+
+## Plan de trabajo
+1. **v2-5a** Este ADR y el core (sin migración).
+2. **v2-5b** Migración 0015, RPC de edición, servidor (conservar editadas, meta por semana).
+3. **v2-5c** UI: hoja de sesión, agregar, advertencias con alternativa, avisos.
