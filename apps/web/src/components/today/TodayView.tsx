@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
 import { BottomNav } from "@/components/nav/BottomNav";
+import { saveFailure } from "@/lib/save-failure";
 import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel } from "@/lib/plan/day-adjust";
 import { loggedSummary } from "@/lib/plan/log-input";
@@ -63,8 +64,15 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
     }
     startTransition(async () => {
       addOptimistic({ id, status });
-      const result = await setSessionStatus(id, status);
-      if (result.error) setError(result.error);
+      try {
+        const result = await setSessionStatus(id, status);
+        if (result.error) setError(result.error);
+      } catch (e) {
+        // El cambio optimista se deshace solo. Si la app se actualizó, se recarga (aquí no hay nada escrito que perder).
+        const f = saveFailure(e);
+        if (f.reason === "new_version") window.location.reload();
+        else setError(f.message);
+      }
     });
   };
 

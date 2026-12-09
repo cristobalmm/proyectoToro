@@ -8,6 +8,6 @@ export async function middleware(request: NextRequest) {
 export const config = {
   // Todo excepto archivos estáticos, imágenes y los archivos de la PWA (manifest, service worker).
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp|woff2?)$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|api/version|.*\\.(?:svg|png|jpg|jpeg|gif|webp|woff2?)$).*)",
   ],
 };

@@ -5,6 +5,7 @@ import { useActionState, useMemo, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { setupMessage } from "@/lib/setup-messages";
 import { saveSetup, type SetupState } from "./actions";
+import { saveFailure } from "@/lib/save-failure";
 
 export type CatalogSport = { id: string; name: string; requirements: string[]; defaultDuration: number };
 
@@ -31,7 +32,15 @@ function requirementText(reqs: string[]): string {
 }
 
 export function SetupForm({ catalog, initial, canSave, withNav = false }: Props) {
-  const [state, formAction] = useActionState<SetupState, FormData>(saveSetup, { errors: [] });
+  // Si la acción falla (versión nueva de la app, sin conexión), se dice aquí y no se pierde lo elegido.
+  // saveFailure deja pasar el redirect("/") del guardado exitoso.
+  const [state, formAction] = useActionState<SetupState, FormData>(async (prev, fd) => {
+    try {
+      return await saveSetup(prev, fd);
+    } catch (e) {
+      return { errors: [], saveError: saveFailure(e).message };
+    }
+  }, { errors: [] });
 
   const [durations, setDurations] = useState<Record<string, number | null>>(() =>
     Object.fromEntries(
