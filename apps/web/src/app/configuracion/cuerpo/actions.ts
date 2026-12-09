@@ -130,7 +130,8 @@ export async function removeWeight(_prev: BodyFormState, formData: FormData): Pr
 /**
  * "Ahora no" en la tarjeta de pesaje: la oculta 7 días en este dispositivo.
  * Se guarda en una cookie (no en la base de datos) porque es solo una preferencia de pantalla.
- * No revalida Hoy: la tarjeta se oculta sola en el navegador y la cookie aplica en la próxima carga.
+ * No llama a revalidatePath: la tarjeta se oculta sola en el navegador. (Escribir la cookie igual invalida el
+ * caché del navegador, así que la próxima carga de Hoy ya la respeta.)
  */
 export async function snoozeWeighReminder(): Promise<void> {
   if (!isSupabaseConfigured()) return; // Vista previa: solo se oculta en pantalla.
