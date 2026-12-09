@@ -128,8 +128,9 @@ export function WeightForm({ today, minDate }: { today: string; minDate: string 
 
   return (
     <form action={action} className="flex flex-col gap-4">
-      <div className="grid grid-cols-[1fr_1.3fr] gap-3">
-        <div>
+      {/* minmax(0, …): sin eso, el campo de fecha de iPhone (ancho mínimo propio) se sale de su columna. */}
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-3">
+        <div className="min-w-0">
           <label htmlFor={`${id}-weight`} className="text-[13px] font-semibold">
             Peso (kg)
           </label>
@@ -147,7 +148,7 @@ export function WeightForm({ today, minDate }: { today: string; minDate: string 
             className={`${input} mt-1`}
           />
         </div>
-        <div>
+        <div className="min-w-0">
           <label htmlFor={`${id}-date`} className="text-[13px] font-semibold">
             Fecha
           </label>
@@ -162,7 +163,7 @@ export function WeightForm({ today, minDate }: { today: string; minDate: string 
             onChange={(e) => setDate(e.target.value)}
             aria-invalid={Boolean(state.errors?.date)}
             aria-describedby={state.errors?.date ? `${id}-date-err` : undefined}
-            className={`${input} mt-1`}
+            className={`${input} mt-1 block min-w-0 appearance-none text-left [&::-webkit-date-and-time-value]:text-left`}
           />
         </div>
       </div>

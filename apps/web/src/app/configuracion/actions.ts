@@ -1,6 +1,7 @@
 "use server";
 
 import { toAvailabilitySlots, validateSetup, type DayPart, type SetupInput, type SetupIssue } from "@coach/core";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn } from "@/lib/plan/dates";
@@ -67,6 +68,10 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
     console.error("[setup] save_setup falló", error);
     return { errors: [], saveError: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo." };
   }
+
+  // Ya se guardó: las páginas que el navegador tenía en caché (30 s, next.config) muestran datos viejos.
+  // Se invalidan todas, también si después falla el replan (la configuración nueva igual quedó guardada).
+  revalidatePath("/", "layout");
 
   // Con la nueva configuración, el plan se rehace desde hoy (el pasado se conserva).
   if (hasSecretKey()) {
