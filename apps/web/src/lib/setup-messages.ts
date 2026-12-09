@@ -10,8 +10,10 @@ export function setupMessage(issue: SetupIssue): string {
       return "Hay un deporte repetido.";
     case "duration_out_of_range":
       return `La duración de cada sesión debe estar entre ${p.min} y ${p.max} minutos.`;
-    case "goal_out_of_range":
-      return `La meta semanal debe estar entre ${p.min} y ${p.max} minutos.`;
+    case "target_days_out_of_range":
+      return `Elige entre ${p.min} y ${p.max} días por semana.`;
+    case "focus_not_in_sports":
+      return "El deporte en que quieres progresar tiene que ser uno de los que marcaste.";
     case "no_availability":
       return "Marca al menos un horario en el que puedas entrenar.";
     case "invalid_weekday":
@@ -20,9 +22,11 @@ export function setupMessage(issue: SetupIssue): string {
       return "Hay un día repetido en tus horarios.";
     case "unknown_sport":
       return "Uno de los deportes elegidos no existe. Recarga la página e inténtalo de nuevo.";
-    case "goal_below_who":
-      return `Tu meta está bajo los ${p.who} minutos semanales que recomienda la OMS. Sirve para partir, pero con eso vas a mantener más que mejorar.`;
-    case "goal_exceeds_capacity":
-      return `Con ${p.days} ${p.days === 1 ? "día disponible" : "días disponibles"} y una sesión por día, llegas como máximo a ${p.capacity} de los ${p.goal} minutos. Suma días o baja la meta.`;
+    case "target_days_exceed_availability":
+      return `Quieres entrenar ${p.target} días, pero marcaste horarios en ${p.days} ${p.days === 1 ? "día" : "días"}. El plan llegará como máximo a ${p.days}: suma horarios o baja la meta.`;
+    case "no_rest_day":
+      return "Con 7 días no queda ninguno para recuperarte: el plan siempre deja 1 libre, así que te va a planificar 6.";
+    case "target_below_acsm":
+      return `Para partir sirve. Para mejorar la condición física, la recomendación general es entrenar entre ${p.min} y ${p.max} días a la semana.`;
   }
 }

@@ -5,17 +5,18 @@ import {
   applyOverrides,
   dayContexts,
   datesOfWeek,
-  generatePlan,
+  buildPlanContextV2,
+  generatePlanV2,
   getConstraints,
-  isActive,
-  loadHistory,
-  plannedLoad,
-  validatePlan,
-  weekMinutes,
+  plannedWeekLoad,
+  RULES,
+  validatePlanV2,
   weekStartOf,
   type AvailabilitySlot,
   type EventCategory,
+  type Intensity,
   type PlannedSession,
+  type Purpose,
   type SessionLog,
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
@@ -83,29 +84,42 @@ async function withRetry(fn: () => Promise<void>, attempts = 3): Promise<void> {
 
 async function createPlanVersion(admin: Admin, userId: string, today: string, trigger: Trigger, onlyIfMissing: boolean) {
   const weekStart = weekStartOf(today);
-  const historyFrom = addDays(weekStart, -14);
+  // 30 días antes de hoy: para el máximo reciente por deporte (tope de cada sesión, F24) y la exigente del domingo.
+  const historyFrom = addDays(today, -30);
 
-  const profileRes = await admin.from("profiles").select("weekly_minutes_goal, timezone").eq("id", userId).single();
+  const profileRes = await admin
+    .from("profiles")
+    .select("timezone, target_days_per_week, focus_sport_id, weekly_minutes_goal")
+    .eq("id", userId)
+    .single();
   if (profileRes.error) throw profileRes.error;
   const tz: string = profileRes.data.timezone || "America/Santiago";
   // Eventos que tocan la semana (más el lunes siguiente: un examen ahí deja el domingo sin intensidad).
   const calFrom = zonedToInstant(weekStart, 0, tz).toISOString();
   const calTo = zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString();
 
-  const [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes, overridesRes] = await Promise.all([
+  const [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes] = await Promise.all([
     admin.from("user_sports").select("sport_id, typical_duration_min, preference").eq("user_id", userId),
     admin.from("availability").select("weekday, start_time, end_time").eq("user_id", userId),
     admin
       .from("session_logs")
-      .select("date, sport_id, duration_min, rpe")
+      .select("date, sport_id, duration_min, rpe, intensity")
       .eq("user_id", userId)
       .gte("date", historyFrom)
       .lt("date", addDays(weekStart, 7)),
     admin
       .from("weekly_plans")
-      .select("id, planned_sessions(id, date, sport_id, duration_min, intensity, status)")
+      .select("id, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose)")
       .eq("user_id", userId)
       .eq("week_start", weekStart)
+      .eq("is_current", true)
+      .maybeSingle(),
+    // Plan vigente de la semana anterior: si el domingo hiciste una exigente, el lunes no va otra.
+    admin
+      .from("weekly_plans")
+      .select("planned_sessions(date, sport_id, duration_min, intensity, status)")
+      .eq("user_id", userId)
+      .eq("week_start", addDays(weekStart, -7))
       .eq("is_current", true)
       .maybeSingle(),
     admin.from("sports").select("id, requirements"),
@@ -125,19 +139,22 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
       .order("created_at")
       .order("id"),
   ]);
-  for (const r of [sportsRes, slotsRes, logsRes, currentRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
+  for (const r of [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
 
-  const goal: number = profileRes.data!.weekly_minutes_goal;
+  const targetDays: number = profileRes.data!.target_days_per_week ?? 3;
+  const focusSportId = (profileRes.data!.focus_sport_id as string | null) ?? null;
   const sports = (sportsRes.data ?? [])
     .sort((a, b) => (b.preference ?? 3) - (a.preference ?? 3) || String(a.sport_id).localeCompare(String(b.sport_id)))
     .map((s) => ({ sportId: s.sport_id as string, typicalDurationMin: (s.typical_duration_min as number) ?? 45 }));
   const slots: AvailabilitySlot[] = (slotsRes.data ?? []).map((a) => ({ weekday: a.weekday, startTime: a.start_time, endTime: a.end_time }));
   const logs: SessionLog[] = (logsRes.data ?? []).map((l) => ({
-    date: l.date, sportId: l.sport_id, durationMin: l.duration_min, rpe: l.rpe ?? undefined, source: "manual",
+    date: l.date,
+    sportId: l.sport_id,
+    durationMin: l.duration_min,
+    rpe: l.rpe ?? undefined,
+    intensity: (l.intensity as Intensity | null) ?? undefined,
+    source: "manual",
   }));
-
-  const history = loadHistory(logs, weekStart);
-  const minutesDone = weekMinutes(logs, weekStart, today);
 
   // Se conserva lo que ya pasó o ya se resolvió; desde hoy se vuelve a planificar.
   const currentSessions: (PlannedSession & { sourceId: string })[] = (currentRes.data?.planned_sessions ?? []).map((s: Record<string, unknown>) => ({
@@ -147,49 +164,73 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
     durationMin: s.duration_min as number,
     intensity: s.intensity as PlannedSession["intensity"],
     status: s.status as PlannedSession["status"],
+    ...(s.purpose ? { purpose: s.purpose as Purpose } : {}),
   }));
   const kept = currentSessions.filter((s) => s.date < today || s.status !== "pending");
 
-  // Calendario (ADR 0012): días fuera, sin intensidad, semana de examen y bloques ocupados.
+  // Calendario (ADR 0012): días fuera, sin intensidad y bloques ocupados; ajustes del usuario encima (ADR 0014).
   const events = (eventsRes.data ?? []).map((e) =>
     toDayEvent({ allDay: e.all_day, startsAt: e.starts_at, endsAt: e.ends_at, category: e.category as EventCategory }, tz),
   );
-  const contexts = applyOverrides(
-    dayContexts(events, datesOfWeek(weekStart)),
-    // Lo derivado de otro día primero; lo elegido para cada día después (gana): ADR 0014.
-    toEngineOverrides((overridesRes.data ?? []) as StoredRow[]),
-  );
-  // applyCalendar deriva de los requisitos qué deportes necesitan lugar y cuáles caben fuera de casa
-  // (una sola fuente para el generador y para validatePlan).
+  const contexts = applyOverrides(dayContexts(events, datesOfWeek(weekStart)), toEngineOverrides((overridesRes.data ?? []) as StoredRow[]));
   const catalog = (catalogRes.data ?? []).map((s) => ({ sportId: s.id as string, requirements: (s.requirements as string[]) ?? [] }));
-  const constraints = applyCalendar(getConstraints(slots, history, weekStart, today, goal), contexts, slots, catalog);
-  const fresh = generatePlan({ goal, minutesAlreadyDone: minutesDone, sports, constraints, existingSessions: kept });
+  // getConstraints/applyCalendar de v1 siguen siendo la fuente de "qué días se puede" (horarios + calendario).
+  // La carga máxima semanal de v1 ya no se usa (ADR 0017): el tope ahora es por sesión.
+  const calendar = applyCalendar(getConstraints(slots, [], weekStart, today, RULES.goalMin), contexts, slots, catalog);
+
+  const prevWeekSessions: PlannedSession[] = (prevRes.data?.planned_sessions ?? []).map((s: Record<string, unknown>) => ({
+    date: s.date as string,
+    sportId: s.sport_id as string,
+    durationMin: s.duration_min as number,
+    intensity: s.intensity as PlannedSession["intensity"],
+    status: s.status as PlannedSession["status"],
+  }));
+  const { context, trainedDates } = buildPlanContextV2({ weekStart, today, calendar, logs, prevWeekSessions });
+  const { sessions: fresh, shortBy } = generatePlanV2({ targetDays, sports, focusSportId, context, existingSessions: kept, trainedDates });
 
   const sessions: PlannedSession[] = [...kept, ...fresh];
-  // Sin plan previo, cualquier versión es la inicial (aunque la haya disparado un cambio).
-  const effectiveTrigger: Trigger = currentRes.data ? trigger : "initial";
-  // Regla central (CLAUDE.md): solo se guarda un plan que pase validatePlan().
-  // Si no pasa, NO se guarda nada (el plan anterior sigue vigente): un plan generado inválido es un bug del motor.
-  const check = validatePlan(sessions, constraints);
+  // Regla central (CLAUDE.md, ADR 0017 §3): solo se guarda un plan que pase validatePlanV2() sin bloqueos
+  // NI advertencias (el motor nunca genera advertencias; solo tú podrás aceptarlas al editar, en v2-5).
+  // Si no pasa, NO se guarda nada (el plan anterior sigue vigente): sería un bug del motor.
+  const check = validatePlanV2(sessions, context);
   if (!check.ok) {
-    throw new Error(`Plan generado inválido: ${check.violations.map((v) => v.rule).join(", ")}`);
+    throw new Error(`Plan generado inválido: ${[...check.blocks, ...check.warnings].map((v) => v.rule).join(", ")}`);
   }
 
+  // Sin plan previo, cualquier versión es la inicial (aunque la haya disparado un cambio).
+  const effectiveTrigger: Trigger = currentRes.data ? trigger : "initial";
   const { error } = await admin.rpc("save_week_plan", {
     p_user: userId,
     p_week_start: weekStart,
-    p_target_minutes: goal,
-    p_target_load: sessions.filter(isActive).reduce((s, x) => s + plannedLoad(x), 0),
-    p_rationale:
-      effectiveTrigger === "initial"
-        ? "Plan inicial: sesiones repartidas en tus días disponibles, alternando deportes, con al menos un día de descanso."
-        : effectiveTrigger === "calendar_changed"
-          ? "Plan actualizado desde hoy por cambios en tu calendario o en tus ajustes."
-          : "Plan actualizado desde hoy por cambios en tu configuración.",
+    // Progreso todavía grafica minutos contra esta meta: se mantiene la de siempre hasta rediseñarlo (v2-3b).
+    p_target_minutes: (profileRes.data!.weekly_minutes_goal as number | null) ?? 150,
+    p_target_load: plannedWeekLoad(sessions, today),
+    p_rationale: rationaleOf(effectiveTrigger, targetDays, shortBy),
     p_sessions: sessions,
     p_trigger: effectiveTrigger,
     p_expected_plan: currentRes.data?.id ?? null,
     p_only_if_missing: onlyIfMissing,
   });
   if (error) throw error;
+}
+
+/** Explicación honesta del plan (se guarda con cada versión). */
+function rationaleOf(trigger: Trigger, targetDays: number, shortBy: number): string {
+  const why =
+    trigger === "initial"
+      ? "Plan de la semana"
+      : trigger === "calendar_changed"
+        ? "Plan actualizado desde hoy por cambios en tu calendario o en tus ajustes"
+        : "Plan actualizado desde hoy por cambios en tu configuración";
+  const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
+  const base = `${why}: ${days(targetDays)} a la semana en tus horarios, separados para recuperarte, con como máximo 1 sesión exigente cada 3.`;
+  // Con meta 7, el plan deja igual 1 día de descanso: eso no es falta de horarios.
+  const restDay = targetDays === 7 ? 1 : 0;
+  const lacking = shortBy - restDay;
+  const parts = [base];
+  if (restDay > 0) parts.push("Siempre queda 1 día de descanso, así que se planifican como máximo 6.");
+  if (lacking > 0) {
+    parts.push(`Con los horarios que quedan esta semana ${lacking === 1 ? "no cabe 1 día" : `no caben ${days(lacking)}`} de tu meta.`);
+  }
+  return parts.join(" ");
 }

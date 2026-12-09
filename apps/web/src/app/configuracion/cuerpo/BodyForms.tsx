@@ -9,8 +9,6 @@ const input =
 const button =
   "h-11 shrink-0 whitespace-nowrap rounded-xl bg-btn px-5 text-sm font-semibold text-btn-text aria-disabled:opacity-60";
 
-const describedBy = (...ids: (string | false | undefined)[]) => ids.filter(Boolean).join(" ") || undefined;
-
 function FieldError({ id, text }: { id: string; text?: string }) {
   if (!text) return null;
   return (
@@ -48,56 +46,19 @@ function useFocusFirstError(state: BodyFormState, fields: [Field, RefObject<HTML
   }, [state.at]);
 }
 
-export type BodyProfile = { targetDays: number; heightCm: number | null; reminder: boolean };
+export type BodyProfile = { heightCm: number | null; reminder: boolean };
 
-/** Meta de días, estatura y recordatorio. Campos controlados: React 19 no los vacía tras la acción. */
+/** Estatura y recordatorio. Campos controlados: React 19 no los vacía tras la acción. */
 export function ProfileForm({ initial }: { initial: BodyProfile }) {
   const [state, action, pending] = useActionState<BodyFormState, FormData>(saveBodyProfile, {});
-  const [target, setTarget] = useState(initial.targetDays);
   const [height, setHeight] = useState(initial.heightCm?.toString() ?? "");
   const [reminder, setReminder] = useState(initial.reminder);
   const id = useId();
-  const firstRadio = useRef<HTMLInputElement>(null);
   const heightRef = useRef<HTMLInputElement>(null);
-  useFocusFirstError(state, [
-    ["targetDays", firstRadio],
-    ["height", heightRef],
-  ]);
-  const targetErr = state.errors?.targetDays ? `${id}-target-err` : undefined;
+  useFocusFirstError(state, [["height", heightRef]]);
 
   return (
     <form action={action} className="flex flex-col gap-6">
-      <div>
-        <p id={`${id}-target-label`} className="text-base font-semibold">
-          Días activos por semana
-        </p>
-        <p id={`${id}-target-help`} className="mt-0.5 text-[13px] leading-[1.4] text-muted">
-          Tu meta de constancia: cuántos días a la semana quieres moverte.
-        </p>
-        <div role="radiogroup" aria-labelledby={`${id}-target-label`} className="mt-2 grid grid-cols-7 gap-1.5">
-          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-            <label
-              key={n}
-              className="flex h-11 cursor-pointer items-center justify-center rounded-xl border-[1.5px] border-line bg-white text-base font-semibold has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2"
-            >
-              <input
-                ref={n === 1 ? firstRadio : undefined}
-                type="radio"
-                name="targetDays"
-                value={n}
-                checked={target === n}
-                onChange={() => setTarget(n)}
-                aria-describedby={describedBy(`${id}-target-help`, targetErr)}
-                className="sr-only"
-              />
-              <span aria-hidden="true">{n}</span>
-              <span className="sr-only">{n === 1 ? "1 día" : `${n} días`}</span>
-            </label>
-          ))}
-        </div>
-        <FieldError id={`${id}-target-err`} text={state.errors?.targetDays} />
-      </div>
-
       <div>
         <label htmlFor={`${id}-height`} className="text-base font-semibold">
           Estatura (cm) <span className="font-normal text-muted">— opcional</span>

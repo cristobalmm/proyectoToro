@@ -1,6 +1,6 @@
 # ADR 0017 — Motor de planes v2: horarios, frecuencia, progresión y plan editable
 
-**Estado:** Propuesto (pendiente de revisión del dueño). Reemplaza partes de ADR 0011.
+**Estado:** Aceptado (8 dic 2026; incluye el +25% de la sesión larga). Reemplaza partes de ADR 0011.
 
 ## Contexto
 En v1 (ADR 0011), el motor rellena los días disponibles hasta juntar una meta de **minutos** (150).
@@ -59,6 +59,11 @@ te dice por qué es arriesgado y te ofrece una alternativa. Así el plan siempre
 ## Consecuencias
 - Se reemplaza el tope "+10% carga semanal" por el tope por sesión (F24). La carga semanal queda solo
   como métrica (ADR 0016), no como límite.
+- **Semana de examen (reemplaza esa fila de ADR 0012):** v1 bajaba la carga máxima de la semana (×0,7). Como v2 ya no
+  tiene carga máxima, una evaluación afecta solo a sus días: ese día y el anterior quedan sin sesión exigente
+  (y si la marcas como día cargado o sin entrenar, el plan lo respeta). La frecuencia no baja sola: si quieres
+  entrenar menos esa semana, lo ajustas tú (v2-5).
+- `getConstraints`/`applyCalendar` de v1 siguen como fuente de "qué días se puede"; su carga máxima no se usa.
 - Migración nueva: `profiles.focus_sport_id`, `planned_sessions.edited_by_user`, RPC de edición.
 - El formulario "Arma tu semana" cambia: "¿Cuándo podrías entrenar?", "¿Cuántos días a la semana?",
   "¿En qué deporte quieres progresar más?". La meta de días sale de "Tu cuerpo y tu meta".
