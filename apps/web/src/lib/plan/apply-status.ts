@@ -20,6 +20,8 @@ export function applyStatus(m: TodayModel, change: { id: string; status: Checkin
     : todaySessions.some((s) => s.status === "skipped")
       ? "missed"
       : "planned";
-  return { ...m, minutes, todaySessions, days: m.days.map((d) => (d.isToday ? { ...d, status: todayStatus } : d)) };
+  // La hoja del día lee sessionsByDay: se actualiza igual que todaySessions.
+  const sessionsByDay = { ...m.sessionsByDay, [m.today]: todaySessions };
+  return { ...m, minutes, todaySessions, sessionsByDay, days: m.days.map((d) => (d.isToday ? { ...d, status: todayStatus } : d)) };
 }
 

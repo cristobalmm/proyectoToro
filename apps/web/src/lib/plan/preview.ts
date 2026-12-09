@@ -43,7 +43,17 @@ export function previewModel(demo: "swimming" | "tennis"): { model: TodayModel; 
   };
   const d = demo === "tennis" ? tennis : swimming;
   return {
-    model: buildTodayModel({ weekStart: WEEK, today: TODAY, sportNames: NAMES, ...d, history: [...HISTORY, ...d.logs], targetDays: 3 }),
+    model: buildTodayModel({
+      weekStart: WEEK,
+      today: TODAY,
+      sportNames: NAMES,
+      ...d,
+      history: [...HISTORY, ...d.logs],
+      targetDays: 3,
+      // Solo para dibujar la edición en la vista previa: nunca se guarda (preview).
+      planId: "preview",
+      userSports: demo === "tennis" ? ["tennis", "swimming"] : ["swimming", "tennis"],
+    }),
     today: TODAY,
   };
 }

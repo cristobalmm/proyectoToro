@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveDayAdjustment, type DayAdjustState } from "@/app/actions/day-adjust";
 import { CHOICES, FACILITY_LABEL, type DayAdjustment, type DayChoice, type Facility } from "@/lib/plan/day-adjust";
+import type { SessionView } from "@/lib/plan/today-model";
 
 export type SheetDay = {
   date: string;
@@ -12,14 +13,36 @@ export type SheetDay = {
   canIncludePrevDay: boolean;
   /** Si el día ya tiene "Carga normal" por la evaluación de otro día, el nombre de ese día. */
   derivedFromLabel?: string;
+  /** Se puede ajustar (hoy en adelante). Los días pasados solo muestran sus sesiones para corregirlas. */
+  editable: boolean;
+  /** El día ya pasó. */
+  past: boolean;
+  sessions: SessionView[];
 };
+
+const INTENSITY_LABEL = { easy: "suave", moderate: "moderada", hard: "exigente" } as const;
+const STATUS_LABEL = { pending: "pendiente", done: "hecha", skipped: "no hecha", moved: "movida" } as const;
 
 /**
  * Hoja para ajustar un día (ADR 0014). Usa <dialog> nativo: atrapa el foco, se cierra con Escape
  * y devuelve el foco al día tocado. No es una alerta del navegador.
  * Se monta de nuevo por cada día (key en el padre): su estado nunca arrastra el de otro día.
  */
-export function DaySheet({ day, preview, onClose }: { day: SheetDay; preview: boolean; onClose: () => void }) {
+export function DaySheet({
+  day,
+  preview,
+  onClose,
+  onEditSession,
+  onAddSession,
+}: {
+  day: SheetDay;
+  preview: boolean;
+  onClose: () => void;
+  /** Abre la hoja de una sesión (editar, quitar). */
+  onEditSession?: (id: string) => void;
+  /** Abre la hoja para agregar una sesión ese día. */
+  onAddSession?: (date: string) => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, action, pending] = useActionState<DayAdjustState, FormData>(saveDayAdjustment, {});
   const [choice, setChoice] = useState<DayChoice>(day.adjustment?.choice ?? "none");
@@ -53,19 +76,71 @@ export function DaySheet({ day, preview, onClose }: { day: SheetDay; preview: bo
       // Si el navegador cierra el diálogo por su cuenta (p. ej. un segundo Escape), la app se entera.
       onClose={onClose}
       aria-labelledby="day-sheet-title"
-      aria-describedby="day-sheet-desc"
       className="m-0 mt-auto w-full max-w-none bg-transparent p-0 backdrop:bg-black/40"
     >
-      <form
-        action={action}
-        aria-busy={pending}
-        className="mx-auto max-w-[430px] rounded-t-[28px] bg-page px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-ink"
-      >
+      <div className="mx-auto max-h-[90dvh] max-w-[430px] overflow-y-auto rounded-t-[28px] bg-page px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-ink">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line" aria-hidden="true" />
         <h2 id="day-sheet-title" className="font-display text-[30px] font-extrabold leading-none">
           {day.title}
         </h2>
-        <p id="day-sheet-desc" className="mt-1.5 text-sm text-muted">
+
+        <section aria-labelledby="day-sessions-title" className="mt-4">
+          <h3 id="day-sessions-title" className="text-sm font-semibold text-muted">
+            {day.past ? "Lo de ese día (puedes corregirlo)" : "Sesiones"}
+          </h3>
+          {day.sessions.length === 0 ? (
+            <p className="mt-1 text-sm">{day.past ? "No había sesiones." : "Sin sesiones: es día de descanso."}</p>
+          ) : (
+            <ul className="mt-2 flex flex-col gap-2">
+              {day.sessions.map((s) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    onClick={() => onEditSession?.(s.id)}
+                    // Mientras se guarda el ajuste del día no se puede salir de la hoja: así siempre ves el resultado.
+                    disabled={pending || !onEditSession}
+                    className="flex min-h-12 w-full items-center justify-between gap-3 rounded-[14px] border-[1.5px] border-line bg-white px-3 py-2 text-left disabled:opacity-60"
+                  >
+                    <span>
+                      <span className="block font-semibold">{s.title}</span>
+                      <span className="block text-[13px] text-muted">
+                        {INTENSITY_LABEL[s.intensity]} · {STATUS_LABEL[s.status]}
+                        {s.editedByUser ? " · editada por ti" : ""}
+                      </span>
+                    </span>
+                    <span className="text-sm font-semibold" aria-hidden="true">
+                      Editar
+                    </span>
+                    <span className="sr-only">: editar</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {onAddSession && (
+            <button
+              type="button"
+              onClick={() => onAddSession(day.date)}
+              disabled={pending}
+              className="mt-2 h-11 w-full rounded-[14px] border-[1.5px] border-dashed border-ink text-sm font-semibold disabled:opacity-60"
+            >
+              {day.past ? "Registrar una sesión que hice" : "Agregar sesión"}
+            </button>
+          )}
+        </section>
+
+        {!day.editable ? (
+          <button
+            type="button"
+            onClick={close}
+            className="mt-5 h-[52px] w-full rounded-2xl border-[1.5px] border-line font-semibold"
+          >
+            Cerrar
+          </button>
+        ) : (
+      <form action={action} aria-busy={pending} className="mt-5 border-t border-line pt-4">
+        <h3 className="text-sm font-semibold text-muted">Ajuste del día</h3>
+        <p id="day-sheet-desc" className="mt-1 text-sm text-muted">
           Tu ajuste manda sobre lo que diga el calendario.
           {day.derivedFromLabel && ` Este día ya tiene “Carga normal” por tu ajuste del ${day.derivedFromLabel}; lo que elijas aquí manda.`}
         </p>
@@ -155,6 +230,8 @@ export function DaySheet({ day, preview, onClose }: { day: SheetDay; preview: bo
         </div>
         {preview && <p className="mt-2 text-center text-xs text-muted">Vista previa: no se guarda.</p>}
       </form>
+        )}
+      </div>
     </dialog>
   );
 }

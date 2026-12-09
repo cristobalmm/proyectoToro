@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, datesOfWeek } from "@coach/core";
-import { keptOnReplan, planEdit, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
+import { keptOnReplan, planEdit, REARRANGED_ON_EDIT, releasedNote, showsPlanNote, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
 
 // Semana: lunes 7 … domingo 13 de diciembre de 2026. Hoy: miércoles 9.
 const MON = "2026-12-07";
@@ -237,5 +237,31 @@ describe("planEdit — errores", () => {
   it("los errores de applyPlanEdit llegan en palabras", () => {
     const r = planEdit(state(), { kind: "update", sessionId: id(3), changes: { date: D(1) } }, [], PLAN);
     expect(r).toMatchObject({ kind: "error", message: expect.stringMatching(/pasada|no ha pasado/) });
+  });
+});
+
+describe("notas del plan en Hoy", () => {
+  it("se explica la adaptación diaria, una sesión tuya reemplazada y lo reacomodado al editar", () => {
+    expect(showsPlanNote("daily_adapt", "Reacomodé…")).toBe(true);
+    expect(showsPlanNote("calendar_changed", `${releasedNote(1)} Plan…`)).toBe(true);
+    expect(showsPlanNote("daily_adapt", `${releasedNote(2)} Plan…`)).toBe(true);
+    expect(showsPlanNote("user_edit", `${REARRANGED_ON_EDIT} Tu meta…`)).toBe(true);
+  });
+
+  it("lo que pediste tal cual no necesita nota", () => {
+    expect(showsPlanNote("user_edit", "Editaste tu semana. Tu meta de esta semana: 3 días.")).toBe(false);
+    expect(showsPlanNote("setup_changed", "Plan actualizado desde hoy por cambios en tu configuración: …")).toBe(false);
+    expect(showsPlanNote(null, null)).toBe(false);
+  });
+
+  it("la nota de sesiones reemplazadas usa singular y plural, y no existe sin sesiones", () => {
+    expect(releasedNote(0)).toBeNull();
+    expect(releasedNote(1)).toMatch(/^Una sesión que habías editado/);
+    expect(releasedNote(3)).toMatch(/^3 sesiones que habías editado/);
+  });
+
+  it("lo que reacomoda una edición empieza con la nota que reconoce Hoy", () => {
+    const r = save(planEdit(state(), { kind: "remove", sessionId: id(3), mode: "relocate" }, [], PLAN));
+    expect(showsPlanNote("user_edit", r.rpc.rationale)).toBe(true);
   });
 });
