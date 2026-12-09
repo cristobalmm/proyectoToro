@@ -1,7 +1,7 @@
 # ADR 0019 — Deportes nuevos: fútbol, trekking, gimnasio, trote y peso corporal
 
-**Estado:** Propuesto (9 dic 2026), pendiente de la revisión del dueño de la sección 6 de
-`docs/research/conocimiento-deportes.md`.
+**Estado:** Aceptado (9 dic 2026). El dueño aprobó la sección 6 de `docs/research/conocimiento-deportes.md`
+(fútbol suave = moderado; gimnasio moderado = 02052; tiempo del trekking obligatorio).
 
 ## Contexto
 La app tiene dos deportes completos (natación y tenis): catálogo con requisitos, MET con fuentes, tema visual

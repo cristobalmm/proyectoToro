@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatPace, loggedSummary, parseLogInput, swimPreview } from "./log-input";
+import { distanceField, formatPace, loggedSummary, parseLogInput, swimPreview } from "./log-input";
 
 describe("parseLogInput", () => {
   it("natación con distancia: no exige intensidad y no la guarda", () => {
     expect(parseLogInput({ sportId: "swimming", duration: "40", distance: "1500", intensity: "hard" })).toEqual({
       ok: true,
-      value: { sportId: "swimming", durationMin: 40, distanceM: 1500, intensity: null },
+      value: { sportId: "swimming", durationMin: 40, distanceM: 1500, elevationM: null, intensity: null },
     });
   });
 
@@ -47,5 +47,67 @@ describe("formato", () => {
     expect(swimPreview(40, 1500)).toEqual({ pace: "2:40", band: "ritmo tranquilo" });
     expect(swimPreview(40, 2000)).toEqual({ pace: "2:00", band: "ritmo medio" });
     expect(swimPreview(5, 10000)).toBeNull();
+  });
+});
+
+describe("parseLogInput — trote y trekking (ADR 0019)", () => {
+  it("trote: distancia en km (con coma o punto), guardada en metros, e intensidad", () => {
+    expect(parseLogInput({ sportId: "running", duration: "30", distance: "5,2", intensity: "moderate" })).toEqual({
+      ok: true,
+      value: { sportId: "running", durationMin: 30, distanceM: 5200, elevationM: null, intensity: "moderate" },
+    });
+    expect(parseLogInput({ sportId: "running", duration: "30", distance: "5.2", intensity: "moderate" })).toMatchObject({ ok: true, value: { distanceM: 5200 } });
+  });
+
+  it("trote: la distancia es opcional", () => {
+    expect(parseLogInput({ sportId: "running", duration: "30", distance: "", intensity: "easy" })).toMatchObject({ ok: true, value: { distanceM: null } });
+  });
+
+  it("trote: más de 25 km/h no calza con el tiempo", () => {
+    const r = parseLogInput({ sportId: "running", duration: "30", distance: "15", intensity: "hard" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.distance).toMatch(/25 km\/h/);
+  });
+
+  it("trekking: distancia y desnivel opcionales; el desnivel no puede superar la distancia", () => {
+    expect(parseLogInput({ sportId: "hiking", duration: "180", distance: "10", elevation: "500", intensity: "moderate" })).toEqual({
+      ok: true,
+      value: { sportId: "hiking", durationMin: 180, distanceM: 10000, elevationM: 500, intensity: "moderate" },
+    });
+    expect(parseLogInput({ sportId: "hiking", duration: "180", distance: "", elevation: "", intensity: "moderate" })).toMatchObject({
+      ok: true,
+      value: { distanceM: null, elevationM: null },
+    });
+    const r = parseLogInput({ sportId: "hiking", duration: "180", distance: "1", elevation: "2000", intensity: "moderate" });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(Object.keys(r.errors)).toEqual(["elevation"]);
+    expect(parseLogInput({ sportId: "hiking", duration: "180", distance: "", elevation: "-5", intensity: "easy" }).ok).toBe(false);
+    expect(parseLogInput({ sportId: "hiking", duration: "180", distance: "", elevation: "12,5", intensity: "easy" }).ok).toBe(false);
+  });
+
+  it("el desnivel se ignora fuera del trekking", () => {
+    expect(parseLogInput({ sportId: "running", duration: "30", distance: "", elevation: "300", intensity: "easy" })).toMatchObject({ ok: true, value: { elevationM: null } });
+  });
+
+  it("fútbol y gimnasio: solo tiempo e intensidad", () => {
+    expect(parseLogInput({ sportId: "football", duration: "90", distance: "8", intensity: "hard" })).toMatchObject({ ok: true, value: { distanceM: null, intensity: "hard" } });
+    expect(parseLogInput({ sportId: "gym", duration: "60", distance: "", intensity: null }).ok).toBe(false);
+  });
+});
+
+describe("distanceField", () => {
+  it("qué campo de distancia muestra cada deporte", () => {
+    expect(distanceField("swimming")).toEqual({ unit: "m", label: "Distancia (metros)", recommended: false });
+    expect(distanceField("running")).toEqual({ unit: "km", label: "Distancia (km)", recommended: true });
+    expect(distanceField("hiking")).toEqual({ unit: "km", label: "Distancia (km)", recommended: true });
+    expect(distanceField("tennis")).toBeNull();
+    expect(distanceField("gym")).toBeNull();
+  });
+});
+
+describe("loggedSummary — km y desnivel", () => {
+  it("trote y trekking en km, con ritmo o desnivel", () => {
+    expect(loggedSummary({ sportId: "running", durationMin: 30, distanceM: 5000 })).toBe("30 min · 5 km · 6:00/km");
+    expect(loggedSummary({ sportId: "hiking", durationMin: 180, distanceM: 10500, elevationM: 600 })).toBe("180 min · 10,5 km · 600 m de desnivel");
   });
 });

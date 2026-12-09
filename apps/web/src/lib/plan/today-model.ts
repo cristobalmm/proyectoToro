@@ -39,7 +39,13 @@ export type DayView = {
   /** Si ese día tiene un ajuste derivado de otro (la víspera de "Carga normal"), el día de origen. */
   derivedFrom?: string;
 };
-export type LoggedDetails = { durationMin: number; distanceM?: number | null; intensity?: PlannedSession["intensity"] | null };
+export type LoggedDetails = {
+  durationMin: number;
+  distanceM?: number | null;
+  /** Desnivel de subida (m), solo trekking. */
+  elevationM?: number | null;
+  intensity?: PlannedSession["intensity"] | null;
+};
 
 export type SessionView = {
   id: string;
@@ -191,6 +197,7 @@ export function buildTodayModel(input: {
             sportId: s.sportId,
             durationMin: logged?.durationMin ?? s.durationMin,
             ...(logged?.distanceM ? { distanceM: logged.distanceM } : {}),
+            ...(logged?.elevationM != null ? { elevationGainM: logged.elevationM } : {}),
             // Solo la intensidad registrada: si no hay, la tarjeta dice que usó "moderada" (no la planificada).
             ...(logged?.intensity ? { intensity: logged.intensity } : {}),
           },

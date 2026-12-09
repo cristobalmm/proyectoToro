@@ -14,6 +14,9 @@ const PREVIEW_CATALOG: CatalogSport[] = [
   { id: "tennis", name: "Tenis", requirements: ["court", "partner"], defaultDuration: 60 },
   { id: "running", name: "Trote", requirements: [], defaultDuration: 30 },
   { id: "bodyweight", name: "Peso corporal", requirements: [], defaultDuration: 25 },
+  { id: "football", name: "Fútbol", requirements: ["field", "partner"], defaultDuration: 90 },
+  { id: "hiking", name: "Trekking", requirements: [], defaultDuration: 120 },
+  { id: "gym", name: "Gimnasio", requirements: ["gym"], defaultDuration: 60 },
 ];
 
 const EMPTY: SetupInput = { targetDaysPerWeek: 3, focusSportId: null, sports: [], availability: [] };

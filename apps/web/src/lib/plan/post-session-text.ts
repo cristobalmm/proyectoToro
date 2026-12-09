@@ -14,8 +14,9 @@ export type CardView = {
 };
 
 const nf = new Intl.NumberFormat("es-CL");
+const kmf = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 2 });
 /** Artículo para "Qué trabaja la natación" / "el tenis". */
-const ARTICLE: Partial<Record<string, string>> = { swimming: "la", tennis: "el" };
+const ARTICLE: Partial<Record<string, string>> = { swimming: "la", tennis: "el", football: "el", hiking: "el", running: "el" };
 
 /** 155 → "2:35" (minutos:segundos por 100 m). */
 export function formatPace(secPer100m: number): string {
@@ -28,17 +29,34 @@ const BASIS_NOTE = {
   speed: "Según tu velocidad y tu peso. Tu ritmo promedio incluye las pausas, así que la estimación queda baja.",
   intensity: "Según la intensidad que registraste y tu peso.",
   default: "Con intensidad moderada (no registraste intensidad) y tu peso.",
+  runSpeed:
+    "Según tu velocidad y tu peso. Se usa la fila del Compendium que no supera tu velocidad, así que la estimación queda baja.",
+  grade: "Según la pendiente (desnivel ÷ distancia) y tu peso. La pendiente promedio incluye las bajadas, así que la estimación queda baja.",
 } as const;
 
 export function cardView(card: PostSessionCard, sportName: string): CardView {
   const sport = sportName.toLocaleLowerCase("es-CL");
-  const title = `${sportName}: ${card.durationMin} min${card.distanceM ? `, ${nf.format(card.distanceM)} m` : ""}`;
-  const pace = card.paceSecPer100m !== null ? `Ritmo: ${formatPace(card.paceSecPer100m)} /100 m` : null;
+  // Trote y trekking en km (ADR 0019); natación en metros.
+  const inKm = card.sportId === "running" || card.sportId === "hiking";
+  const distText = card.distanceM ? (inKm ? `${kmf.format(card.distanceM / 1000)} km` : `${nf.format(card.distanceM)} m`) : null;
+  const elevText = card.elevationGainM !== null ? `${nf.format(card.elevationGainM)} m de desnivel` : null;
+  const title = [`${sportName}: ${card.durationMin} min`, distText, elevText].filter(Boolean).join(", ");
+  const pace =
+    card.paceSecPer100m !== null
+      ? `Ritmo: ${formatPace(card.paceSecPer100m)} /100 m`
+      : card.paceSecPerKm !== null
+        ? `Ritmo: ${formatPace(card.paceSecPerKm)} /km`
+        : null;
 
   const e = card.energy;
   const energy =
     e.kind === "estimate"
-      ? { text: `≈ ${nf.format(e.kcal)} kcal (estimado)`, note: `${BASIS_NOTE[e.basis]} Es una estimación: tu gasto real puede ser distinto.`, addWeight: false }
+      ? {
+          text: `≈ ${nf.format(e.kcal)} kcal (estimado)`,
+          // La velocidad del trote se justifica distinto que la de natación (investigación §6.1).
+          note: `${BASIS_NOTE[e.basis === "speed" && card.sportId === "running" ? "runSpeed" : e.basis]} Es una estimación: tu gasto real puede ser distinto.`,
+          addWeight: false,
+        }
       : e.kind === "needs_weight"
         ? { text: "Energía estimada", note: "Registra tu peso para ver cuánta energía gastaste (estimado).", addWeight: true }
         : null;

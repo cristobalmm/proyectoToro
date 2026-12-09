@@ -3,7 +3,7 @@
  * Puro: sin I/O. Valores MET del 2024 Adult Compendium of Physical Activities (no se modifican ni promedian).
  */
 import { addDays, weekStartOf } from "./dates";
-import type { Intensity, ISODate, SessionLog } from "./types";
+import type { Intensity, ISODate, SessionLog, SportId } from "./types";
 
 export interface MetEntry {
   met: number;
@@ -17,7 +17,78 @@ export const MET_TABLE: Record<string, Record<Intensity, MetEntry>> = {
   tennis: { easy: { met: 4.5, code: "15685" }, moderate: { met: 6.8, code: "15675" }, hard: { met: 8.0, code: "15676" } },
   running: { easy: { met: 6.0, code: "12010" }, moderate: { met: 7.5, code: "12020" }, hard: { met: 9.3, code: "12050" } },
   bodyweight: { easy: { met: 2.8, code: "02024" }, moderate: { met: 3.8, code: "02022" }, hard: { met: 7.5, code: "02020" } },
+  // ADR 0019 (investigación §6.1). Fútbol: el Compendium solo distingue casual y competitivo.
+  football: { easy: { met: 7.0, code: "15610" }, moderate: { met: 7.0, code: "15610" }, hard: { met: 9.5, code: "15605" } },
+  hiking: { easy: { met: 3.8, code: "17081" }, moderate: { met: 5.3, code: "17082" }, hard: { met: 6.0, code: "17080" } },
+  gym: { easy: { met: 3.5, code: "02054" }, moderate: { met: 5.0, code: "02052" }, hard: { met: 6.0, code: "02050" } },
 };
+
+/**
+ * Trote con distancia: la velocidad (km/h) elige la fila de "correr a X mph" del Compendium más rápida que NO supere
+ * tu velocidad (conservador). Cortes convertidos desde mph (1 mph = 1,609 km/h), investigación §6.1.
+ */
+export const RUN_SPEED_BANDS: { minKmh: number; met: number; code: string }[] = [
+  { minKmh: 6.4, met: 6.5, code: "12028" },
+  { minKmh: 6.9, met: 7.8, code: "12029" },
+  { minKmh: 8.0, met: 8.5, code: "12030" },
+  { minKmh: 8.9, met: 9.0, code: "12045" },
+  { minKmh: 9.7, met: 9.3, code: "12050" },
+  { minKmh: 10.8, met: 10.5, code: "12060" },
+  { minKmh: 11.3, met: 11.0, code: "12070" },
+  { minKmh: 12.1, met: 11.8, code: "12080" },
+  { minKmh: 12.9, met: 12.0, code: "12090" },
+  { minKmh: 13.8, met: 12.5, code: "12100" },
+  { minKmh: 14.5, met: 13.0, code: "12110" },
+  { minKmh: 15.0, met: 14.8, code: "12115" },
+  { minKmh: 17.7, met: 16.8, code: "12130" },
+  { minKmh: 19.3, met: 18.5, code: "12132" },
+  { minKmh: 20.9, met: 19.8, code: "12134" },
+  { minKmh: 22.5, met: 23.0, code: "12135" },
+];
+
+/**
+ * Trekking con distancia y desnivel: la pendiente promedio (desnivel ÷ distancia) elige la fila de "subir cerros sin
+ * carga" (investigación §6.1). Incluye las bajadas, así que la estimación queda baja (conservadora).
+ */
+export const HIKE_GRADE_BANDS: { maxGradePct: number; met: number; code: string }[] = [
+  { maxGradePct: 5, met: 5.3, code: "17034" },
+  { maxGradePct: 10, met: 7.0, code: "17035" },
+  { maxGradePct: 20, met: 8.8, code: "17036" },
+  { maxGradePct: Number.POSITIVE_INFINITY, met: 8.5, code: "17038" },
+];
+
+/** Velocidad máxima creíble trotando (km/h); más es un error de ingreso. Igual que la base (0016). */
+export const MAX_RUN_KMH = 25;
+/** Velocidad máxima creíble de trekking (km/h). */
+const MAX_HIKE_KMH = 15;
+/** Distancia máxima creíble de una sesión de trote o trekking (m). */
+const MAX_LAND_DISTANCE_M = 100000;
+/** Desnivel máximo creíble de una sesión de trekking (m). Igual que la base (0016). */
+export const MAX_ELEVATION_GAIN_M = 9000;
+
+/** ¿Esa distancia es creíble para ese deporte y ese tiempo? Solo natación, trote y trekking registran distancia. */
+export function distancePlausible(sportId: SportId, distanceM: number, durationMin: number): boolean {
+  if (![distanceM, durationMin].every(Number.isFinite) || distanceM <= 0 || durationMin <= 0) return false;
+  // Comparaciones sin divisiones (como log_distance_ok en la base): 25 km/h justos no se rechazan por redondeo.
+  const withinKmh = (max: number) => distanceM * 60 <= max * 1000 * durationMin;
+  if (sportId === "swimming") return distanceM <= MAX_SWIM_DISTANCE_M && distanceM <= MAX_SWIM_M_PER_MIN * durationMin;
+  if (sportId === "running") return distanceM <= MAX_LAND_DISTANCE_M && withinKmh(MAX_RUN_KMH);
+  if (sportId === "hiking") return distanceM <= MAX_LAND_DISTANCE_M && withinKmh(MAX_HIKE_KMH);
+  return false;
+}
+
+/** ¿Desnivel creíble? Entero entre 0 y 9.000 m y, si hay distancia, no mayor que ella (pendiente ≤ 100%). */
+export function elevationPlausible(elevationGainM: number, distanceM: number | null): boolean {
+  if (!Number.isInteger(elevationGainM) || elevationGainM < 0 || elevationGainM > MAX_ELEVATION_GAIN_M) return false;
+  return distanceM === null || elevationGainM <= distanceM;
+}
+
+/** Velocidad trotando: km/h y segundos por km. null si no es creíble. */
+export function runSpeed(distanceM: number, durationMin: number): { kmh: number; secPerKm: number } | null {
+  if (![distanceM, durationMin].every(Number.isFinite) || distanceM <= 0 || durationMin <= 0) return null;
+  if (distanceM * 60 > MAX_RUN_KMH * 1000 * durationMin) return null;
+  return { kmh: (distanceM * 60) / (1000 * durationMin), secPerKm: (durationMin * 60 * 1000) / distanceM };
+}
 
 /**
  * Natación con distancia: el MET sale de la velocidad (m/min), por tramos de las filas de crol del Compendium.
@@ -65,8 +136,11 @@ function validIntensity(x: unknown): x is Intensity {
 }
 
 export interface SessionMet extends MetEntry {
-  /** De dónde salió: velocidad (natación con distancia), intensidad registrada, o moderado por defecto. */
-  basis: "speed" | "intensity" | "default";
+  /**
+   * De dónde salió: velocidad (natación o trote con distancia), pendiente (trekking con distancia y desnivel),
+   * intensidad registrada, o moderado por defecto.
+   */
+  basis: "speed" | "grade" | "intensity" | "default";
 }
 
 export function swimPace(distanceM: number, durationMin: number): { mPerMin: number; secPer100m: number } | null {
@@ -76,9 +150,29 @@ export function swimPace(distanceM: number, durationMin: number): { mPerMin: num
   return { mPerMin, secPer100m: (durationMin * 60 * 100) / distanceM };
 }
 
-export function sessionMet(log: Pick<SessionLog, "sportId" | "durationMin" | "distanceM" | "intensity">): SessionMet | null {
+export function sessionMet(
+  log: Pick<SessionLog, "sportId" | "durationMin" | "distanceM" | "intensity" | "elevationGainM">,
+): SessionMet | null {
   const table = MET_TABLE[log.sportId];
   if (!table) return null;
+  // Trote con distancia: la fila más rápida que no supere tu velocidad (bajo 6,4 km/h, la intensidad).
+  if (log.sportId === "running" && log.distanceM !== undefined) {
+    const sp = runSpeed(log.distanceM, log.durationMin);
+    const band = sp ? RUN_SPEED_BANDS.filter((b) => b.minKmh <= sp.kmh).at(-1) : undefined;
+    if (band && distancePlausible("running", log.distanceM, log.durationMin)) return { met: band.met, code: band.code, basis: "speed" };
+  }
+  // Trekking con distancia y desnivel: la pendiente promedio elige la fila de "subir cerros".
+  if (
+    log.sportId === "hiking" &&
+    log.distanceM !== undefined &&
+    log.elevationGainM !== undefined &&
+    distancePlausible("hiking", log.distanceM, log.durationMin) &&
+    elevationPlausible(log.elevationGainM, log.distanceM)
+  ) {
+    const grade = (log.elevationGainM / log.distanceM) * 100;
+    const band = HIKE_GRADE_BANDS.find((b) => grade <= b.maxGradePct)!;
+    return { met: band.met, code: band.code, basis: "grade" };
+  }
   if (log.sportId === "swimming" && log.distanceM !== undefined) {
     const pace = swimPace(log.distanceM, log.durationMin);
     if (pace) {

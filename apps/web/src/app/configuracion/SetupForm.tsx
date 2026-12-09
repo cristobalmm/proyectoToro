@@ -26,7 +26,13 @@ const PARTS: { id: DayPart; label: string; hint: string }[] = [
 
 function requirementText(reqs: string[]): string {
   if (reqs.length === 0) return "Lo puedes hacer en cualquier lugar";
-  const names: Record<string, string> = { pool: "piscina", court: "cancha", partner: "compañero" };
+  const names: Record<string, string> = {
+    pool: "piscina",
+    court: "cancha de tenis",
+    field: "cancha de fútbol",
+    gym: "gimnasio",
+    partner: "compañero",
+  };
   const list = reqs.map((r) => names[r] ?? r);
   return `Necesita ${list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]}`;
 }

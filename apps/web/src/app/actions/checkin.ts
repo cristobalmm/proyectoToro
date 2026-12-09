@@ -22,7 +22,12 @@ export async function setSessionStatus(sessionId: string, status: CheckinStatus)
   return {};
 }
 
-export type CompleteState = { ok?: boolean; errors?: Partial<Record<"duration" | "distance" | "intensity", string>>; formError?: string; at?: number };
+export type CompleteState = {
+  ok?: boolean;
+  errors?: Partial<Record<"duration" | "distance" | "elevation" | "intensity", string>>;
+  formError?: string;
+  at?: number;
+};
 
 /**
  * Registra una sesión como hecha CON sus detalles (ADR 0016). Valida igual que la base (`complete_session`),
@@ -43,6 +48,7 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
     sportId: session.sport_id as string,
     duration: formData.get("duration"),
     distance: formData.get("distance"),
+    elevation: formData.get("elevation"),
     intensity: formData.get("intensity"),
   });
   if (!input.ok) return { errors: input.errors, at };
@@ -51,6 +57,8 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
     p_session: sessionId,
     p_duration: input.value.durationMin,
     p_distance: input.value.distanceM,
+    // Solo se envía si hay desnivel: así la llamada es igual a la de antes para los demás deportes.
+    ...(input.value.elevationM !== null ? { p_elevation: input.value.elevationM } : {}),
     p_intensity: input.value.intensity,
   });
   if (error) {

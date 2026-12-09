@@ -231,7 +231,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
               </div>
               <p className="mb-3.5 mt-1 text-sm text-card-text">
                 {s.status === "done"
-                  ? `Registrado: ${loggedSummary(s.logged ?? { durationMin: s.durationMin })}.`
+                  ? `Registrado: ${loggedSummary({ sportId: s.sportId, ...(s.logged ?? { durationMin: s.durationMin }) })}.`
                   : s.status === "skipped"
                     ? "Quedó como no hecha."
                     : "Planificada para hoy."}
