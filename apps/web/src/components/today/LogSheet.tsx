@@ -5,6 +5,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { completeSession, type CompleteState } from "@/app/actions/checkin";
 import { LEVELS, parseLogInput, swimPreview } from "@/lib/plan/log-input";
 import type { LoggedDetails, SessionView } from "@/lib/plan/today-model";
+import { saveFailure } from "@/lib/save-failure";
 
 type Props = {
   session: SessionView;
@@ -27,8 +28,9 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, 
   const [state, action, pending] = useActionState<CompleteState, FormData>(async (prev, fd) => {
     try {
       return await completeSession(prev, fd);
-    } catch {
-      return { formError: "No hay conexión. Lo que escribiste sigue aquí: inténtalo de nuevo.", at: Date.now() };
+    } catch (e) {
+      // Lo que escribiste sigue en la hoja; una redirección (sesión vencida) se deja pasar.
+      return { formError: saveFailure(e).message, at: Date.now() };
     }
   }, {});
   const [previewErrors, setPreviewErrors] = useState<CompleteState["errors"]>(undefined);

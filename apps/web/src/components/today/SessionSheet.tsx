@@ -6,6 +6,7 @@ import { RULES, type SessionChanges } from "@coach/core";
 import { editPlan } from "@/app/actions/plan-edit";
 import { longDateEs } from "@/lib/plan/dates";
 import { STALE } from "@/lib/plan/edit-flow";
+import { saveFailure } from "@/lib/save-failure";
 import {
   addGoalText,
   alternativeLabel,
@@ -46,6 +47,7 @@ const INTENSITIES: { value: Intensity; label: string; help: string }[] = [
 ];
 const STATUS_LABEL: Record<Status, string> = { pending: "Pendiente", done: "La hice", skipped: "No la hice", moved: "Movida" };
 const MAX_MIN = RULES.maxSessionMinutes;
+
 
 /**
  * Hoja para editar una sesión de tu plan, quitarla o agregar una (ADR 0018). Usa <dialog> nativo, como la hoja
@@ -127,7 +129,16 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
       return;
     }
     startTransition(async () => {
-      const r = await editPlan(req, planId, accepted);
+      // Si la acción falla (sin conexión, o un deploy nuevo mientras la app estaba abierta), se dice aquí: no se
+      // rompe la pantalla y lo que elegiste sigue en la hoja.
+      let r: Awaited<ReturnType<typeof editPlan>>;
+      try {
+        r = await editPlan(req, planId, accepted);
+      } catch (e) {
+        // Se queda en el paso actual (formulario, confirmación o quitar): su región aria-live lo anuncia.
+        setError(saveFailure(e).message);
+        return;
+      }
       if (r.status === "saved") {
         onClose(r.notices.length ? `Guardado. ${r.notices.join(" ")}` : "Guardado. Tu plan ya está actualizado.");
       } else if (r.status === "needs_confirmation") {

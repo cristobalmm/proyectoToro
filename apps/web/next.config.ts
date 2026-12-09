@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // Los paquetes del monorepo se publican como TypeScript fuente: Next los compila.
   transpilePackages: ["@coach/core", "@coach/agent"],
+  // Versión de este deploy (commit), para el aviso de versión nueva (UpdatePrompt + /api/version).
+  env: { NEXT_PUBLIC_BUILD_SHA: process.env.VERCEL_GIT_COMMIT_SHA ?? "dev" },
   experimental: {
     // Volver a una pestaña ya visitada en los últimos 30 s es instantáneo (no se pide de nuevo al servidor).
     // Guardar algo (server actions con revalidatePath) invalida este caché: nunca se ve un dato viejo tuyo.

@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { saveDayAdjustment, type DayAdjustState } from "@/app/actions/day-adjust";
 import { CHOICES, FACILITY_LABEL, type DayAdjustment, type DayChoice, type Facility } from "@/lib/plan/day-adjust";
 import type { CardView } from "@/lib/plan/post-session-text";
+import { saveFailure } from "@/lib/save-failure";
 import type { SessionView } from "@/lib/plan/today-model";
 
 export type SheetDay = {
@@ -51,7 +52,14 @@ export function DaySheet({
   cards?: Record<string, CardView>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  const [state, action, pending] = useActionState<DayAdjustState, FormData>(saveDayAdjustment, {});
+  // Igual que LogSheet: si la acción falla (sin conexión o un deploy nuevo), se dice en la hoja en vez de romper Hoy.
+  const [state, action, pending] = useActionState<DayAdjustState, FormData>(async (prev, fd) => {
+    try {
+      return await saveDayAdjustment(prev, fd);
+    } catch (e) {
+      return { error: saveFailure(e).message, at: Date.now() };
+    }
+  }, {});
   const [choice, setChoice] = useState<DayChoice>(day.adjustment?.choice ?? "none");
   const [facilities, setFacilities] = useState<Facility[]>(day.adjustment?.facilities ?? []);
   // La víspera parte marcada, salvo que el ajuste guardado ya sea "Carga normal" sin ella.
