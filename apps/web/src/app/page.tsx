@@ -41,7 +41,7 @@ export default async function Home({ searchParams }: Props) {
 
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, weekly_minutes_goal, timezone, setup_completed_at, target_days_per_week, weigh_reminder")
+    .select("display_name, timezone, setup_completed_at, target_days_per_week, weigh_reminder")
     .eq("id", user.id)
     .single();
   if (!profile) return <ErrorState message="No se pudo cargar tu perfil. Recarga la página." />;
@@ -147,7 +147,7 @@ export default async function Home({ searchParams }: Props) {
 
   const { byDay, derivedFrom } = adjustmentsOfWeek((adjustRes.data ?? []) as StoredRow[]);
   const model = buildTodayModel({
-    weekStart, today, goal: profile.weekly_minutes_goal, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
+    weekStart, today, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
     targetDays: profile.target_days_per_week ?? 3,
     history,
     todayOutsidePlan,

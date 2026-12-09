@@ -14,7 +14,8 @@ replanifica según cumplimiento. Lee `docs/ARCHITECTURE.md` antes de cambios gra
 
 ## Reglas del proyecto
 - Costo cero: nada que cobre por uso (ADR 0015). La app debe funcionar completa sin el agente.
-- Un plan SOLO se guarda si pasa `validatePlan()` de `@coach/core`. Sin excepciones.
+- Un plan SOLO se guarda si pasa `validatePlanV2()` de `@coach/core` sin bloqueos ni advertencias (ADR 0017 §3).
+  Las advertencias solo las puede aceptar el usuario al editar; el motor nunca las genera.
 - Toda lógica numérica (carga, progresión, métricas) va en `packages/core` con tests.
 - El agente nunca recibe la secret key de Supabase ni escribe a DB directamente: usa handlers.
 - Textos de UI y respuestas del agente: español de Chile.

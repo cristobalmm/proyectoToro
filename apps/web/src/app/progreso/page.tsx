@@ -1,7 +1,9 @@
 import {
   addDays,
+  consistencyStreak,
+  isValidLog,
   dominantSportInRange,
-  goalStreak,
+  MAX_STREAK_WEEKS,
   personalRecords,
   progressSummary,
   weekStartOf,
@@ -19,6 +21,8 @@ import { ProgressView } from "./ProgressView";
 export const metadata = { title: "Progreso — proyectoToro" };
 
 const WEEKS = 8;
+/** Filas máximas por consulta (PostgREST corta en 1000 por defecto si no se pide otra cosa). */
+const ROWS = 5000;
 const NAMES = { swimming: "Natación", tennis: "Tenis", running: "Trote", bodyweight: "Peso corporal" };
 
 /** Datos de ejemplo para la vista previa sin Supabase. */
@@ -36,8 +40,9 @@ function previewLogs(): SessionLog[] {
 export default async function ProgressPage() {
   let today = "2026-12-04";
   let logs: SessionLog[];
-  let goal = 150;
-  let goals: Record<string, number> = {};
+  let targetDays = 3;
+  let recordLogs: SessionLog[] | null = null;
+  let firstActivity: string | undefined;
   let sportNames: Record<string, string> = NAMES;
   const preview = !isSupabaseConfigured();
 
@@ -52,7 +57,7 @@ export default async function ProgressPage() {
 
     const { data: profile, error: profileError } = await supabase
       .from("profiles")
-      .select("weekly_minutes_goal, timezone, setup_completed_at")
+      .select("target_days_per_week, timezone, setup_completed_at")
       .eq("id", user.id)
       .single();
     if (profileError || !profile) {
@@ -61,26 +66,53 @@ export default async function ProgressPage() {
     }
     if (!profile.setup_completed_at) redirect("/configuracion");
     today = todayIn(profile.timezone);
-    goal = profile.weekly_minutes_goal;
+    targetDays = profile.target_days_per_week ?? 3;
 
-    // RLS: solo filas del usuario. Todo el historial para las marcas; 8 semanas para el gráfico.
-    const [logsRes, plansRes, sportsRes] = await Promise.all([
-      supabase.from("session_logs").select("date, sport_id, duration_min").lte("date", today).order("date"),
-      supabase.from("weekly_plans").select("week_start, target_minutes").eq("is_current", true).gte("week_start", addDays(weekStartOf(today), -7 * WEEKS)),
+    // RLS: solo filas del usuario.
+    // - Gráfico y racha: las últimas 53 semanas, de la más nueva a la más antigua (igual que Hoy), así nunca se
+    //   pierden los registros recientes si hay muchos.
+    // - Primera actividad válida: una fila aparte (para no marcar como "fallidas" semanas antes de empezar).
+    // - Marcas: todo el historial, hasta ROWS filas recientes.
+    const toLog = (l: { date: string; sport_id: string; duration_min: number }): SessionLog => ({
+      date: l.date, sportId: l.sport_id, durationMin: l.duration_min, source: "tap",
+    });
+    const [recentRes, firstRes, allRes, sportsRes] = await Promise.all([
+      supabase
+        .from("session_logs")
+        .select("date, sport_id, duration_min")
+        .gte("date", addDays(weekStartOf(today), -7 * 53))
+        .lte("date", today)
+        .order("date", { ascending: false })
+        .limit(ROWS),
+      supabase
+        .from("session_logs")
+        .select("date")
+        .gt("duration_min", 0)
+        .lte("duration_min", 600)
+        .lte("date", today)
+        .order("date")
+        .limit(1)
+        .maybeSingle(),
+      supabase.from("session_logs").select("date, sport_id, duration_min").lte("date", today).order("date", { ascending: false }).limit(ROWS),
       supabase.from("sports").select("id, name"),
     ]);
-    if (logsRes.error || plansRes.error || sportsRes.error) {
-      console.error("[progreso]", logsRes.error ?? plansRes.error ?? sportsRes.error);
+    if (recentRes.error || firstRes.error || allRes.error || sportsRes.error) {
+      console.error("[progreso]", recentRes.error ?? firstRes.error ?? allRes.error ?? sportsRes.error);
       return <LoadError />;
     }
-    logs = (logsRes.data ?? []).map((l) => ({ date: l.date, sportId: l.sport_id, durationMin: l.duration_min, source: "tap" }));
-    goals = Object.fromEntries((plansRes.data ?? []).map((p) => [p.week_start, p.target_minutes]));
+    if ((recentRes.data?.length ?? 0) >= ROWS || (allRes.data?.length ?? 0) >= ROWS) {
+      console.warn("[progreso] historial truncado: las marcas o la racha pueden quedar incompletas");
+    }
+    logs = (recentRes.data ?? []).map(toLog);
+    recordLogs = (allRes.data ?? []).map(toLog);
+    firstActivity = firstRes.data?.date ?? undefined;
     sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
   }
 
-  const firstActivity = logs[0]?.date;
-  const weeks = weeklyProgress(logs, today, goals, WEEKS, goal, firstActivity);
-  const summary = progressSummary(weeks, logs.length > 0);
+  const all = recordLogs ?? logs;
+  // Sin la consulta aparte (vista previa), weeklyProgress toma el primer registro válido que recibe.
+  const weeks = weeklyProgress(logs, today, targetDays, WEEKS, firstActivity);
+  const summary = progressSummary(weeks, all.some(isValidLog));
   // Tema: el deporte con más minutos en la ventana que se muestra.
   const theme = themeFor(dominantSportInRange(logs, weeks[0]!.weekStart, today));
 
@@ -90,9 +122,10 @@ export default async function ProgressPage() {
       headline={progressHeadline(summary, WEEKS)}
       weeks={weeks}
       summary={summary}
-      streak={goalStreak(weeks)}
-      records={personalRecords(logs)}
-      goal={goal}
+      // La misma racha que la lámina de Constancia en Hoy (hasta 52 semanas, no solo las 8 que se muestran).
+      streak={consistencyStreak(logs, today, targetDays, MAX_STREAK_WEEKS)}
+      records={personalRecords(all)}
+      targetDays={targetDays}
       sportNames={sportNames}
       preview={preview}
     />

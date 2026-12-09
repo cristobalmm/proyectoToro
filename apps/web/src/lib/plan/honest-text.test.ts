@@ -10,7 +10,7 @@ const row = (id: string, date: string, status: PlanSessionRow["status"]): PlanSe
 });
 const log = (date: string): SessionLog => ({ date, sportId: "swimming", durationMin: 45, source: "tap" });
 const model = (sessions: PlanSessionRow[], history: SessionLog[], targetDays = 3) =>
-  buildTodayModel({ weekStart: WEEK, today: TODAY, goal: 150, sessions, logs: history, history, sportNames: {}, targetDays });
+  buildTodayModel({ weekStart: WEEK, today: TODAY, sessions, logs: history, history, sportNames: {}, targetDays });
 
 describe("texto honesto de constancia", () => {
   it("alcanzable: dice cuántos días faltan y si hay margen", () => {
@@ -52,7 +52,7 @@ describe("texto honesto — revisión", () => {
 
   it("el domingo sí habla en pasado", () => {
     const m = buildTodayModel({
-      weekStart: WEEK, today: "2026-12-13", goal: 150, sportNames: {}, targetDays: 3,
+      weekStart: WEEK, today: "2026-12-13", sportNames: {}, targetDays: 3,
       sessions: [row("a", "2026-12-07", "done")], logs: [log("2026-12-07")], history: [log("2026-12-07")],
     });
     expect(honestText(m)).toBe("Terminaste la semana con 1 de 3 días: te faltaron 2 días.");
@@ -65,7 +65,7 @@ describe("texto honesto — revisión", () => {
 
   it("un registro de hoy fuera del plan cuenta el día de hoy", () => {
     const m = buildTodayModel({
-      weekStart: WEEK, today: TODAY, goal: 150, sportNames: {}, targetDays: 3, todayOutsidePlan: true,
+      weekStart: WEEK, today: TODAY, sportNames: {}, targetDays: 3, todayOutsidePlan: true,
       sessions: [row("t", TODAY, "pending"), row("f", "2026-12-11", "pending")], logs: [log(TODAY)], history: [log(TODAY)],
     });
     expect(consistencyNow(m)).toMatchObject({ activeDays: 1, remainingDays: 1 });

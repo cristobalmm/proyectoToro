@@ -12,7 +12,8 @@ type Props = {
   summary: ProgressOverview;
   streak: number;
   records: PersonalRecords;
-  goal: number;
+  /** Meta actual de días por semana (la de "Arma tu semana"). */
+  targetDays: number;
   sportNames: Record<string, string>;
   preview?: boolean;
 };
@@ -27,11 +28,14 @@ const shortDate = (iso: string) =>
 const BAR_MET = "#17708f";
 const BAR_NOT_MET = "#4691ab";
 
-export function ProgressView({ theme, headline, weeks, summary, streak, records, goal, sportNames, preview = false }: Props) {
+const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
+
+export function ProgressView({ theme, headline, weeks, summary, streak, records, targetDays, sportNames, preview = false }: Props) {
   const [selected, setSelected] = useState(weeks.length - 1);
-  // Escala: considera la meta de CADA semana (pudo cambiar) y los minutos.
-  const max = Math.max(goal, ...weeks.map((w) => w.goal), ...weeks.map((w) => w.minutes)) * 1.15;
-  const yOf = (minutes: number) => CHART_H - (minutes / max) * CHART_H;
+  // Escala fija (7 días + un poco de aire para la boya): una semana completa siempre se ve igual de alta.
+  const MAX_DAYS = 7.5;
+  const yOf = (d: number) => CHART_H - (d / MAX_DAYS) * CHART_H;
+  const lineDays = Math.min(7, Math.max(1, targetDays));
   const sel = weeks[selected]!;
 
   return (
@@ -42,18 +46,25 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
           <p className="mt-2.5 text-[15px] leading-[1.45]">{headline}</p>
         </header>
 
-        {/* Minutos por semana: columnas de agua */}
-        <section className="surface-tiles mx-6 mt-5 rounded-[24px] border-[5px] border-white px-3.5 pb-3 pt-4 shadow-[0_0_0_1.5px_#cfe0e4]" aria-labelledby="weeks-title">
+        {/* Días entrenados por semana: columnas de agua (misma definición que Constancia en Hoy) */}
+        <section
+          className="surface-tiles mx-6 mt-5 rounded-[24px] border-[5px] border-white px-3.5 pb-3 pt-4 shadow-[0_0_0_1.5px_#cfe0e4]"
+          aria-labelledby="weeks-title"
+          aria-describedby="weeks-note"
+        >
           <div className="flex items-baseline justify-between text-[#0b3a53]">
-            <h2 id="weeks-title" className="text-[15px] font-semibold">Minutos por semana</h2>
-            <p className="font-display text-[26px] font-extrabold">{sel.minutes} min</p>
+            <h2 id="weeks-title" className="text-[15px] font-semibold">Días entrenados por semana</h2>
+            <p className="font-display text-[26px] font-extrabold">
+              {sel.activeDays} de {sel.target}
+              <span className="sr-only"> días entrenados</span>
+            </p>
           </div>
           <p className="text-right text-[13px] text-[#3e6578]">
-            {sel.inProgress ? "Esta semana, en curso" : `Semana del ${shortDate(sel.weekStart)}`}, meta {sel.goal}
+            {sel.inProgress ? "Esta semana, en curso" : `Semana del ${shortDate(sel.weekStart)}`} · {sel.minutes} min
           </p>
           <div className="relative mt-2" style={{ height: CHART_H }}>
-            {/* Corchera = meta actual */}
-            <div className="pointer-events-none absolute inset-x-0 z-[1] flex h-2 gap-0.5" style={{ top: yOf(goal) - 4 }} aria-hidden="true">
+            {/* Corchera = meta de días */}
+            <div className="pointer-events-none absolute inset-x-0 z-[1] flex h-2 gap-0.5" style={{ top: yOf(lineDays) - 4 }} aria-hidden="true">
               {Array.from({ length: 16 }, (_, i) => (
                 <span key={i} className={`flex-1 rounded-full ${i % 4 === 0 ? "bg-buoy" : "bg-white"}`} />
               ))}
@@ -64,19 +75,13 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
                   key={w.weekStart}
                   type="button"
                   onClick={() => setSelected(i)}
-                  aria-label={`${w.inProgress ? "Esta semana" : `Semana del ${shortDate(w.weekStart)}`}: ${w.minutes} de ${w.goal} minutos, ${
-                    w.met ? "meta cumplida" : w.inProgress ? "en curso" : "meta no cumplida"
-                  }`}
+                  aria-label={`${w.inProgress ? "Esta semana" : `Semana del ${shortDate(w.weekStart)}`}: ${w.activeDays} de ${days(w.target)} entrenados, ${w.minutes} minutos, ${w.met ? "meta cumplida" : w.inProgress ? "en curso" : w.beforeStart ? "antes de empezar" : "meta no cumplida"}`}
                   aria-pressed={i === selected}
                   className={`relative flex h-full items-end rounded-[10px] ${i === selected ? "outline outline-2 outline-offset-2 outline-[#0b3a53]" : ""}`}
                 >
-                  {/* Meta de esa semana, si distinta de la actual */}
-                  {w.goal !== goal && (
-                    <span className="absolute inset-x-1 h-0.5 bg-[#0b3a53]/60" style={{ top: yOf(w.goal) }} aria-hidden="true" />
-                  )}
                   <span
-                    className="relative block w-full rounded-t-[10px] rounded-b-[4px] transition-[height] duration-500"
-                    style={{ height: Math.max(6, (w.minutes / max) * CHART_H), backgroundColor: w.met ? BAR_MET : BAR_NOT_MET }}
+                    className="relative block w-full rounded-t-[10px] rounded-b-[4px] transition-[height] duration-500 motion-reduce:transition-none"
+                    style={{ height: Math.max(6, (w.activeDays / MAX_DAYS) * CHART_H), backgroundColor: w.met ? BAR_MET : BAR_NOT_MET }}
                   >
                     {/* Marca que no depende del color: boya amarilla en las semanas cumplidas */}
                     {w.met && <span className="absolute -top-1.5 left-1/2 size-3 -translate-x-1/2 rounded-full border-2 border-[#c98f12] bg-achievement" aria-hidden="true" />}
@@ -90,6 +95,10 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
               <span key={w.weekStart}>{w.inProgress ? "Actual" : tinyDate(w.weekStart)}</span>
             ))}
           </div>
+          <p id="weeks-note" className="mt-2 text-[12px] leading-[1.4] text-[#3e6578]">
+            La línea marca tu meta actual ({days(targetDays)}). Las semanas pasadas también se miden con esa meta, aunque
+            antes tuvieras otra.
+          </p>
         </section>
 
         {/* Semanas cumplidas: boyas */}
@@ -97,7 +106,7 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
           <div className="flex items-baseline justify-between">
             <h2 id="streak-title" className="text-[15px] font-semibold">Semanas cumplidas</h2>
             <p className="text-[13px] text-muted">
-              {summary.metCount} de {summary.completedWeeks}, racha de {streak}
+              {summary.metCount} de {summary.completedWeeks}, racha de {streak} {streak === 1 ? "semana" : "semanas"}
             </p>
           </div>
           <div className="mt-2.5 flex gap-1.5" aria-hidden="true">
