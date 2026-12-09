@@ -95,3 +95,13 @@ Mensajes en español de Chile, con el día de la semana ("El martes 8…") y exp
 (p. ej., el aviso de aumento brusco dice que la evidencia es de corredores).
 Contexto inválido: el validador bloquea (`invalid_context`) y el generador no produce nada. Intensidades se validan con
 `Object.hasOwn` (no `in`, que acepta claves heredadas como "constructor").
+
+## `adaptCheck(input)` (paso v2-4)
+`{ planDay, today, sessions, trainedDates } → { adapt, reasons: ("missed" | "extra_day")[] }`
+- No adapta si alguna fecha es inválida o `planDay ≥ today` (como máximo una vez al día).
+- Ventana `[planDay, today)`.
+- `missed`: sesión `pending` o `skipped` en la ventana, en un día **sin** registro válido.
+- `extra_day`: día de la ventana con registro válido y sin sesión `done` ni `pending`.
+- Orden fijo: `missed` antes que `extra_day`. `moved` se ignora.
+- Con `weekStart`, la ventana empieza en `max(planDay, weekStart)`.
+- Una sesión `moved` no cubre su día. Hacer la sesión del miércoles el martes da `extra_day` el martes (es cierto).

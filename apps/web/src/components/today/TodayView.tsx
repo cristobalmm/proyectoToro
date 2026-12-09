@@ -23,6 +23,8 @@ type Props = {
   preview?: boolean;
   /** Tarjeta "Toca pesarte" (solo cuando corresponde). */
   notice?: ReactNode;
+  /** Por qué cambió el plan hoy (adaptación diaria), si cambió. */
+  planNote?: string | null;
 };
 
 const DOT: Record<DayStatus, string> = {
@@ -39,7 +41,7 @@ const DAY_LABEL: Record<DayStatus, string> = {
   rest: "descanso",
 };
 
-export function TodayView({ model, dateLabel, account, preview = false, notice }: Props) {
+export function TodayView({ model, dateLabel, account, preview = false, notice, planNote }: Props) {
   const [localModel, setLocalModel] = useState(model);
   const [optimistic, addOptimistic] = useOptimistic(model, applyStatus);
   const [, startTransition] = useTransition();
@@ -102,6 +104,13 @@ export function TodayView({ model, dateLabel, account, preview = false, notice }
         <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
           {honestText(m)}
         </p>
+
+        {planNote && (
+          <p className="mx-6 mt-3 text-[14px] leading-[1.45] text-muted">
+            <span className="sr-only">Cambio en tu plan: </span>
+            {planNote}
+          </p>
+        )}
 
         {notice}
 

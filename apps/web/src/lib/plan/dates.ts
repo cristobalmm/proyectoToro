@@ -23,3 +23,22 @@ export function longDateEs(isoDate: string): string {
 export function weekdayNameEs(isoDate: string): string {
   return new Intl.DateTimeFormat("es-CL", { weekday: "long", timeZone: "UTC" }).format(new Date(`${isoDate}T12:00:00Z`));
 }
+
+/** Fecha (YYYY-MM-DD) de un instante en una zona horaria: p. ej., el día en que se creó un plan, en tu hora. */
+export function dateIn(timeZone: string | null | undefined, instant: string | Date): string {
+  const d = typeof instant === "string" ? new Date(instant) : instant;
+  const format = (tz: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+  try {
+    return format(timeZone || DEFAULT_TZ);
+  } catch {
+    return format(DEFAULT_TZ);
+  }
+}
+
+/** La primera oración de una explicación del plan (la que dice por qué cambió). */
+export function planNoteOf(explanation: string | null | undefined): string | null {
+  if (!explanation) return null;
+  const end = explanation.indexOf(". ");
+  return end === -1 ? explanation : explanation.slice(0, end + 1);
+}
