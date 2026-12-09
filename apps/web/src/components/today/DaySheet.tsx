@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveDayAdjustment, type DayAdjustState } from "@/app/actions/day-adjust";
 import { CHOICES, FACILITY_LABEL, type DayAdjustment, type DayChoice, type Facility } from "@/lib/plan/day-adjust";
+import type { CardView } from "@/lib/plan/post-session-text";
 import type { SessionView } from "@/lib/plan/today-model";
 
 export type SheetDay = {
@@ -34,6 +35,8 @@ export function DaySheet({
   onClose,
   onEditSession,
   onAddSession,
+  onShowCard,
+  cards,
 }: {
   day: SheetDay;
   preview: boolean;
@@ -42,6 +45,10 @@ export function DaySheet({
   onEditSession?: (id: string) => void;
   /** Abre la hoja para agregar una sesión ese día. */
   onAddSession?: (date: string) => void;
+  /** Abre la tarjeta de una sesión hecha (fase 3a-6). */
+  onShowCard?: (id: string) => void;
+  /** Sesiones que tienen tarjeta. */
+  cards?: Record<string, CardView>;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [state, action, pending] = useActionState<DayAdjustState, FormData>(saveDayAdjustment, {});
@@ -113,6 +120,17 @@ export function DaySheet({
                     </span>
                     <span className="sr-only">: editar</span>
                   </button>
+                  {s.status === "done" && Boolean(cards?.[s.id]) && onShowCard && (
+                    <button
+                      type="button"
+                      onClick={() => onShowCard(s.id)}
+                      disabled={pending}
+                      aria-haspopup="dialog"
+                      className="mt-1 h-11 w-full rounded-[14px] text-left text-sm font-semibold underline underline-offset-2 disabled:opacity-60"
+                    >
+                      Ver resumen: {s.title.toLocaleLowerCase("es-CL")}
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>

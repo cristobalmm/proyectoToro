@@ -53,6 +53,7 @@ export function previewModel(demo: "swimming" | "tennis"): { model: TodayModel; 
       // Solo para dibujar la edición en la vista previa: nunca se guarda (preview).
       planId: "preview",
       userSports: demo === "tennis" ? ["tennis", "swimming"] : ["swimming", "tennis"],
+      weightKg: 70,
     }),
     today: TODAY,
   };

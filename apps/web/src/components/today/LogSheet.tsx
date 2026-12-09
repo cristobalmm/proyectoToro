@@ -13,13 +13,15 @@ type Props = {
   /** Vista previa: se guarda solo en la pantalla. */
   onPreviewSave: (logged: LoggedDetails) => void;
   onClose: () => void;
+  /** Se registró con éxito (en vez de onClose): el padre muestra la tarjeta de la sesión. */
+  onSaved?: () => void;
 };
 
 /**
  * Hoja "Registrar sesión" (ADR 0016): tiempo real y, en natación, distancia (opcional) con el ritmo al tiro;
  * en los demás deportes, intensidad del 1 al 3. <dialog> nativo, como la hoja de ajustes del día.
  */
-export function LogSheet({ session, sportName, preview, onPreviewSave, onClose }: Props) {
+export function LogSheet({ session, sportName, preview, onPreviewSave, onClose, onSaved }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   // Si se cae la red, la acción del servidor lanza: se convierte en un mensaje en la hoja (no se pierde lo escrito).
   const [state, action, pending] = useActionState<CompleteState, FormData>(async (prev, fd) => {
@@ -42,9 +44,10 @@ export function LogSheet({ session, sportName, preview, onPreviewSave, onClose }
     if (!ref.current?.open) ref.current?.showModal();
   }, []);
   const err = previewErrors ?? state.errors ?? {};
+  // Guardado: se muestra la tarjeta de la sesión (fase 3a-6) si el padre la ofrece; si no, se cierra.
   useEffect(() => {
-    if (state.ok) onClose();
-  }, [state, onClose]);
+    if (state.ok) (onSaved ?? onClose)();
+  }, [state, onClose, onSaved]);
   // Lleva el foco al primer campo con error.
   useEffect(() => {
     if (err.duration) durRef.current?.focus();
