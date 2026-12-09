@@ -1,5 +1,6 @@
 import "server-only";
 import {
+  adaptCheck,
   addDays,
   applyCalendar,
   applyOverrides,
@@ -18,20 +19,24 @@ import {
   type PlannedSession,
   type Purpose,
   type SessionLog,
+  type AdaptReason,
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
+import { adaptNote } from "@/lib/plan/adapt-note";
+import { dateIn } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 type Admin = ReturnType<typeof createAdminClient>;
-type Trigger = "initial" | "setup_changed" | "calendar_changed";
+type Trigger = "initial" | "setup_changed" | "calendar_changed" | "daily_adapt";
 
 /**
  * Deja listo el plan de la semana:
  * - si no existe, lo crea;
- * - si el calendario cambió después de crearlo (`profiles.calendar_changed_at`), lo rehace desde hoy.
- *   Si rehacerlo falla, se registra y se mantiene el plan anterior; se vuelve a intentar en la próxima carga
- *   (la marca sigue siendo más nueva que el plan, así que el cambio nunca se pierde).
+ * - si el calendario cambió después de crearlo (`profiles.calendar_changed_at`), lo rehace desde hoy;
+ * - si no, se adapta día a día (ADR 0017 §4): como máximo una vez al día, si desde la última versión faltaste
+ *   a una sesión o entrenaste un día fuera del plan, rehace lo que queda de la semana (`adaptCheck`, core).
+ * Si rehacerlo falla, se registra y se mantiene el plan anterior; se vuelve a intentar en la próxima carga.
  */
 export async function ensureWeekPlan(userId: string, today: string): Promise<void> {
   const admin = createAdminClient();
@@ -39,12 +44,12 @@ export async function ensureWeekPlan(userId: string, today: string): Promise<voi
   const [planRes, profileRes] = await Promise.all([
     admin
       .from("weekly_plans")
-      .select("id, created_at")
+      .select("id, created_at, planned_sessions(date, sport_id, duration_min, intensity, status)")
       .eq("user_id", userId)
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
-    admin.from("profiles").select("calendar_changed_at").eq("id", userId).single(),
+    admin.from("profiles").select("calendar_changed_at, timezone").eq("id", userId).single(),
   ]);
   if (planRes.error) throw planRes.error;
   if (profileRes.error) throw profileRes.error;
@@ -61,6 +66,40 @@ export async function ensureWeekPlan(userId: string, today: string): Promise<voi
     } catch (e) {
       console.error("[plan] no se pudo replanificar por cambios del calendario; se mantiene el plan anterior", e instanceof Error ? e.message : e);
     }
+    return;
+  }
+
+  // Adaptación diaria: solo mira lo que pasó entre el día en que se hizo el plan (en tu hora) y ayer.
+  const planDay = dateIn(profileRes.data.timezone as string | null, plan.created_at as string);
+  if (planDay >= today) return;
+  const logsRes = await admin
+    .from("session_logs")
+    .select("date")
+    .eq("user_id", userId)
+    .gte("date", planDay)
+    .lt("date", today)
+    .gt("duration_min", 0)
+    .lte("duration_min", 600);
+  if (logsRes.error) throw logsRes.error;
+  const sessions = (plan.planned_sessions ?? []).map((s: Record<string, unknown>) => ({
+    date: s.date as string,
+    sportId: s.sport_id as string,
+    durationMin: s.duration_min as number,
+    intensity: s.intensity as PlannedSession["intensity"],
+    status: s.status as PlannedSession["status"],
+  }));
+  const check = adaptCheck({ planDay, today, weekStart, sessions, trainedDates: (logsRes.data ?? []).map((l) => l.date as string) });
+  if (!check.adapt) return;
+  try {
+    await withRetry(() =>
+      createPlanVersion(admin, userId, today, "daily_adapt", false, {
+        reasons: check.reasons,
+        // Si otra pestaña (o un ajuste) ya rehízo el plan hoy, no se adapta otra vez: como máximo una vez al día.
+        stillNeeded: (createdAt, tz) => dateIn(tz, createdAt) < today,
+      }),
+    );
+  } catch (e) {
+    console.error("[plan] no se pudo adaptar el plan; se mantiene el anterior", e instanceof Error ? e.message : e);
   }
 }
 
@@ -82,7 +121,19 @@ async function withRetry(fn: () => Promise<void>, attempts = 3): Promise<void> {
   }
 }
 
-async function createPlanVersion(admin: Admin, userId: string, today: string, trigger: Trigger, onlyIfMissing: boolean) {
+async function createPlanVersion(
+  admin: Admin,
+  userId: string,
+  today: string,
+  trigger: Trigger,
+  onlyIfMissing: boolean,
+  opts: {
+    reasons?: AdaptReason[];
+    /** Se evalúa con el plan vigente recién leído (también en cada reintento): si es false, no se guarda nada. */
+    stillNeeded?: (currentCreatedAt: string, timeZone: string) => boolean;
+  } = {},
+) {
+  const reasons = opts.reasons ?? [];
   const weekStart = weekStartOf(today);
   // 30 días antes de hoy: para el máximo reciente por deporte (tope de cada sesión, F24) y la exigente del domingo.
   const historyFrom = addDays(today, -30);
@@ -109,7 +160,7 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
       .lt("date", addDays(weekStart, 7)),
     admin
       .from("weekly_plans")
-      .select("id, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose)")
+      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose)")
       .eq("user_id", userId)
       .eq("week_start", weekStart)
       .eq("is_current", true)
@@ -140,6 +191,7 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
       .order("id"),
   ]);
   for (const r of [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
+  if (currentRes.data && opts.stillNeeded && !opts.stillNeeded(currentRes.data.created_at as string, tz)) return;
 
   const targetDays: number = profileRes.data!.target_days_per_week ?? 3;
   const focusSportId = (profileRes.data!.focus_sport_id as string | null) ?? null;
@@ -189,6 +241,10 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
   const { sessions: fresh, shortBy } = generatePlanV2({ targetDays, sports, focusSportId, context, existingSessions: kept, trainedDates });
 
   const sessions: PlannedSession[] = [...kept, ...fresh];
+  // ¿Cambió algo desde hoy? (para que la nota no diga "reacomodé" si el plan quedó igual)
+  const key = (s: PlannedSession) => [s.date, s.sportId, s.durationMin, s.intensity, s.purpose ?? ""].join("|");
+  const before = currentSessions.filter((s) => s.status === "pending" && s.date >= today).map(key).sort();
+  const unchanged = before.join(";") === fresh.map(key).sort().join(";");
   // Regla central (CLAUDE.md, ADR 0017 §3): solo se guarda un plan que pase validatePlanV2() sin bloqueos
   // NI advertencias (el motor nunca genera advertencias; solo tú podrás aceptarlas al editar, en v2-5).
   // Si no pasa, NO se guarda nada (el plan anterior sigue vigente): sería un bug del motor.
@@ -205,7 +261,7 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
     // Dato heredado: Progreso ya mide días (ADR 0017) y no lo lee. Se deja de escribir cuando se borre la columna.
     p_target_minutes: (profileRes.data!.weekly_minutes_goal as number | null) ?? 150,
     p_target_load: plannedWeekLoad(sessions, today),
-    p_rationale: rationaleOf(effectiveTrigger, targetDays, shortBy),
+    p_rationale: rationaleOf(effectiveTrigger, targetDays, shortBy, reasons, unchanged),
     p_sessions: sessions,
     p_trigger: effectiveTrigger,
     p_expected_plan: currentRes.data?.id ?? null,
@@ -215,19 +271,23 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
 }
 
 /** Explicación honesta del plan (se guarda con cada versión). */
-function rationaleOf(trigger: Trigger, targetDays: number, shortBy: number): string {
+function rationaleOf(trigger: Trigger, targetDays: number, shortBy: number, reasons: AdaptReason[] = [], unchanged = false): string {
+  const note = trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null;
   const why =
     trigger === "initial"
       ? "Plan de la semana"
       : trigger === "calendar_changed"
         ? "Plan actualizado desde hoy por cambios en tu calendario o en tus ajustes"
-        : "Plan actualizado desde hoy por cambios en tu configuración";
+        : trigger === "daily_adapt"
+          ? "Plan reacomodado desde hoy"
+          : "Plan actualizado desde hoy por cambios en tu configuración";
   const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
   const base = `${why}: ${days(targetDays)} a la semana en tus horarios, separados para recuperarte, con como máximo 1 sesión exigente cada 3.`;
   // Con meta 7, el plan deja igual 1 día de descanso: eso no es falta de horarios.
   const restDay = targetDays === 7 ? 1 : 0;
   const lacking = shortBy - restDay;
-  const parts = [base];
+  // En la adaptación diaria, la primera oración explica el porqué: es la que Hoy muestra (planNoteOf).
+  const parts = note ? [note, base] : [base];
   if (restDay > 0) parts.push("Siempre queda 1 día de descanso, así que se planifican como máximo 6.");
   if (lacking > 0) {
     parts.push(`Con los horarios que quedan esta semana ${lacking === 1 ? "no cabe 1 día" : `no caben ${days(lacking)}`} de tu meta.`);

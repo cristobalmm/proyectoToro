@@ -9,7 +9,7 @@ import { TodayView } from "@/components/today/TodayView";
 import { WeighCard } from "@/components/today/WeighCard";
 import { WEIGH_SNOOZE_COOKIE, snoozedUntilFor } from "@/lib/body/snooze";
 import { isSupabaseConfigured } from "@/lib/env";
-import { longDateEs, todayIn } from "@/lib/plan/dates";
+import { dateIn, longDateEs, planNoteOf, todayIn } from "@/lib/plan/dates";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
@@ -69,7 +69,7 @@ export default async function Home({ searchParams }: Props) {
   const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes] = await Promise.all([
     supabase
       .from("weekly_plans")
-      .select("planned_sessions(id, date, sport_id, duration_min, intensity, status)")
+      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status)")
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
@@ -104,6 +104,16 @@ export default async function Home({ searchParams }: Props) {
     return <ErrorState message="No se pudo cargar tu semana. Recarga la página." />;
   }
 
+  // Si el plan vigente se reacomodó hoy (adaptación diaria, ADR 0017 §4), Hoy dice por qué. Si falla, no se muestra.
+  let planNote: string | null = null;
+  if (planRes.data && dateIn(profile.timezone, planRes.data.created_at as string) === today) {
+    const change = await supabase
+      .from("plan_changes")
+      .select("trigger, explanation")
+      .eq("to_plan_id", planRes.data.id)
+      .maybeSingle();
+    if (change.data?.trigger === "daily_adapt") planNote = planNoteOf(change.data.explanation as string);
+  }
   const sessions: PlanSessionRow[] = (planRes.data?.planned_sessions ?? [])
     .map((s: Record<string, unknown>) => ({
       id: s.id as string,
@@ -165,6 +175,7 @@ export default async function Home({ searchParams }: Props) {
     <TodayView
       model={model}
       notice={reminder.due ? <WeighCard reminder={reminder} /> : undefined}
+      planNote={planNote}
       dateLabel={longDateEs(today)}
       account={<AccountMenu name={profile.display_name ?? user.email ?? ""} />}
     />

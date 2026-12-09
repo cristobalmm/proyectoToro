@@ -46,8 +46,13 @@ El motor **nunca** genera un plan con advertencias; solo tú puedes aceptarlas, 
 te dice por qué es arriesgado y te ofrece una alternativa. Así el plan siempre tiene sentido, sin quitarte el control.
 
 ### 4. Se adapta día a día
-- Cada día, al abrir Hoy (y cuando registras o marcas una sesión), el motor recalcula **lo que queda** de la
-  semana: si faltaste, intenta reubicar para llegar a tu frecuencia sin romper las reglas de recuperación.
+- Al abrir Hoy, como máximo una vez al día (`adaptCheck`, core), el motor recalcula **lo que queda** de la
+  semana si desde la última versión del plan: faltaste a una sesión (quedó pendiente o la marcaste como no hecha
+  y ese día no entrenaste), o entrenaste un día fuera del plan. Si faltaste, intenta reubicar para llegar a tu
+  frecuencia sin romper las reglas de recuperación. Hoy muestra por qué cambió ("Reacomodé… porque…").
+- Si un día quedó una sesión pendiente pero sí registraste entrenamiento, **no** se dice "faltaste": entrenaste.
+- Si al reacomodar el plan queda igual, la nota dice "Revisé tu semana…; el resto del plan se mantiene".
+- Límite conocido: si la adaptación falla (sería un bug del motor), se registra y se reintenta en la próxima carga.
 - Lo pasado no se toca. Tus ediciones se conservan (`planned_sessions.edited_by_user`).
 - Si ya no se puede llegar a la meta, lo dice con honestidad (igual que hoy).
 
