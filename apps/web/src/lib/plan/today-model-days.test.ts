@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildTodayModel } from "./today-model";
 
-const base = { weekStart: "2026-12-07", today: "2026-12-09", goal: 150, sessions: [], logs: [], sportNames: {} };
+const base = { weekStart: "2026-12-07", today: "2026-12-09", sessions: [], logs: [], sportNames: {} };
 
 describe("buildTodayModel — días ajustables", () => {
   it("solo desde hoy hasta el domingo se pueden ajustar", () => {

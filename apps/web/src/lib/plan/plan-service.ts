@@ -202,7 +202,7 @@ async function createPlanVersion(admin: Admin, userId: string, today: string, tr
   const { error } = await admin.rpc("save_week_plan", {
     p_user: userId,
     p_week_start: weekStart,
-    // Progreso todavía grafica minutos contra esta meta: se mantiene la de siempre hasta rediseñarlo (v2-3b).
+    // Dato heredado: Progreso ya mide días (ADR 0017) y no lo lee. Se deja de escribir cuando se borre la columna.
     p_target_minutes: (profileRes.data!.weekly_minutes_goal as number | null) ?? 150,
     p_target_load: plannedWeekLoad(sessions, today),
     p_rationale: rationaleOf(effectiveTrigger, targetDays, shortBy),

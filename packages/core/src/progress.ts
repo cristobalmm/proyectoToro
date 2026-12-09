@@ -1,10 +1,17 @@
 import { addDays, weekStartOf } from "./dates";
+import { isValidLog, weekConsistency } from "./metrics";
 import type { ISODate, SessionLog, SportId } from "./types";
 
+/**
+ * Progreso semanal en DÍAS entrenados (ADR 0017): misma definición que la Constancia de Hoy
+ * (días distintos con un registro válido). Los minutos se muestran como dato, no como meta.
+ */
 export interface WeekProgress {
   weekStart: ISODate;
+  activeDays: number;
   minutes: number;
-  goal: number;
+  /** Meta de días por semana con que se midió. */
+  target: number;
   met: boolean;
   /** La semana actual: todavía no termina. */
   inProgress: boolean;
@@ -13,56 +20,37 @@ export interface WeekProgress {
 }
 
 /**
- * Minutos por semana de las últimas `weeks` semanas (de la más antigua a la actual).
- * `goals`: una meta fija, o un mapa semana → meta (ej. la meta del plan de esa semana), con `fallbackGoal`.
- * Los registros futuros se ignoran.
+ * Días entrenados por semana de las últimas `weeks` semanas (de la más antigua a la actual), contra `targetDays`.
+ * Se ignoran registros inválidos y futuros. Una meta fuera de 1–7 nunca se cumple.
  */
 export function weeklyProgress(
   logs: SessionLog[],
   today: ISODate,
-  goals: number | Record<ISODate, number>,
+  targetDays: number,
   weeks = 8,
-  fallbackGoal = 150,
-  /** Fecha de la primera actividad del usuario (si se omite, la del primer registro entregado). */
+  /** Fecha de la primera actividad del usuario (si se omite, la del primer registro válido entregado). */
   firstActivity?: ISODate,
 ): WeekProgress[] {
+  const valid = logs.filter((l) => isValidLog(l) && l.date <= today);
   const current = weekStartOf(today);
-  const first = firstActivity ?? logs.reduce<ISODate | undefined>((min, l) => (!min || l.date < min ? l.date : min), undefined);
+  const first = firstActivity ?? valid.reduce<ISODate | undefined>((min, l) => (!min || l.date < min ? l.date : min), undefined);
   const firstWeek = first ? weekStartOf(first) : undefined;
   return Array.from({ length: weeks }, (_, i) => {
     const weekStart = addDays(current, -7 * (weeks - 1 - i));
     const weekEnd = addDays(weekStart, 7);
-    const minutes = logs
-      .filter((l) => l.date >= weekStart && l.date < weekEnd && l.date <= today)
-      .reduce((s, l) => s + l.durationMin, 0);
-    const goal = typeof goals === "number" ? goals : (goals[weekStart] ?? fallbackGoal);
+    const last = addDays(weekStart, 6) < today ? addDays(weekStart, 6) : today;
+    const { activeDays, met } = weekConsistency(valid, weekStart, last, targetDays);
+    const minutes = valid.filter((l) => l.date >= weekStart && l.date < weekEnd).reduce((s, l) => s + l.durationMin, 0);
     return {
       weekStart,
+      activeDays,
       minutes,
-      goal,
-      met: minutes >= goal,
+      target: targetDays,
+      met,
       inProgress: weekStart === current,
       beforeStart: firstWeek === undefined ? weekStart !== current : weekStart < firstWeek,
     };
   });
-}
-
-/**
- * Semanas cumplidas seguidas, contando hacia atrás desde la última terminada.
- * La semana en curso suma si ya se cumplió; si todavía no, no rompe la racha (aún puede cumplirse).
- * Ojo: el máximo es la cantidad de semanas entregadas (la ventana que se muestra).
- */
-export function goalStreak(weeks: WeekProgress[]): number {
-  let streak = 0;
-  const last = weeks.at(-1);
-  if (last?.inProgress && last.met) streak++;
-  for (let i = weeks.length - 1; i >= 0; i--) {
-    const w = weeks[i]!;
-    if (w.inProgress) continue;
-    if (!w.met) break;
-    streak++;
-  }
-  return streak;
 }
 
 export interface PersonalRecords {
@@ -73,7 +61,8 @@ export interface PersonalRecords {
 }
 
 /** Marcas personales a partir de todos los registros. */
-export function personalRecords(logs: SessionLog[]): PersonalRecords {
+export function personalRecords(all: SessionLog[]): PersonalRecords {
+  const logs = all.filter(isValidLog);
   const longest = new Map<SportId, { sportId: SportId; durationMin: number; date: ISODate }>();
   const byWeek = new Map<ISODate, number>();
   let totalMinutes = 0;
@@ -102,8 +91,10 @@ export interface ProgressOverview {
   /** Semanas terminadas DENTRO DE LA VENTANA, desde la primera con registros. */
   completedWeeks: number;
   metCount: number;
+  /** Promedio de días entrenados por semana (1 decimal). */
+  avgDays: number;
   avgMinutes: number;
-  /** Promedio de la mitad reciente vs. la anterior (mismo tamaño); null si hay menos de 4 semanas. */
+  /** Días promedio de la mitad reciente vs. la anterior (mismo tamaño); null si hay menos de 4 semanas. */
   trend: "up" | "down" | "flat" | null;
   /** ¿Tiene registros alguna vez (aunque sea fuera de la ventana)? */
   hasHistory: boolean;
@@ -113,12 +104,13 @@ export interface ProgressOverview {
  * Resumen honesto para el encabezado de Progreso, sobre la ventana de semanas entregada.
  * Cuenta desde la primera semana con registros: las semanas previas no se cuentan como "fallidas".
  */
-export function progressSummary(weeks: WeekProgress[], hasHistory = weeks.some((w) => w.minutes > 0)): ProgressOverview {
+export function progressSummary(weeks: WeekProgress[], hasHistory = weeks.some((w) => w.activeDays > 0)): ProgressOverview {
   const done = weeks.filter((w) => !w.inProgress);
-  const firstActive = done.findIndex((w) => w.minutes > 0);
+  const firstActive = done.findIndex((w) => w.activeDays > 0);
   const active = firstActive === -1 ? [] : done.slice(firstActive);
 
-  const avg = (ws: WeekProgress[]) => (ws.length === 0 ? 0 : ws.reduce((s, w) => s + w.minutes, 0) / ws.length);
+  const mean = (ws: WeekProgress[], f: (w: WeekProgress) => number) => (ws.length === 0 ? 0 : ws.reduce((s, w) => s + f(w), 0) / ws.length);
+  const avg = (ws: WeekProgress[]) => mean(ws, (w) => w.activeDays);
   let trend: ProgressOverview["trend"] = null;
   if (active.length >= 4) {
     // Mitades del mismo tamaño: si es impar, se descarta la semana más antigua sobrante.
@@ -134,7 +126,8 @@ export function progressSummary(weeks: WeekProgress[], hasHistory = weeks.some((
   return {
     completedWeeks: active.length,
     metCount: active.filter((w) => w.met).length,
-    avgMinutes: Math.round(avg(active)),
+    avgDays: Math.round(avg(active) * 10) / 10,
+    avgMinutes: Math.round(mean(active, (w) => w.minutes)),
     trend,
     hasHistory,
   };
@@ -144,7 +137,7 @@ export function progressSummary(weeks: WeekProgress[], hasHistory = weeks.some((
 export function dominantSportInRange(logs: SessionLog[], from: ISODate, to: ISODate): SportId | null {
   const totals = new Map<SportId, { minutes: number; last: ISODate }>();
   for (const l of logs) {
-    if (l.date < from || l.date > to) continue;
+    if (!isValidLog(l) || l.date < from || l.date > to) continue;
     const t = totals.get(l.sportId) ?? { minutes: 0, last: l.date };
     totals.set(l.sportId, { minutes: t.minutes + l.durationMin, last: l.date > t.last ? l.date : t.last });
   }

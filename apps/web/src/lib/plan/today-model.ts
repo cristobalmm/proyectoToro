@@ -53,7 +53,6 @@ export type SessionView = {
 export type TodayModel = {
   theme: SportTheme;
   minutes: number;
-  goal: number;
   days: DayView[];
   /** Sesiones pendientes de días posteriores a hoy (para la proyección honesta). */
   futurePending: { count: number; minutes: number };
@@ -83,7 +82,6 @@ const LETTERS = ["L", "M", "M", "J", "V", "S", "D"];
 export function buildTodayModel(input: {
   weekStart: string;
   today: string;
-  goal: number;
   sessions: PlanSessionRow[];
   logs: SessionLog[];
   sportNames: Record<string, string>;
@@ -98,7 +96,7 @@ export function buildTodayModel(input: {
   /** Hoy hay un registro válido fuera de las sesiones planificadas de hoy. */
   todayOutsidePlan?: boolean;
 }): TodayModel {
-  const { weekStart, today, goal, sessions, logs, sportNames } = input;
+  const { weekStart, today, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
   const minutes = weekMinutes(logs, weekStart, today);
   const name = (id: string) => sportNames[id] ?? id;
@@ -157,7 +155,7 @@ export function buildTodayModel(input: {
   };
   const isLastDay = today === addDays(weekStart, 6);
 
-  return { theme, minutes, goal, days, futurePending, hasPlan: sessions.length > 0, todaySessions, next, slides, consistency, isLastDay };
+  return { theme, minutes, days, futurePending, hasPlan: sessions.length > 0, todaySessions, next, slides, consistency, isLastDay };
 }
 
 /** Constancia según lo que se ve en pantalla (incluye el registro optimista de hoy). Reglas: core. */

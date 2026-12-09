@@ -8,7 +8,7 @@ const row = (id: string, sportId: string, durationMin: number, status: PlanSessi
   id, date: TODAY, sportId, durationMin, intensity: "moderate", status,
 });
 const model = (sessions: PlanSessionRow[], loggedBySession = {}, logs = []) =>
-  buildTodayModel({ weekStart: WEEK, today: TODAY, goal: 150, sessions, logs, sportNames: { swimming: "Natación" }, loggedBySession });
+  buildTodayModel({ weekStart: WEEK, today: TODAY, sessions, logs, sportNames: { swimming: "Natación" }, loggedBySession });
 
 describe("applyStatus (minutos de la semana al registrar)", () => {
   it("registrar con una duración distinta a la planificada suma lo registrado", () => {

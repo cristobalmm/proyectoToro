@@ -43,7 +43,7 @@ export function previewModel(demo: "swimming" | "tennis"): { model: TodayModel; 
   };
   const d = demo === "tennis" ? tennis : swimming;
   return {
-    model: buildTodayModel({ weekStart: WEEK, today: TODAY, goal: 150, sportNames: NAMES, ...d, history: [...HISTORY, ...d.logs], targetDays: 3 }),
+    model: buildTodayModel({ weekStart: WEEK, today: TODAY, sportNames: NAMES, ...d, history: [...HISTORY, ...d.logs], targetDays: 3 }),
     today: TODAY,
   };
 }
