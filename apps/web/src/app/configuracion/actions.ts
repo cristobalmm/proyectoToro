@@ -22,7 +22,13 @@ function parseForm(formData: FormData): SetupInput {
     weekday,
     parts: PARTS.filter((p) => formData.get(`slot_${weekday}_${p}`) === "on"),
   }));
-  return { weeklyMinutesGoal: Number(formData.get("goal")), sports, availability };
+  const focus = formData.get("focus");
+  return {
+    targetDaysPerWeek: Number(formData.get("targetDays")),
+    focusSportId: typeof focus === "string" && focus !== "" ? focus : null,
+    sports,
+    availability,
+  };
 }
 
 /**
@@ -50,8 +56,9 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
   const result = validateSetup(input, { knownSports: catalog.map((s) => s.id as string) });
   if (!result.ok) return { errors: result.errors };
 
-  const { error } = await supabase.rpc("save_setup", {
-    p_goal: input.weeklyMinutesGoal,
+  const { error } = await supabase.rpc("save_setup_v2", {
+    p_target_days: input.targetDaysPerWeek,
+    p_focus: input.focusSportId,
     p_sports: input.sports,
     p_slots: toAvailabilitySlots(input.availability),
   });

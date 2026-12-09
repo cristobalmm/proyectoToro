@@ -42,7 +42,7 @@ Comandos útiles: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
    5. Supabase → *Authentication → URL Configuration*:
       - **Site URL**: `http://localhost:3000` (luego, la URL de Vercel).
       - **Redirect URLs**: `http://localhost:3000/auth/callback` y `https://<tu-proyecto>.vercel.app/auth/callback`.
-6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql` luego `0007_save_setup.sql`, `0008_explicit_grants.sql`, `0009_plans_and_checkin.sql`, `0010_event_category_exam_quiz.sql`, `0011_calendar_sync.sql`, `0012_day_adjustments.sql` y `0013_metrics_and_body.sql`. Puede ir antes o después de tu
+6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql` luego `0007_save_setup.sql`, `0008_explicit_grants.sql`, `0009_plans_and_checkin.sql`, `0010_event_category_exam_quiz.sql`, `0011_calendar_sync.sql`, `0012_day_adjustments.sql`, `0013_metrics_and_body.sql` y `0014_plan_v2.sql`. Puede ir antes o después de tu
    primer login con Google: un trigger actualiza el nombre cuando Google lo entrega.
 
 7. **Secret key (para que el servidor arme tus planes)**: Supabase → *Project Settings → API Keys* →

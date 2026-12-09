@@ -7,19 +7,19 @@ import { todayIn } from "@/lib/plan/dates";
 import { createClient } from "@/lib/supabase/server";
 import { ProfileForm, WeightForm, WeightHistory, type BodyProfile, type WeightRowData } from "./BodyForms";
 
-export const metadata = { title: "Tu cuerpo y tu meta — proyectoToro" };
+export const metadata = { title: "Tu cuerpo — proyectoToro" };
 
 /** Cuántos pesos se muestran en el historial (uno cada 4 semanas ≈ 2 años). */
 const HISTORY_ROWS = 24;
 
-const PREVIEW_PROFILE: BodyProfile = { targetDays: 3, heightCm: 178, reminder: true };
+const PREVIEW_PROFILE: BodyProfile = { heightCm: 178, reminder: true };
 const PREVIEW_WEIGHTS: WeightRowData[] = [
   { id: 2, measuredOn: "2026-11-09", weightKg: 78.4 },
   { id: 1, measuredOn: "2026-10-12", weightKg: 79.1 },
 ];
 
 /**
- * Ajustes → Tu cuerpo y tu meta (fase 3a-5, ADR 0016).
+ * Ajustes → Tu cuerpo (fase 3a-5, ADR 0016). La meta de días se movió a "Arma tu semana" (ADR 0017).
  * El peso solo lo ve su dueño (RLS) y nunca se envía a un modelo de IA.
  */
 export default async function BodyPage() {
@@ -38,7 +38,7 @@ export default async function BodyPage() {
     const [profileRes, weightsRes] = await Promise.all([
       supabase
         .from("profiles")
-        .select("timezone, setup_completed_at, target_days_per_week, height_cm, weigh_reminder")
+        .select("timezone, setup_completed_at, height_cm, weigh_reminder")
         .eq("id", user.id)
         .single(),
       supabase
@@ -53,7 +53,6 @@ export default async function BodyPage() {
     if (loadError) console.error("[cuerpo] error al cargar", (profileRes.error ?? weightsRes.error)?.code);
     today = todayIn(profileRes.data?.timezone);
     profile = {
-      targetDays: profileRes.data?.target_days_per_week ?? 3,
       heightCm: profileRes.data?.height_cm ?? null,
       reminder: profileRes.data?.weigh_reminder ?? true,
     };
@@ -70,7 +69,7 @@ export default async function BodyPage() {
         <Link href="/configuracion" className="inline-flex h-11 items-center text-sm font-semibold underline-offset-4 hover:underline">
           Volver a Ajustes
         </Link>
-        <h1 className="mt-2 font-display text-[40px] font-extrabold leading-none">Tu cuerpo y tu meta</h1>
+        <h1 className="mt-2 font-display text-[40px] font-extrabold leading-none">Tu cuerpo</h1>
 
         {loadError ? (
           <p className="mt-6 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line" role="alert">
@@ -78,7 +77,7 @@ export default async function BodyPage() {
           </p>
         ) : (
           <>
-            <section className="mt-8 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line" aria-label="Meta y estatura">
+            <section className="mt-8 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line" aria-label="Estatura y recordatorio">
               <ProfileForm initial={profile} />
             </section>
 

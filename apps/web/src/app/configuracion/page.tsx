@@ -16,7 +16,7 @@ const PREVIEW_CATALOG: CatalogSport[] = [
   { id: "bodyweight", name: "Peso corporal", requirements: [], defaultDuration: 25 },
 ];
 
-const EMPTY: SetupInput = { weeklyMinutesGoal: 150, sports: [], availability: [] };
+const EMPTY: SetupInput = { targetDaysPerWeek: 3, focusSportId: null, sports: [], availability: [] };
 
 export default async function SetupPage() {
   let catalog = PREVIEW_CATALOG;
@@ -30,7 +30,7 @@ export default async function SetupPage() {
     // RLS: todas estas consultas solo pueden devolver filas del usuario actual (o el catálogo público).
     const [sportsRes, profileRes, userSportsRes, availabilityRes] = await Promise.all([
       supabase.from("sports").select("id, name, requirements, default_duration_min").order("name"),
-      supabase.from("profiles").select("weekly_minutes_goal, setup_completed_at").single(),
+      supabase.from("profiles").select("target_days_per_week, focus_sport_id, setup_completed_at").single(),
       supabase.from("user_sports").select("sport_id, typical_duration_min"),
       supabase.from("availability").select("weekday, start_time"),
     ]);
@@ -52,7 +52,11 @@ export default async function SetupPage() {
     }
     firstTime = !profileRes.data?.setup_completed_at;
     initial = {
-      weeklyMinutesGoal: profileRes.data?.weekly_minutes_goal ?? 150,
+      targetDaysPerWeek: profileRes.data?.target_days_per_week ?? 3,
+      // Un foco que ya no está entre tus deportes se muestra como "Ninguno en particular".
+      focusSportId: (userSportsRes.data ?? []).some((u) => u.sport_id === profileRes.data?.focus_sport_id)
+        ? (profileRes.data?.focus_sport_id ?? null)
+        : null,
       sports: (userSportsRes.data ?? []).map((u) => ({
         sportId: u.sport_id,
         typicalDurationMin: u.typical_duration_min ?? 45,
@@ -104,8 +108,8 @@ export default async function SetupPage() {
             className="mx-6 mt-2.5 flex min-h-[56px] items-center justify-between rounded-[18px] bg-white px-4 py-3 ring-[1.5px] ring-line"
           >
             <span>
-              <span className="block font-semibold">Tu cuerpo y tu meta</span>
-              <span className="block text-[13px] text-muted">Días por semana, estatura y peso</span>
+              <span className="block font-semibold">Tu cuerpo</span>
+              <span className="block text-[13px] text-muted">Estatura, peso y recordatorio</span>
             </span>
             <span aria-hidden="true" className="text-xl">›</span>
           </Link>

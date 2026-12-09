@@ -12,15 +12,22 @@ export const DAY_PARTS: Record<DayPart, { startTime: string; endTime: string }> 
 const PART_ORDER: DayPart[] = ["morning", "afternoon", "evening"];
 
 export const SETUP_LIMITS = {
-  goalMin: 30,
-  goalMax: 600,
+  targetDaysMin: 1,
+  targetDaysMax: 7,
+  /** ACSM: 3 a 5 días por semana para mejorar la condición cardiorrespiratoria (F21). */
+  acsmDaysMin: 3,
+  acsmDaysMax: 5,
   durationMin: 10,
   durationMax: 240,
-  whoWeeklyMinutes: 150,
 } as const;
 
+/**
+ * Configuración (ADR 0017): tus horarios son opciones; la meta es cuántos días entrenar;
+ * el deporte foco (opcional) es donde quieres progresar más.
+ */
 export interface SetupInput {
-  weeklyMinutesGoal: number;
+  targetDaysPerWeek: number;
+  focusSportId: SportId | null;
   sports: { sportId: SportId; typicalDurationMin: number }[];
   /** weekday: 0 = lunes … 6 = domingo */
   availability: { weekday: number; parts: DayPart[] }[];
@@ -30,17 +37,19 @@ export type SetupIssueCode =
   | "no_sports"
   | "duplicate_sport"
   | "duration_out_of_range"
-  | "goal_out_of_range"
+  | "target_days_out_of_range"
+  | "focus_not_in_sports"
   | "no_availability"
   | "invalid_weekday"
   | "duplicate_weekday"
   | "unknown_sport"
-  | "goal_below_who"
-  | "goal_exceeds_capacity";
+  | "target_days_exceed_availability"
+  | "no_rest_day"
+  | "target_below_acsm";
 
 export interface SetupIssue {
   code: SetupIssueCode;
-  field: "sports" | "goal" | "availability";
+  field: "sports" | "frequency" | "focus" | "availability";
   params?: Record<string, number | string>;
 }
 
@@ -59,7 +68,7 @@ export interface SetupValidation {
 export function validateSetup(input: SetupInput, options: { knownSports?: SportId[] } = {}): SetupValidation {
   const errors: SetupIssue[] = [];
   const warnings: SetupIssue[] = [];
-  const { goalMin, goalMax, durationMin, durationMax, whoWeeklyMinutes } = SETUP_LIMITS;
+  const { targetDaysMin, targetDaysMax, acsmDaysMin, acsmDaysMax, durationMin, durationMax } = SETUP_LIMITS;
 
   // Deportes
   if (input.sports.length === 0) errors.push({ code: "no_sports", field: "sports" });
@@ -75,10 +84,17 @@ export function validateSetup(input: SetupInput, options: { knownSports?: SportI
     }
   }
 
-  // Meta
-  const goal = input.weeklyMinutesGoal;
-  const goalValid = Number.isInteger(goal) && goal >= goalMin && goal <= goalMax;
-  if (!goalValid) errors.push({ code: "goal_out_of_range", field: "goal", params: { min: goalMin, max: goalMax } });
+  // Frecuencia: cuántos días a la semana
+  const target = input.targetDaysPerWeek;
+  const targetValid = Number.isInteger(target) && target >= targetDaysMin && target <= targetDaysMax;
+  if (!targetValid) {
+    errors.push({ code: "target_days_out_of_range", field: "frequency", params: { min: targetDaysMin, max: targetDaysMax } });
+  }
+
+  // Deporte foco: opcional, pero si viene tiene que ser uno de los elegidos
+  if (input.focusSportId !== null && !input.sports.some((s) => s.sportId === input.focusSportId)) {
+    errors.push({ code: "focus_not_in_sports", field: "focus", params: { sportId: String(input.focusSportId) } });
+  }
 
   // Disponibilidad
   const isValidDay = (w: number) => Number.isInteger(w) && w >= 0 && w <= 6;
@@ -94,17 +110,15 @@ export function validateSetup(input: SetupInput, options: { knownSports?: SportI
   ).size;
   if (availableDays === 0) errors.push({ code: "no_availability", field: "availability" });
 
-  // Advertencias honestas (solo si lo básico es válido)
-  if (goalValid && goal < whoWeeklyMinutes) {
-    warnings.push({ code: "goal_below_who", field: "goal", params: { who: whoWeeklyMinutes } });
-  }
-  if (goalValid && availableDays > 0 && input.sports.length > 0) {
-    // Mejor caso posible: una sesión por día, de la duración típica más larga.
-    // Si ni así se llega a la meta, se avisa: es imposible con estos días.
-    const longest = Math.max(...input.sports.map((s) => s.typicalDurationMin));
-    const capacity = availableDays * longest;
-    if (capacity < goal) {
-      warnings.push({ code: "goal_exceeds_capacity", field: "goal", params: { capacity, goal, days: availableDays } });
+  // Advertencias honestas (no bloquean): solo con una frecuencia válida
+  if (targetValid) {
+    if (availableDays > 0 && target > availableDays) {
+      warnings.push({ code: "target_days_exceed_availability", field: "frequency", params: { days: availableDays, target } });
+    }
+    // El plan deja siempre un día de descanso (ADR 0017): con 7, se planifican 6.
+    if (target === targetDaysMax) warnings.push({ code: "no_rest_day", field: "frequency" });
+    if (target < acsmDaysMin) {
+      warnings.push({ code: "target_below_acsm", field: "frequency", params: { min: acsmDaysMin, max: acsmDaysMax } });
     }
   }
 

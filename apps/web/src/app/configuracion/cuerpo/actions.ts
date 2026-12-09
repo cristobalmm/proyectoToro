@@ -2,7 +2,6 @@
 
 import {
   parseHeight,
-  parseTargetDays,
   parseWeight,
   snoozeUntil,
   validateMeasuredOn,
@@ -34,22 +33,17 @@ async function currentUser() {
   return { supabase, user, today: todayIn(profile?.timezone) };
 }
 
-/** Meta de días, estatura y recordatorio. Todo lo que llega del navegador se vuelve a validar aquí. */
+/** Estatura y recordatorio (la meta de días está en "Arma tu semana"). Todo se vuelve a validar aquí. */
 export async function saveBodyProfile(_prev: BodyFormState, formData: FormData): Promise<BodyFormState> {
-  const target = parseTargetDays(formData.get("targetDays"));
   const height = parseHeight(formData.get("height"));
-  const errors: FieldErrors = {};
-  if (!target.ok) errors.targetDays = target.issue.message;
-  if (!height.ok) errors.height = height.issue.message;
-  if (!target.ok || !height.ok) return { errors, at: Date.now() };
+  if (!height.ok) return { errors: { height: height.issue.message }, at: Date.now() };
   if (!isSupabaseConfigured()) return { formError: PREVIEW_ERROR, at: Date.now() };
 
   const { supabase, user } = await currentUser();
-  // Solo estas tres columnas tienen GRANT de update para el usuario (migración 0013).
+  // Columnas con GRANT de update para el usuario (migración 0013).
   const { data: updated, error } = await supabase
     .from("profiles")
     .update({
-      target_days_per_week: target.value,
       height_cm: height.value,
       weigh_reminder: formData.get("reminder") === "on",
     })

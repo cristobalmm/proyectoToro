@@ -40,7 +40,8 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
   );
   // Mientras el usuario escribe, se guarda el texto tal cual (puede quedar vacío un momento).
   const [durationText, setDurationText] = useState<Record<string, string>>({});
-  const [goal, setGoal] = useState(initial.weeklyMinutesGoal);
+  const [targetDays, setTargetDays] = useState(initial.targetDaysPerWeek);
+  const [focus, setFocus] = useState<string | null>(initial.focusSportId);
   const [slots, setSlots] = useState<Set<string>>(
     () => new Set(initial.availability.flatMap((d) => d.parts.map((p) => `${d.weekday}_${p}`))),
   );
@@ -48,7 +49,8 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
   // La misma validación que corre en el servidor, en vivo: el usuario ve la verdad antes de guardar.
   const live = useMemo(() => {
     const input: SetupInput = {
-      weeklyMinutesGoal: goal,
+      targetDaysPerWeek: targetDays,
+      focusSportId: focus,
       sports: Object.entries(durations)
         .filter(([, d]) => d !== null)
         .map(([sportId, d]) => ({ sportId, typicalDurationMin: d as number })),
@@ -58,10 +60,19 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
       })),
     };
     return validateSetup(input);
-  }, [goal, durations, slots]);
+  }, [targetDays, focus, durations, slots]);
 
-  const toggleSport = (sport: CatalogSport) =>
+  const chosen = catalog.filter((s) => durations[s.id] != null);
+  const freqError = live.errors.find((e) => e.field === "frequency");
+  const focusError = live.errors.find((e) => e.field === "focus");
+  const availableDays = new Set([...slots].map((k) => k.split("_")[0])).size;
+
+  const toggleSport = (sport: CatalogSport) => {
+    const turningOff = durations[sport.id] != null;
     setDurations((d) => ({ ...d, [sport.id]: d[sport.id] === null ? sport.defaultDuration : null }));
+    // Si desmarcas el deporte foco, deja de ser foco.
+    if (turningOff && focus === sport.id) setFocus(null);
+  };
   const clamp = (n: number) => Math.min(240, Math.max(10, Math.round(n)));
   const dropText = (id: string) =>
     setDurationText((t) => {
@@ -172,38 +183,14 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
         </ul>
       </section>
 
-      {/* 2. Meta */}
-      <section className="px-6 pt-9" aria-labelledby="goal-title">
-        <h2 id="goal-title" className="font-display text-[26px] font-extrabold leading-none">
-          Tu meta semanal
-        </h2>
-        <div className="mt-3 flex items-baseline gap-2">
-          <output htmlFor="goal" className="font-display text-[72px] font-extrabold leading-[0.85]">
-            {goal}
-          </output>
-          <span className="text-base font-semibold">minutos por semana</span>
-        </div>
-        <input
-          id="goal"
-          name="goal"
-          type="range"
-          min={30}
-          max={600}
-          step={5}
-          value={goal}
-          onChange={(e) => setGoal(Number(e.target.value))}
-          aria-label="Meta semanal en minutos"
-          className="mt-4 w-full accent-[var(--ink)]"
-        />
-        <p className="mt-1 text-[13px] text-muted">La OMS recomienda entre 150 y 300 minutos de actividad moderada a la semana.</p>
-      </section>
-
-      {/* 3. Horarios */}
+      {/* 2. Horarios: opciones, no compromisos (ADR 0017) */}
       <section className="px-6 pt-9" aria-labelledby="slots-title">
         <h2 id="slots-title" className="font-display text-[26px] font-extrabold leading-none">
-          Cuándo puedes entrenar
+          ¿Cuándo podrías entrenar?
         </h2>
-        <p className="mt-1.5 text-sm text-muted">Marca las franjas en que normalmente tienes tiempo.</p>
+        <p className="mt-1.5 text-sm text-muted">
+          Marca todas las franjas en que normalmente tienes tiempo. Son opciones: el plan elige las mejores.
+        </p>
         <div className="mt-4 flex flex-col gap-2">
           {DAYS.map((day, weekday) => (
             <fieldset key={day} className="grid grid-cols-[88px_repeat(3,minmax(0,1fr))] items-center gap-2">
@@ -234,6 +221,91 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
             </fieldset>
           ))}
         </div>
+      </section>
+
+      {/* 3. Frecuencia: la meta */}
+      <section className="px-6 pt-9" aria-labelledby="freq-title">
+        <h2 id="freq-title" className="font-display text-[26px] font-extrabold leading-none">
+          ¿Cuántos días a la semana?
+        </h2>
+        <p id="freq-help" className="mt-1.5 text-sm text-muted">
+          Tu meta. El plan los reparte entre tus horarios, dejando días para recuperarte.
+          {availableDays > 0 && ` Marcaste horarios en ${availableDays} ${availableDays === 1 ? "día" : "días"}.`}
+        </p>
+        <div
+          role="radiogroup"
+          aria-labelledby="freq-title"
+          aria-invalid={freqError ? true : undefined}
+          className="mt-4 grid grid-cols-7 gap-1.5"
+        >
+          {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+            <label
+              key={n}
+              className="flex h-12 cursor-pointer items-center justify-center rounded-xl border-[1.5px] border-line bg-white font-display text-xl font-bold has-[:checked]:border-card has-[:checked]:bg-card has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942]"
+            >
+              <input
+                type="radio"
+                name="targetDays"
+                value={n}
+                checked={targetDays === n}
+                onChange={() => setTargetDays(n)}
+                aria-describedby={freqError ? "freq-help freq-error" : "freq-help"}
+                className="sr-only"
+              />
+              <span aria-hidden="true">{n}</span>
+              <span className="sr-only">{n === 1 ? "1 día" : `${n} días`}</span>
+            </label>
+          ))}
+        </div>
+        {freqError && (
+          <p id="freq-error" className="mt-2 text-sm text-buoy">
+            {setupMessage(freqError)}
+          </p>
+        )}
+      </section>
+
+      {/* 4. Deporte foco (opcional) */}
+      <section className="px-6 pt-9" aria-labelledby="focus-title">
+        <h2 id="focus-title" className="font-display text-[26px] font-extrabold leading-none">
+          ¿En qué quieres progresar más?
+        </h2>
+        <p id="focus-help" className="mt-1.5 text-sm text-muted">
+          Ese deporte recibe la mayoría de las sesiones y las exigentes. Cuando tengas historial, una por semana será un
+          poco más larga. Los demás deportes suman base.
+        </p>
+        {chosen.length === 0 ? (
+          <p className="mt-3 text-sm text-muted">Primero marca al menos un deporte.</p>
+        ) : (
+          <div
+            role="radiogroup"
+            aria-labelledby="focus-title"
+            aria-invalid={focusError ? true : undefined}
+            className="mt-4 flex flex-col gap-2"
+          >
+            {[{ id: "", name: "Ninguno en particular" }, ...chosen].map((s) => (
+              <label
+                key={s.id || "none"}
+                className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] border-line bg-white px-4 has-[:checked]:border-ink has-[:checked]:bg-day-active has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942]"
+              >
+                <input
+                  type="radio"
+                  name="focus"
+                  value={s.id}
+                  checked={(focus ?? "") === s.id}
+                  onChange={() => setFocus(s.id || null)}
+                  aria-describedby={focusError ? "focus-help focus-error" : "focus-help"}
+                  className="size-5 accent-[var(--ink)]"
+                />
+                <span className="text-base font-semibold">{s.name}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        {focusError && (
+          <p id="focus-error" className="mt-2 text-sm text-buoy">
+            {setupMessage(focusError)}
+          </p>
+        )}
       </section>
 
       {/* Honestidad en vivo: advertencias que no bloquean */}
