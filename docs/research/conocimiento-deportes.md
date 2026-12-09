@@ -1,6 +1,7 @@
 # Conocimiento por deporte: borrador para revisión
 
-**Estado:** revisado por el dueño del proyecto el 7 de diciembre de 2026 (decisiones al final de cada sección).
+**Estado:** secciones 1–5 revisadas por el dueño el 7 de diciembre de 2026; la sección 6 (deportes nuevos) está
+**pendiente de su revisión** (9 de diciembre de 2026). Decisiones al final de cada sección.
 **Regla:** cada afirmación que la app muestre debe tener una fuente de esta lista. Lo que no tiene fuente
 no se muestra. Fuentes consultadas el 5 de diciembre de 2026.
 
@@ -148,6 +149,75 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 
 ---
 
+## 6. Deportes nuevos: fútbol, trekking, gimnasio, trote y peso corporal (fase de deportes, ADR 0019)
+
+> Fuentes consultadas el 9 de diciembre de 2026. Como en la sección 3, los MET son del *Compendium* 2024 para
+> adultos de 19–59 años y no se modifican ni se promedian filas [F10]: se elige la fila que corresponde.
+
+### 6.1 Energía (MET por deporte)
+
+| App | Fútbol [F30] | Trekking [F31] | Gimnasio (pesas) [F32] |
+|---|---|---|---|
+| Suave | 7,0 — fútbol casual, general (15610) | 3,8 — caminar lento por cerros, sin carga (17081) | 3,5 — pesas, varios ejercicios, 8–15 reps (02054) |
+| Moderado | 7,0 — fútbol casual, general (15610) | 5,3 — caminar a ritmo normal por cerros, sin carga (17082) | 5,0 — pesas, sentadilla o peso muerto (02052) |
+| Intenso | 9,5 — fútbol competitivo (15605) | 6,0 — trekking a campo traviesa (17080) | 6,0 — pesas vigoroso: powerlifting o fisicoculturismo (02050) |
+
+- **Fútbol:** el *Compendium* tiene solo dos filas de fútbol de campo (casual y competitivo); "suave" y "moderado"
+  usan la misma (casual). El *walking football* (15615, 3,5) y el futsal (15195, 7,8) son actividades distintas y no se usan.
+- **Gimnasio:** no hay una fila "moderada" general de pesas; la de sentadilla/peso muerto (02052) es la más cercana.
+  Es una estimación gruesa: el gasto real depende mucho de los descansos entre series.
+- **Trekking con distancia y desnivel:** la pendiente promedio (desnivel ÷ distancia) elige una fila de "subir
+  cerros sin carga" [F31]: hasta 5% → 5,3 (17034); 6–10% → 7,0 (17035); 11–20% → 8,8 (17036); más de 20% → 8,5
+  (17038, pendiente fuerte a paso lento). La pendiente promedio incluye las bajadas, así que la estimación queda
+  **baja** (conservadora), y la app lo dice. Sin distancia o sin desnivel, se usa la intensidad (tabla de arriba).
+- **Trote con distancia:** la velocidad (km/h) elige la fila de "correr a X mph" [F33] **más rápida que no supere tu
+  velocidad** (conservador): 6,4 km/h → 6,5 (12028); 6,9 → 7,8 (12029); 8,0 → 8,5 (12030); 8,9 → 9,0 (12045);
+  9,7 → 9,3 (12050); 10,8 → 10,5 (12060); 11,3 → 11,0 (12070); 12,1 → 11,8 (12080); 12,9 → 12,0 (12090);
+  13,8 → 12,5 (12100); 14,5 → 13,0 (12110); 15,0 → 14,8 (12115); 17,7 → 16,8 (12130); 19,3 → 18,5 (12132);
+  20,9 → 19,8 (12134); 22,5 → 23,0 (12135). Bajo 6,4 km/h o sin distancia, se usa la intensidad (sección 3).
+  Más de 25 km/h se toma como error de ingreso.
+- **Peso corporal:** sin cambios (sección 3, [F17]).
+
+### 6.2 Qué trabaja cada deporte
+
+**Fútbol**
+- En el **empeine** (instep) y el **pase con el interior del pie**, un estudio con EMG midió en la pierna que patea
+  y en la de apoyo: **iliaco, glúteo mayor, glúteo medio, vasto lateral, vasto medial, isquiotibiales y gastrocnemio**,
+  más **aductores de cadera y tibial anterior** en la pierna que patea. [F34]
+- El **cuádriceps** (recto femoral, vasto medial y lateral) extiende la rodilla y acelera la pierna antes del
+  contacto; el bíceps femoral ayuda a extender la cadera. [F35]
+- Límite: son estudios del **pateo**, no de correr y cambiar de dirección durante un partido.
+
+**Trekking (subir cerros)**
+- Comparado con caminar en plano, subir exige más a los **extensores de cadera, rodilla y tobillo**: glúteo mayor,
+  vasto medial y gemelos/sóleo. [F36]
+- Bajar exige más al **cuádriceps** y al tibial anterior. [F37]
+
+**Trote**
+- Con EMG en corredores, la actividad del **glúteo mayor, vasto lateral, bíceps femoral, gastrocnemio y tibial
+  anterior** aumenta con la velocidad. [F38]
+
+**Gimnasio (depende del ejercicio)** — la app solo muestra músculos de ejercicios con fuente:
+- **Press de banca:** pectoral mayor y tríceps (actividad similar), deltoides anterior (menor). [F39]
+- **Sentadilla:** el cuádriceps, en especial el vasto medial, es el que más participa. [F40]
+- **Peso muerto:** erectores espinales y cuádriceps (más que glúteo mayor e isquiotibiales). [F41]
+- **Jalón al pecho y remo sentado:** dorsal ancho, bíceps y trapecio medio/romboides (más en el remo). [F42]
+- **Hip thrust (empuje de cadera):** glúteo mayor e isquiotibiales (bíceps femoral). [F43]
+- Los demás ejercicios de la lista (y los que escribas tú) no muestran músculos hasta tener una fuente.
+
+**Peso corporal:** depende de los ejercicios (no se registran): la app no dice qué trabajó.
+
+### 6.3 Qué medir de cada uno (lámina de rendimiento)
+- **Fútbol:** minutos de la semana por intensidad (como el tenis).
+- **Trekking:** km y desnivel de la semana; si anotas ambos, pendiente promedio.
+- **Trote:** km de la semana y ritmo (min/km) de tus últimas salidas con distancia.
+- **Gimnasio:** volumen de la semana (series × repeticiones × kg) y tu mejor peso por ejercicio. El volumen es una
+  medida de carga de entrenamiento, no de fuerza: más volumen no significa más fuerte.
+- **Peso corporal:** minutos de la semana por intensidad.
+
+> **Decisión 4 (para revisión del dueño):** los MET de "suave/moderado" del fútbol (iguales), la fila "moderada" del
+> gimnasio (02052) y las bandas de pendiente y velocidad de arriba.
+
 ## Fuentes
 
 - **[F1]** Bull FC et al. *World Health Organization 2020 guidelines on physical activity and sedentary behaviour.* Br J Sports Med 2020;54:1451–1462. https://pmc.ncbi.nlm.nih.gov/articles/PMC7719906/
@@ -179,3 +249,17 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 - **[F27]** Peterson. Recomendaciones de estímulo-recuperación por tipo de entrenamiento (texto de entrenamiento, 3.ª ed.). https://publications.cedarville.edu/books/peterson_3rd_edition_2nd_print/166/
 - **[F28]** Stöggl TL, Sperlich B. *The training intensity distribution among well-trained and elite endurance athletes.* Front Physiol 2015;6:295. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC4621419/
 - **[F29]** Oliveira PS, Boppre G, Fonseca H. *Comparison of Polarized Versus Other Types of Endurance Training Intensity Distribution on Athletes' Endurance Performance: A Systematic Review with Meta-analysis.* Sports Med 2024. https://pmc.ncbi.nlm.nih.gov/articles/PMC11329428
+- **[F30]** Compendium 2024, deportes (fútbol 15605, 15610; walking football 15615; futsal 15195). https://pacompendium.com/sports/
+- **[F31]** Compendium 2024, caminata (trekking 17080–17082; subir cerros 17032–17040). https://pacompendium.com/walking/
+- **[F32]** Compendium 2024, ejercicio de acondicionamiento (pesas 02050, 02052, 02054). https://pacompendium.com/conditioning-exercise
+- **[F33]** Compendium 2024, correr (12028–12135). https://pacompendium.com/running/
+- **[F34]** Brophy RH, Backus SI, Pansy BS, Lyman S, Williams RJ. *Lower extremity muscle activation and alignment during the soccer instep and side-foot kicks.* J Orthop Sports Phys Ther 2007;37(5):260–268. https://doi.org/10.2519/jospt.2007.2255
+- **[F35]** Zhu J et al. *Time–Frequency Analysis of Muscle Activation Patterns during the Instep Kick in Elite and Amateur Soccer Players.* J Sports Sci Med 2026;25:807–821. https://doi.org/10.52082/jssm.2026.807
+- **[F36]** Franz JR, Kram R. *The Effects of Grade and Speed on Leg Muscle Activations during Walking.* Gait Posture 2012;35(1). https://pmc.ncbi.nlm.nih.gov/articles/PMC3262943
+- **[F37]** *Gait Stability Characteristics in Able-Bodied Individuals During Self-paced Inclined Treadmill Walking.* JMIR Form Res 2023;7:e42769. https://formative.jmir.org/2023/1/e42769
+- **[F38]** Kyröläinen H, Avela J, Komi PV. *Changes in muscle activity with increasing running speed.* J Sports Sci 2005;23(10):1101–1109. https://doi.org/10.1080/02640410400021575
+- **[F39]** Stastny P et al. *A systematic review of surface electromyography analyses of the bench press movement task.* PLoS One 2017;12(2):e0171632. https://doi.org/10.1371/journal.pone.0171632
+- **[F40]** *Análisis de electromiografía en la sentadilla libre con barra: revisión sistemática* (18 artículos; 2022). Dialnet. https://dialnet.unirioja.es/descarga/articulo/8406702.pdf
+- **[F41]** Martín-Fuentes I, Oliva-Lozano JM, Muyor JM. *Electromyographic activity in deadlift exercise and its variants. A systematic review.* PLoS One 2020;15(2):e0229507. https://doi.org/10.1371/journal.pone.0229507
+- **[F42]** Lehman GJ, Buchan DD, Lundy A, Myers N, Nalborczyk A. *Variations in muscle activation levels during traditional latissimus dorsi weight training exercises: An experimental study.* Dyn Med 2004;3:4. https://doi.org/10.1186/1476-5918-3-4
+- **[F43]** Neto WK et al. *Barbell Hip Thrust, Muscular Activation and Performance: A Systematic Review.* J Sports Sci Med 2019;18(2):198–206. https://pmc.ncbi.nlm.nih.gov/articles/PMC6544005

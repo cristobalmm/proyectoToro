@@ -1,0 +1,66 @@
+# ADR 0019 — Deportes nuevos: fútbol, trekking, gimnasio, trote y peso corporal
+
+**Estado:** Propuesto (9 dic 2026), pendiente de la revisión del dueño de la sección 6 de
+`docs/research/conocimiento-deportes.md`.
+
+## Contexto
+La app tiene dos deportes completos (natación y tenis): catálogo con requisitos, MET con fuentes, tema visual
+(fondo, dibujo de progreso, tercera lámina) y "qué trabaja" en la tarjeta (fase 3a-6). El catálogo ya tiene trote y
+peso corporal, pero sin tema propio. El dueño pidió (9 dic 2026) fútbol, trekking y gimnasio, cada uno con su fondo,
+y un formulario de gimnasio con ejercicio, series, repeticiones y peso.
+
+Decisiones del dueño (9 dic 2026):
+- **Gimnasio:** una fila por ejercicio (ejercicio · series × repeticiones · kg). Nombres: lista común + escribir otro;
+  los escritos se sugieren la próxima vez.
+- **Trekking:** distancia, desnivel y tiempo, "opcionales pero recomendados". Como cada sesión necesita una duración
+  para contar el día, el esfuerzo y la energía, el **tiempo sigue siendo obligatorio** y distancia y desnivel son
+  opcionales con un texto que invita a anotarlos (a confirmar por el dueño).
+- **Trote y peso corporal** entran en esta fase (tema y lámina propios).
+
+## Decisión
+
+### 1. Catálogo y requisitos (migración nueva)
+| id | Nombre | Requisitos (para días fuera de casa) |
+|---|---|---|
+| `football` | Fútbol | cancha de fútbol (`field`) y compañeros (`partner`) |
+| `hiking` | Trekking | ninguno (se puede donde estés, si hay cerro) |
+| `gym` | Gimnasio | gimnasio (`gym`) |
+| `running` | Trote | ninguno (ya existe) |
+| `bodyweight` | Peso corporal | ninguno (ya existe) |
+
+El ajuste "Fuera de casa" suma las instalaciones `field` y `gym` a las que ya existen (`pool`, `court`).
+
+### 2. Registro
+- `session_logs.distance_m` (ya existe) se usa también en trote y trekking (la app los muestra en km).
+- Columna nueva `session_logs.elevation_gain_m` (trekking), opcional, con un límite sano.
+- Gimnasio: tabla nueva de ejercicios de un registro (ejercicio, series, repeticiones, kg), con RLS y `GRANT`
+  mínimos en la misma migración (ADR 0008). Se escribe solo por una RPC que valida (como `complete_session`).
+
+### 3. Energía (sección 6.1 de la investigación)
+- MET por intensidad para fútbol, trekking y gimnasio (filas del *Compendium* [F30–F32], sin modificar).
+- Trekking con distancia y desnivel: la pendiente promedio elige la fila de "subir cerros" (conservador: incluye bajadas).
+- Trote con distancia: la velocidad elige la fila de "correr" más rápida que no la supere (conservador).
+- Todo en `packages/core`, con tests primero.
+
+### 4. Qué trabaja (tarjeta)
+Fútbol [F34–F35], trekking [F36–F37], trote [F38]. Gimnasio: por ejercicio, solo los ejercicios con fuente
+[F39–F43]; los demás no muestran músculos. Peso corporal: no se dice (no se registran los ejercicios).
+
+### 5. Temas visuales
+Cada deporte tiene su fondo (`data-sport`), su dibujo de progreso y su tercera lámina:
+fútbol (cancha de pasto que se traza), trekking (cerro con curvas de nivel hasta la cumbre), trote (pista con
+carriles), gimnasio (barra que se carga con discos), peso corporal (colchoneta). Los colores cumplen contraste AA.
+
+## Consecuencias
+- Más deportes significan más filas en `MET_TABLE`, en `SPORT_WORKED` y en los temas; el motor de planes no cambia
+  (ya trabaja con cualquier deporte del catálogo y sus requisitos).
+- La sección 6 de la investigación es la fuente de todo lo que la app diga de estos deportes.
+
+## Plan de trabajo (pasos chicos, cada uno con su PR)
+1. **Este PR:** investigación (sección 6, F30–F43) y este ADR. Revisión del dueño.
+2. **Catálogo y energía:** migración (deportes, instalaciones, desnivel), MET y bandas en core, campos de registro
+   de trote y trekking, "qué trabaja" en la tarjeta.
+3. **Temas:** fondos, dibujos de progreso y terceras láminas de los cinco deportes.
+4. **Gimnasio, datos:** migración de ejercicios + RPC; core: volumen y mejor peso por ejercicio, catálogo de
+   ejercicios con fuentes.
+5. **Gimnasio, pantalla:** formulario por filas, sugerencias de ejercicios, tarjeta.
