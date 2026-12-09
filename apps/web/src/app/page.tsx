@@ -1,4 +1,4 @@
-import { addDays, isValidLog, weekStartOf, weighReminder, type SessionLog } from "@coach/core";
+import { addDays, effectiveTargetDays, isValidLog, weekStartOf, weighReminder, type SessionLog } from "@coach/core";
 import { cookies } from "next/headers";
 
 /** Máximo de registros del historial (holgado para 53 semanas de un usuario). */
@@ -10,6 +10,7 @@ import { WeighCard } from "@/components/today/WeighCard";
 import { WEIGH_SNOOZE_COOKIE, snoozedUntilFor } from "@/lib/body/snooze";
 import { isSupabaseConfigured } from "@/lib/env";
 import { dateIn, longDateEs, planNoteOf, todayIn } from "@/lib/plan/dates";
+import { showsPlanNote } from "@/lib/plan/edit-flow";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
@@ -66,10 +67,10 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes] = await Promise.all([
     supabase
       .from("weekly_plans")
-      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status)")
+      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, edited_by_user)")
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
@@ -98,9 +99,22 @@ export default async function Home({ searchParams }: Props) {
       .limit(HISTORY_LIMIT),
     // Solo la fecha del último pesaje: el peso no hace falta para decidir el recordatorio.
     supabase.from("body_weights").select("measured_on").order("measured_on", { ascending: false }).limit(1).maybeSingle(),
+    // Tus deportes, en tu orden de preferencia (para editar o agregar sesiones).
+    supabase.from("user_sports").select("sport_id, preference").order("preference", { ascending: false }).order("sport_id"),
+    // Semanas con meta propia (quitaste o agregaste días, ADR 0018 §4): cuentan así para la racha.
+    supabase
+      .from("weekly_plans")
+      .select("week_start, target_days_adjust")
+      .eq("is_current", true)
+      .neq("target_days_adjust", 0)
+      .gte("week_start", addDays(weekStart, -7 * 53))
+      .lte("week_start", weekStart),
   ]);
-  if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error) {
-    console.error("[home] error al leer", planRes.error ?? logsRes.error ?? sportsRes.error ?? adjustRes.error ?? historyRes.error);
+  if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
+    console.error(
+      "[home] error al leer",
+      planRes.error ?? logsRes.error ?? sportsRes.error ?? adjustRes.error ?? historyRes.error ?? userSportsRes.error ?? weekAdjustRes.error,
+    );
     return <ErrorState message="No se pudo cargar tu semana. Recarga la página." />;
   }
 
@@ -112,7 +126,10 @@ export default async function Home({ searchParams }: Props) {
       .select("trigger, explanation")
       .eq("to_plan_id", planRes.data.id)
       .maybeSingle();
-    if (change.data?.trigger === "daily_adapt") planNote = planNoteOf(change.data.explanation as string);
+    // Se explica lo que cambió sin que lo pidieras (adaptación diaria, una sesión tuya reemplazada, lo reacomodado).
+    if (showsPlanNote(change.data?.trigger as string | undefined, change.data?.explanation as string | undefined)) {
+      planNote = planNoteOf(change.data?.explanation as string);
+    }
   }
   const sessions: PlanSessionRow[] = (planRes.data?.planned_sessions ?? [])
     .map((s: Record<string, unknown>) => ({
@@ -122,6 +139,7 @@ export default async function Home({ searchParams }: Props) {
       durationMin: s.duration_min as number,
       intensity: s.intensity as PlanSessionRow["intensity"],
       status: s.status as PlanSessionRow["status"],
+      ...(s.edited_by_user ? { editedByUser: true } : {}),
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
   const logs: SessionLog[] = (logsRes.data ?? []).map((l) => ({
@@ -156,11 +174,18 @@ export default async function Home({ searchParams }: Props) {
   );
 
   const { byDay, derivedFrom } = adjustmentsOfWeek((adjustRes.data ?? []) as StoredRow[]);
+  const baseTarget = effectiveTargetDays(profile.target_days_per_week ?? 3, 0);
+  const weekTargets = Object.fromEntries(
+    (weekAdjustRes.data ?? []).map((w) => [w.week_start as string, effectiveTargetDays(baseTarget, w.target_days_adjust as number)]),
+  );
   const model = buildTodayModel({
     weekStart, today, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
-    targetDays: profile.target_days_per_week ?? 3,
+    targetDays: baseTarget,
     history,
     todayOutsidePlan,
+    planId: (planRes.data?.id as string | undefined) ?? null,
+    userSports: (userSportsRes.data ?? []).map((u) => u.sport_id as string),
+    weekTargets,
   });
   // Recordatorio de pesaje: si la consulta falla, simplemente no se muestra (no es crítico).
   const reminder = weightRes.error

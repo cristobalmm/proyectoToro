@@ -68,6 +68,28 @@ export type EditFlowResult =
     };
 
 export const STALE = "Tu plan cambió mientras lo editabas. Cierra y revisa tu plan actualizado.";
+
+/** Primera oración de un plan que reacomodó lo del motor al editar (la que muestra Hoy). */
+export const REARRANGED_ON_EDIT = "Editaste tu semana y reacomodé lo que queda desde hoy.";
+
+/** Primera oración cuando una sesión tuya quedó con un bloqueo y el motor la reemplazó (ADR 0018 §3). */
+export function releasedNote(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1
+    ? "Una sesión que habías editado ya no se puede hacer ese día (calendario o ajustes), así que la reemplacé."
+    : `${n} sesiones que habías editado ya no se pueden hacer esos días (calendario o ajustes), así que las reemplacé.`;
+}
+
+/**
+ * ¿Hoy debe explicar este cambio del plan? Sí cuando cambió algo que no pediste tal cual: la adaptación diaria,
+ * una sesión tuya que el motor reemplazó, o lo que reacomodó al editar. Lo demás no necesita nota.
+ */
+export function showsPlanNote(trigger: string | null | undefined, explanation: string | null | undefined): boolean {
+  const text = explanation ?? "";
+  if (trigger === "daily_adapt") return true;
+  if (trigger === "user_edit") return text.startsWith(REARRANGED_ON_EDIT);
+  return /^(Una sesión|\d+ sesiones) que habías editado/.test(text);
+}
 const NOT_YOURS =
   "Tu plan tiene una advertencia que no viene de esta edición. Recarga la página para ponerlo al día e inténtalo de nuevo.";
 
@@ -235,7 +257,7 @@ export function planEdit(
 /** Explicación honesta de la versión editada (la primera oración es la que muestra Hoy). */
 function editRationale(targetDays: number, regenerated: boolean, shortBy: number): string {
   const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
-  const parts = [regenerated ? "Editaste tu semana y reacomodé lo que queda desde hoy." : "Editaste tu semana."];
+  const parts = [regenerated ? REARRANGED_ON_EDIT : "Editaste tu semana."];
   parts.push(targetDays === 0 ? "Esta semana tu meta es 0 días." : `Tu meta de esta semana: ${days(targetDays)}.`);
   // Con meta 7 siempre queda 1 día de descanso: eso no es falta de horarios.
   const lacking = shortBy - (targetDays === 7 ? 1 : 0);

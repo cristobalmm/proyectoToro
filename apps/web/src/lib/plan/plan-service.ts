@@ -25,7 +25,7 @@ import {
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
 import { adaptNote } from "@/lib/plan/adapt-note";
-import { keptOnReplan, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
+import { keptOnReplan, releasedNote, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
 import { dateIn } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -340,13 +340,7 @@ function rationaleOf(
   released = 0,
 ): string {
   // Que una sesión tuya se reemplace es lo primero que hay que saber (es la oración que muestra Hoy).
-  const releasedNote =
-    released === 0
-      ? null
-      : released === 1
-        ? "Una sesión que habías editado ya no se puede hacer ese día (calendario o ajustes), así que la reemplacé."
-        : `${released} sesiones que habías editado ya no se pueden hacer esos días (calendario o ajustes), así que las reemplacé.`;
-  const note = releasedNote ?? (trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null);
+  const note = releasedNote(released) ?? (trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null);
   const why =
     trigger === "initial"
       ? "Plan de la semana"

@@ -146,14 +146,21 @@ export function weekConsistency(logs: SessionLog[], weekStart: ISODate, today: I
   return { activeDays, targetDays, met: validTargetDays(targetDays) && activeDays >= targetDays };
 }
 
-/** Semanas seguidas cumpliendo los días meta. La semana en curso suma si ya se cumplió; si no, no rompe la racha. */
-export function consistencyStreak(logs: SessionLog[], today: ISODate, targetDays: number, maxWeeks = 52): number {
+/** Meta de días de una semana: la propia si la tiene (quitaste o agregaste días, ADR 0018 §4), si no la del perfil. */
+type WeekTargets = Partial<Record<ISODate, number>>;
+const targetOf = (ws: ISODate, targetDays: number, weekTargets?: WeekTargets) => weekTargets?.[ws] ?? targetDays;
+
+/**
+ * Semanas seguidas cumpliendo los días meta. La semana en curso suma si ya se cumplió; si no, no rompe la racha.
+ * Cada semana se mide con su propia meta (`weekTargets`, por lunes) si la tiene; si no, con la del perfil.
+ */
+export function consistencyStreak(logs: SessionLog[], today: ISODate, targetDays: number, maxWeeks = 52, weekTargets?: WeekTargets): number {
   if (!Number.isInteger(maxWeeks) || maxWeeks <= 0) return 0;
   const current = weekStartOf(today);
-  let streak = weekConsistency(logs, current, today, targetDays).met ? 1 : 0;
+  let streak = weekConsistency(logs, current, today, targetOf(current, targetDays, weekTargets)).met ? 1 : 0;
   for (let i = 1; streak < maxWeeks; i++) {
     const ws = addDays(current, -7 * i);
-    if (!weekConsistency(logs, ws, addDays(ws, 6), targetDays).met) break;
+    if (!weekConsistency(logs, ws, addDays(ws, 6), targetOf(ws, targetDays, weekTargets)).met) break;
     streak++;
   }
   return Math.min(streak, maxWeeks);
@@ -306,13 +313,23 @@ export interface ConsistencyBase {
   streakBefore: number;
 }
 
-/** Base para recalcular la constancia en pantalla (registro optimista de hoy) sin repetir reglas fuera del core. */
-export function consistencyBase(logs: SessionLog[], weekStart: ISODate, today: ISODate, targetDays: number): ConsistencyBase {
+/**
+ * Base para recalcular la constancia en pantalla (registro optimista de hoy) sin repetir reglas fuera del core.
+ * `targetDays` del resultado es la meta de ESTA semana (la propia si la tiene, ADR 0018 §4).
+ */
+export function consistencyBase(
+  logs: SessionLog[],
+  weekStart: ISODate,
+  today: ISODate,
+  targetDays: number,
+  weekTargets?: WeekTargets,
+): ConsistencyBase {
+  const weekTarget = targetOf(weekStart, targetDays, weekTargets);
   const yesterday = addDays(today, -1);
-  const activeBeforeToday = yesterday >= weekStart ? weekConsistency(logs, weekStart, yesterday, targetDays).activeDays : 0;
-  const streak = consistencyStreak(logs, today, targetDays, MAX_STREAK_WEEKS + 1);
-  const currentMet = weekConsistency(logs, weekStart, today, targetDays).met;
-  return { targetDays, activeBeforeToday, streakBefore: Math.min(MAX_STREAK_WEEKS, streak - (currentMet ? 1 : 0)) };
+  const activeBeforeToday = yesterday >= weekStart ? weekConsistency(logs, weekStart, yesterday, weekTarget).activeDays : 0;
+  const streak = consistencyStreak(logs, today, targetDays, MAX_STREAK_WEEKS + 1, weekTargets);
+  const currentMet = weekConsistency(logs, weekStart, today, weekTarget).met;
+  return { targetDays: weekTarget, activeBeforeToday, streakBefore: Math.min(MAX_STREAK_WEEKS, streak - (currentMet ? 1 : 0)) };
 }
 
 export interface LiveConsistency {

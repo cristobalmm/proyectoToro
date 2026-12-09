@@ -41,6 +41,9 @@ export type LoggedDetails = { durationMin: number; distanceM?: number | null; in
 
 export type SessionView = {
   id: string;
+  date: string;
+  /** La editaste tú (ADR 0018): el motor la conserva. */
+  editedByUser: boolean;
   sportId: string;
   sportName: string;
   title: string;
@@ -51,6 +54,16 @@ export type SessionView = {
   status: PlannedSession["status"];
 };
 export type TodayModel = {
+  /** Plan vigente que se dibujó: toda edición va atada a él (ADR 0018). */
+  planId: string | null;
+  weekStart: string;
+  today: string;
+  /** Sesiones de cada día de la semana (para editarlas al tocar el día). */
+  sessionsByDay: Record<string, SessionView[]>;
+  /** Tus deportes (para editar o agregar sesiones). */
+  userSports: { id: string; name: string }[];
+  /** Meta de días de esta semana (perfil + ajuste de la semana). */
+  weekTargetDays: number;
   theme: SportTheme;
   minutes: number;
   days: DayView[];
@@ -95,6 +108,12 @@ export function buildTodayModel(input: {
   targetDays?: number;
   /** Hoy hay un registro válido fuera de las sesiones planificadas de hoy. */
   todayOutsidePlan?: boolean;
+  /** Plan vigente (para editar). */
+  planId?: string | null;
+  /** Tus deportes, en tu orden de preferencia. */
+  userSports?: string[];
+  /** Meta de días de cada semana que tiene una propia (lunes → días; ADR 0018 §4). La de esta semana incluida. */
+  weekTargets?: Partial<Record<string, number>>;
 }): TodayModel {
   const { weekStart, today, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -117,18 +136,22 @@ export function buildTodayModel(input: {
   const future = sessions.filter((s) => s.status === "pending" && s.date > today);
   const futurePending = { count: future.length, minutes: future.reduce((s, x) => s + x.durationMin, 0) };
 
-  const todaySessions = sessions
-    .filter((s) => s.date === today && (s.status === "pending" || s.status === "done" || s.status === "skipped"))
-    .map((s) => ({
-      id: s.id,
-      sportId: s.sportId,
-      sportName: name(s.sportId),
-      title: `${name(s.sportId)}, ${s.durationMin} min`,
-      durationMin: s.durationMin,
-      intensity: s.intensity,
-      status: s.status,
-      logged: s.status === "done" ? input.loggedBySession?.[s.id] : undefined,
-    }));
+  const view = (s: PlanSessionRow): SessionView => ({
+    id: s.id,
+    date: s.date,
+    editedByUser: s.editedByUser === true,
+    sportId: s.sportId,
+    sportName: name(s.sportId),
+    title: `${name(s.sportId)}, ${s.durationMin} min`,
+    durationMin: s.durationMin,
+    intensity: s.intensity,
+    status: s.status,
+    logged: s.status === "done" ? input.loggedBySession?.[s.id] : undefined,
+  });
+  // "moved" es un estado heredado de v1: no se muestra ni se edita.
+  const visible = sessions.filter((s) => s.status === "pending" || s.status === "done" || s.status === "skipped");
+  const todaySessions = visible.filter((s) => s.date === today).map(view);
+  const sessionsByDay = Object.fromEntries(datesOfWeek(weekStart).map((d) => [d, visible.filter((s) => s.date === d).map(view)]));
 
   const nextSession = sessions.find((s) => s.status === "pending" && s.date > today);
   const next = nextSession
@@ -137,10 +160,12 @@ export function buildTodayModel(input: {
 
   const history = input.history ?? logs;
   const targetDays = input.targetDays ?? 3;
+  const weekTargets = input.weekTargets;
+  const weekTargetDays = weekTargets?.[weekStart] ?? targetDays;
   const slides = metricSlides({
     theme,
-    consistency: weekConsistency(history, weekStart, today, targetDays),
-    streak: consistencyStreak(history, today, targetDays, MAX_STREAK_WEEKS),
+    consistency: weekConsistency(history, weekStart, today, weekTargetDays),
+    streak: consistencyStreak(history, today, targetDays, MAX_STREAK_WEEKS, weekTargets),
     effort: weekEffort(history, weekStart, today),
     swim: swimPerformance(history, weekStart, today),
     swimMeters: sportWeekComparison(history, "swimming", "meters", weekStart, today),
@@ -149,13 +174,30 @@ export function buildTodayModel(input: {
   });
 
   const consistency = {
-    ...consistencyBase(history, weekStart, today, targetDays),
+    ...consistencyBase(history, weekStart, today, targetDays, weekTargets),
     futureDays: new Set(future.map((s) => s.date)).size,
     todayOutsidePlan: input.todayOutsidePlan ?? false,
   };
   const isLastDay = today === addDays(weekStart, 6);
 
-  return { theme, minutes, days, futurePending, hasPlan: sessions.length > 0, todaySessions, next, slides, consistency, isLastDay };
+  return {
+    planId: input.planId ?? null,
+    weekStart,
+    today,
+    sessionsByDay,
+    userSports: (input.userSports ?? []).map((id) => ({ id, name: name(id) })),
+    weekTargetDays,
+    theme,
+    minutes,
+    days,
+    futurePending,
+    hasPlan: sessions.length > 0,
+    todaySessions,
+    next,
+    slides,
+    consistency,
+    isLastDay,
+  };
 }
 
 /** Constancia según lo que se ve en pantalla (incluye el registro optimista de hoy). Reglas: core. */

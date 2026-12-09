@@ -634,3 +634,172 @@ describe("revisión 3a-4", () => {
     expect(consistencyBase([], MON, MON, 2)).toEqual({ targetDays: 2, activeBeforeToday: 0, streakBefore: 0 });
   });
 });
+
+/**
+ * Meta por semana en la constancia (ADR 0018 §4; decisión del dueño, 9 dic 2026).
+ * Si una semana tiene meta propia (perfil + ajuste de la semana, ya acotado 0–7), esa semana se evalúa con ella,
+ * tanto su constancia como la racha. Las semanas sin entrada usan la meta del perfil.
+ * `weekTargets` es opcional: sin él, todo queda igual que antes.
+ * Una semana con meta 0 es una semana libre: como weekConsistency nunca da por cumplida una meta fuera de 1–7,
+ * NO suma y, si ya terminó, corta la racha (igual que antes). La semana en curso no cumplida no corta la racha.
+ */
+describe("meta por semana en la constancia (weekTargets)", () => {
+  const W = (n: number) => addDays(MON, -7 * n); // lunes de n semanas atrás
+  const PROFILE = 3;
+
+  describe("compatibilidad: sin weekTargets el resultado es el de siempre", () => {
+    const histories: SessionLog[][] = [
+      [],
+      [...activeWeek(W(1), 3), ...activeWeek(W(2), 3), ...activeWeek(MON, 1)],
+      [...activeWeek(W(1), 3), ...activeWeek(W(2), 2), ...activeWeek(W(3), 3), ...activeWeek(MON, 3)],
+      [...activeWeek(W(1), 2), ...activeWeek(W(2), 3), ...activeWeek(MON, 3)],
+      Array.from({ length: 6 }, (_, i) => activeWeek(W(i + 1), 4)).flat(),
+    ];
+
+    it("consistencyStreak da lo mismo sin el parámetro, con undefined y con un objeto vacío", () => {
+      for (const logs of histories) {
+        const before = consistencyStreak(logs, TODAY, PROFILE);
+        expect(consistencyStreak(logs, TODAY, PROFILE, 52, undefined)).toBe(before);
+        expect(consistencyStreak(logs, TODAY, PROFILE, 52, {})).toBe(before);
+      }
+    });
+
+    it("consistencyBase da lo mismo sin el parámetro, con undefined y con un objeto vacío", () => {
+      for (const logs of histories) {
+        const before = consistencyBase(logs, MON, TODAY, PROFILE);
+        expect(consistencyBase(logs, MON, TODAY, PROFILE, undefined)).toEqual(before);
+        expect(consistencyBase(logs, MON, TODAY, PROFILE, {})).toEqual(before);
+      }
+    });
+  });
+
+  describe("consistencyStreak", () => {
+    it("si la meta de la semana en curso baja de 3 a 2 y lleva 2 días, la semana cuenta y suma a la racha", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(MON, 2)];
+      expect(consistencyStreak(logs, TODAY, PROFILE)).toBe(1);
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [MON]: 2 })).toBe(2);
+    });
+
+    it("una semana pasada con meta 2 y 2 días mantiene la racha aunque la meta del perfil sea 3", () => {
+      const logs = [...activeWeek(W(1), 2), ...activeWeek(W(2), 3)];
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [W(1)]: 2 })).toBe(2);
+    });
+
+    it("una semana pasada sin entrada y con 2 días se evalúa con la meta del perfil (3) y corta la racha", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(W(2), 2), ...activeWeek(W(3), 3)];
+      // W(3) tiene meta 2 propia, pero W(2) no tiene entrada: 2 < 3 corta la racha ahí.
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [W(3)]: 2 })).toBe(1);
+    });
+
+    it("la meta de cada semana se usa solo en esa semana", () => {
+      // W(1) meta 2 con 2 días (cumple); W(2) meta 4 con 3 días (no cumple) → racha 1.
+      const logs = [...activeWeek(W(1), 2), ...activeWeek(W(2), 3), ...activeWeek(W(3), 3)];
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [W(1)]: 2, [W(2)]: 4 })).toBe(1);
+    });
+
+    it("una semana pasada con meta 0 es semana libre: no suma y corta la racha aunque tenga días activos", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(W(2), 3)];
+      expect(consistencyStreak(logs, TODAY, PROFILE)).toBe(2);
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [W(1)]: 0 })).toBe(0);
+    });
+
+    it("la semana en curso con meta 0 no suma, pero tampoco corta la racha (sigue en progreso)", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(W(2), 3), ...activeWeek(MON, 3)];
+      expect(consistencyStreak(logs, TODAY, PROFILE)).toBe(3);
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [MON]: 0 })).toBe(2);
+    });
+
+    it("si la meta de la semana en curso sube a 4 y lleva 3 días, todavía no está cumplida (no suma ni corta)", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(MON, 3)];
+      expect(consistencyStreak(logs, TODAY, PROFILE)).toBe(2);
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [MON]: 4 })).toBe(1);
+    });
+
+    it("una semana con meta subida que no se alcanzó corta la racha aunque cumpla la meta del perfil", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(W(2), 3)];
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [W(1)]: 4 })).toBe(0);
+    });
+
+    it("metas no enteras o fuera de 1–7 nunca se cumplen (igual que weekConsistency) y cortan la racha", () => {
+      const logs = [...activeWeek(W(1), 7), ...activeWeek(W(2), 3)];
+      for (const bad of [2.5, -1, 8, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [W(1)]: bad })).toBe(0);
+      }
+    });
+
+    it("una entrada para una semana futura o anterior al corte no cambia la racha", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(W(2), 1), ...activeWeek(W(3), 2)];
+      // W(2) corta la racha; la meta 2 de W(3) no la revive. La semana siguiente no se mira.
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, { [W(3)]: 2, [addDays(MON, 7)]: 1 })).toBe(1);
+    });
+
+    it("respeta el tope maxWeeks también con metas por semana", () => {
+      const logs = Array.from({ length: 10 }, (_, i) => activeWeek(W(i + 1), 2)).flat();
+      const targets = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [W(i + 1), 2]));
+      expect(consistencyStreak(logs, TODAY, PROFILE, 4, targets)).toBe(4);
+      expect(consistencyStreak(logs, TODAY, PROFILE, 52, targets)).toBe(10);
+    });
+  });
+
+  describe("consistencyBase y liveConsistency", () => {
+    it("targetDays es la meta de la semana en curso; activeBeforeToday no cambia", () => {
+      const logs = [...activeWeek(W(1), 3), log(MON, "running", 30)];
+      expect(consistencyBase(logs, MON, TODAY, PROFILE, { [MON]: 2 })).toEqual({
+        targetDays: 2,
+        activeBeforeToday: 1,
+        streakBefore: 1,
+      });
+    });
+
+    it("sin entrada para la semana en curso, targetDays es la meta del perfil", () => {
+      const logs = [...activeWeek(W(1), 2)];
+      expect(consistencyBase(logs, MON, TODAY, PROFILE, { [W(1)]: 2 })).toEqual({
+        targetDays: PROFILE,
+        activeBeforeToday: 0,
+        streakBefore: 1,
+      });
+    });
+
+    it("streakBefore usa la meta de cada semana y no cuenta la semana en curso aunque ya esté cumplida", () => {
+      // W(1) meta 2 con 2 días, W(2) con 3 días; la actual ya cumplió su meta 2 (lunes y martes).
+      const logs = [...activeWeek(W(1), 2), ...activeWeek(W(2), 3), ...activeWeek(MON, 2)];
+      expect(consistencyBase(logs, MON, TODAY, PROFILE, { [MON]: 2, [W(1)]: 2 })).toEqual({
+        targetDays: 2,
+        activeBeforeToday: 2,
+        streakBefore: 2,
+      });
+    });
+
+    it("con la meta bajada a 2, registrar hoy el segundo día cumple la semana en vivo y suma a la racha", () => {
+      const logs = [...activeWeek(W(1), 3), log(MON, "running", 30)];
+      const base = consistencyBase(logs, MON, TODAY, PROFILE, { [MON]: 2 });
+      expect(liveConsistency({ ...base, futureDays: 0 }, { todayActive: true, todayPending: false })).toEqual({
+        activeDays: 2,
+        targetDays: 2,
+        met: true,
+        streak: 2,
+        remainingDays: 0,
+      });
+    });
+
+    it("con la meta subida a 4, tres días en vivo todavía no cumplen", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(MON, 2)];
+      const base = consistencyBase(logs, MON, TODAY, PROFILE, { [MON]: 4 });
+      expect(base).toEqual({ targetDays: 4, activeBeforeToday: 2, streakBefore: 1 });
+      expect(liveConsistency({ ...base, futureDays: 1 }, { todayActive: true, todayPending: false })).toEqual({
+        activeDays: 3,
+        targetDays: 4,
+        met: false,
+        streak: 1,
+        remainingDays: 1,
+      });
+    });
+
+    it("con meta 0 en la semana en curso (semana libre), en vivo nunca se marca cumplida", () => {
+      const logs = [...activeWeek(W(1), 3), ...activeWeek(MON, 2)];
+      const base = consistencyBase(logs, MON, TODAY, PROFILE, { [MON]: 0 });
+      expect(base).toEqual({ targetDays: 0, activeBeforeToday: 2, streakBefore: 1 });
+      expect(liveConsistency({ ...base, futureDays: 0 }, { todayActive: true, todayPending: false }).met).toBe(false);
+    });
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
 import { BottomNav } from "@/components/nav/BottomNav";
 import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
@@ -10,6 +10,7 @@ import { applyStatus } from "@/lib/plan/apply-status";
 import { DaySheet } from "./DaySheet";
 import { MetricCarousel } from "./MetricCarousel";
 import { LogSheet } from "./LogSheet";
+import { SessionSheet } from "./SessionSheet";
 import { consistencyNow, honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
 import { themeInfo } from "@/lib/sport-theme";
@@ -77,7 +78,29 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   }, []);
 
   const [openDay, setOpenDay] = useState<string | null>(null);
-  const openDayView = m.days.find((d) => d.date === openDay && d.editable) ?? null;
+  // Con plan, todos los días se pueden tocar: desde hoy para ajustarlos, los pasados para corregir lo registrado.
+  const canOpen = (d: { editable: boolean }) => d.editable || m.planId !== null;
+  const openDayView = m.days.find((d) => d.date === openDay && canOpen(d)) ?? null;
+  // Hoja de una sesión (editar) o para agregar una en un día (ADR 0018).
+  const [editing, setEditing] = useState<{ sessionId?: string; addDate?: string; fromDay: string } | null>(null);
+  const editingSession = editing?.sessionId ? Object.values(m.sessionsByDay).flat().find((s) => s.id === editing.sessionId) : undefined;
+  // Si la sesión ya no está (el plan se actualizó), no se abre una hoja vacía: se vuelve al día.
+  useEffect(() => {
+    if (editing?.sessionId && !editingSession) {
+      const day = editing.fromDay;
+      setEditing(null);
+      requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${day}"]`)?.focus());
+    }
+  }, [editing, editingSession]);
+  // Lo que dijo el servidor al guardar (avisos honestos, o que el plan cambió).
+  const [flash, setFlash] = useState<string | null>(null);
+  const closeEditing = useCallback((message?: string) => {
+    setEditing((cur) => {
+      if (cur) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${cur.fromDay}"]`)?.focus());
+      return null;
+    });
+    if (message) setFlash(message);
+  }, []);
   // Al cerrar la hoja, el foco vuelve al día que se tocó (la hoja se desmonta).
   const closeSheet = useCallback(() => {
     setOpenDay((date) => {
@@ -114,7 +137,9 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
 
         {notice}
 
-        <p id="days-hint" className="sr-only">Toca un día desde hoy para ajustarlo.</p>
+        <p id="days-hint" className="sr-only">
+          {m.planId !== null ? "Toca un día para ver y editar sus sesiones; desde hoy, también para ajustarlo." : "Toca un día desde hoy para ajustarlo."}
+        </p>
         <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana" aria-describedby="days-hint">
           {m.days.map((d) => {
             const cell = `relative flex h-[62px] w-full flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
@@ -138,7 +163,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             );
             return (
               <li key={d.date}>
-                {d.editable ? (
+                {canOpen(d) ? (
                   <button
                     type="button"
                     data-day={d.date}
@@ -228,6 +253,9 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
         <div aria-live="assertive" className="mx-6 mt-3 min-h-5 text-sm text-buoy">
           {error}
         </div>
+        <p aria-live="polite" className="mx-6 min-h-5 text-sm leading-[1.45]">
+          {flash}
+        </p>
         {preview && <p className="mx-6 mb-8 mt-3 text-center text-xs text-muted">Vista previa con datos de ejemplo.</p>}
       </main>
       {loggingSession && (
@@ -249,9 +277,45 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             adjustment: openDayView.adjustment,
             canIncludePrevDay: m.days.some((x) => x.editable && x.date < openDayView.date),
             derivedFromLabel: openDayView.derivedFrom ? weekdayNameEs(openDayView.derivedFrom) : undefined,
+            editable: openDayView.editable,
+            past: openDayView.date < m.today,
+            sessions: m.sessionsByDay[openDayView.date] ?? [],
           }}
           preview={Boolean(preview)}
           onClose={closeSheet}
+          onEditSession={
+            m.planId !== null || preview
+              ? (id) => {
+                  setFlash(null);
+                  setEditing({ sessionId: id, fromDay: openDayView.date });
+                  setOpenDay(null);
+                }
+              : undefined
+          }
+          onAddSession={
+            (m.planId !== null || preview) && m.userSports.length > 0
+              ? (date) => {
+                  setFlash(null);
+                  setEditing({ addDate: date, fromDay: openDayView.date });
+                  setOpenDay(null);
+                }
+              : undefined
+          }
+        />
+      )}
+      {editing && (editingSession || editing.addDate) && (
+        <SessionSheet
+          key={editing.sessionId ?? `add-${editing.addDate}`}
+          session={editingSession}
+          addDate={editing.addDate}
+          today={m.today}
+          weekStart={m.weekStart}
+          planId={m.planId}
+          sports={m.userSports}
+          sessionsByDay={m.sessionsByDay}
+          weekTargetDays={m.weekTargetDays}
+          preview={Boolean(preview)}
+          onClose={closeEditing}
         />
       )}
       <BottomNav />
