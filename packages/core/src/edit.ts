@@ -156,3 +156,35 @@ export function effectiveTargetDays(base: number, adjust: number): number {
   const a = Number.isFinite(adjust) ? adjust : 0;
   return Math.min(7, Math.max(0, Math.round(b + a)));
 }
+
+/**
+ * Nuevo ajuste de la meta de la semana después de una edición (ADR 0018 §4), ya acotado: la meta del perfil
+ * (acotada) más el resultado siempre queda entre 0 y 7. Así un −1 nunca se pierde contra +1 acumulados sobre 7.
+ */
+export function nextTargetAdjust(base: number, adjust: number, delta: number): number {
+  const b = effectiveTargetDays(base, 0);
+  const a = Number.isFinite(adjust) ? adjust : 0;
+  const d = Number.isFinite(delta) ? delta : 0;
+  // Primero se acota lo guardado (pudo quedar fuera de rango si cambiaste la meta del perfil); después el delta.
+  const current = effectiveTargetDays(b, a) - b;
+  return effectiveTargetDays(b, current + d) - b;
+}
+
+/**
+ * Al replanificar: tus sesiones pendientes (de hoy en adelante) que quedaron con un BLOQUEO (por ejemplo, ese día
+ * ahora estás fuera de casa) vuelven al motor (ADR 0018 §3). Si se conservaran, el plan nunca se podría guardar.
+ * Lo pasado, lo hecho y lo del motor nunca se libera.
+ */
+export function releaseBlockedEdits(sessions: PlannedSession[], ctx: PlanContextV2): { kept: PlannedSession[]; released: PlannedSession[] } {
+  const blocked = new Set<number>();
+  for (const b of validatePlanV2(sessions, ctx).blocks) {
+    for (const i of b.sessionIndexes ?? (b.sessionIndex !== undefined ? [b.sessionIndex] : [])) blocked.add(i);
+  }
+  const kept: PlannedSession[] = [];
+  const released: PlannedSession[] = [];
+  sessions.forEach((s, i) => {
+    const release = blocked.has(i) && s.editedByUser === true && s.status === "pending" && s.date >= ctx.fromDate;
+    (release ? released : kept).push(s);
+  });
+  return { kept, released };
+}

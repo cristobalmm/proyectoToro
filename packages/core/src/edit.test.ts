@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, datesOfWeek } from "./dates";
-import { alternativeFor, applyPlanEdit, effectiveTargetDays, unacceptedWarnings } from "./edit";
+import { alternativeFor, applyPlanEdit, effectiveTargetDays, nextTargetAdjust, releaseBlockedEdits, unacceptedWarnings } from "./edit";
 import type { EditCtx, PlanEdit, SessionChanges } from "./edit";
 import * as core from "./index";
 import { validatePlanV2 } from "./planner";
@@ -607,5 +607,219 @@ describe("effectiveTargetDays", () => {
         expect(r).toBeLessThanOrEqual(7);
       }
     }
+  });
+});
+
+describe("edit — exportaciones (meta acotada y liberar bloqueadas)", () => {
+  it("index.ts re-exporta nextTargetAdjust y releaseBlockedEdits", () => {
+    expect(typeof core.nextTargetAdjust).toBe("function");
+    expect(typeof core.releaseBlockedEdits).toBe("function");
+  });
+});
+
+describe("nextTargetAdjust — ajuste de la semana guardado ya acotado (ADR 0018 §4)", () => {
+  it("sin ajuste previo, agregar sube el ajuste en 1", () => {
+    expect(nextTargetAdjust(3, 0, 1)).toBe(1);
+  });
+
+  it("quitar después de agregar vuelve el ajuste a 0", () => {
+    expect(nextTargetAdjust(3, 1, -1)).toBe(0);
+  });
+
+  it("un delta 0 deja el ajuste igual si está dentro del rango", () => {
+    expect(nextTargetAdjust(3, 2, 0)).toBe(2);
+    expect(nextTargetAdjust(4, -2, 0)).toBe(-2);
+  });
+
+  it("con la meta del perfil en 7 no sube más: el ajuste queda en 0", () => {
+    expect(nextTargetAdjust(7, 0, 1)).toBe(0);
+  });
+
+  it("con la meta del perfil en 0 no baja más: el ajuste queda en 0", () => {
+    expect(nextTargetAdjust(0, 0, -1)).toBe(0);
+  });
+
+  it("si la meta ya está en 7, otro +1 no acumula", () => {
+    expect(nextTargetAdjust(3, 4, 1)).toBe(4);
+  });
+
+  it("si la meta ya está en 0, otro −1 no acumula", () => {
+    expect(nextTargetAdjust(3, -3, -1)).toBe(-3);
+  });
+
+  it("un −1 después de varios +1 por sobre 7 se nota de inmediato (no se pierde)", () => {
+    let adjust = 0;
+    for (let i = 0; i < 5; i++) adjust = nextTargetAdjust(5, adjust, 1);
+    expect(adjust).toBe(2);
+    expect(effectiveTargetDays(5, adjust)).toBe(7);
+    adjust = nextTargetAdjust(5, adjust, -1);
+    expect(effectiveTargetDays(5, adjust)).toBe(6);
+  });
+
+  it("un ajuste viejo fuera de rango para la meta actual se acota antes de aplicar el delta", () => {
+    // El perfil subió a 5 con un ajuste de +4 guardado: la meta vigente es 7 (ajuste efectivo +2).
+    // Quitar un día la baja a 6: el −1 se nota (ADR 0018 §4).
+    expect(nextTargetAdjust(5, 4, -1)).toBe(1);
+    expect(effectiveTargetDays(5, nextTargetAdjust(5, 4, -1))).toBe(6);
+  });
+
+  it("una meta del perfil fuera de rango se recorta antes de calcular", () => {
+    expect(nextTargetAdjust(10, 0, -1)).toBe(-1); // perfil 10 → 7; 7 − 1 = 6
+    expect(nextTargetAdjust(-2, 0, 1)).toBe(1); // perfil −2 → 0; 0 + 1 = 1
+    expect(nextTargetAdjust(Number.POSITIVE_INFINITY, 0, 1)).toBe(0);
+  });
+
+  it("un delta no finito se trata como 0", () => {
+    expect(nextTargetAdjust(3, 1, Number.NaN)).toBe(1);
+    expect(nextTargetAdjust(3, 1, Number.POSITIVE_INFINITY)).toBe(1);
+    expect(nextTargetAdjust(3, 1, Number.NEGATIVE_INFINITY)).toBe(1);
+  });
+
+  it("un ajuste previo no finito se trata como 0", () => {
+    expect(nextTargetAdjust(3, Number.NaN, 1)).toBe(1);
+    expect(nextTargetAdjust(3, Number.POSITIVE_INFINITY, 1)).toBe(1);
+    expect(nextTargetAdjust(3, Number.NEGATIVE_INFINITY, -1)).toBe(-1);
+  });
+
+  it("siempre devuelve un entero entre −7 y 7, y la meta del perfil (acotada) más el ajuste queda entre 0 y 7", () => {
+    for (const b of [-3, 0, 1, 2.5, 4, 7, 9]) {
+      for (const a of [-9, -7, -1, 0, 1, 3, 7, 9]) {
+        for (const d of [-1, 0, 1]) {
+          const r = nextTargetAdjust(b, a, d);
+          const clampedBase = effectiveTargetDays(b, 0);
+          expect(Number.isInteger(r), `${b}, ${a}, ${d}`).toBe(true);
+          expect(r).toBeGreaterThanOrEqual(-7);
+          expect(r).toBeLessThanOrEqual(7);
+          expect(clampedBase + r, `${b}, ${a}, ${d}`).toBeGreaterThanOrEqual(0);
+          expect(clampedBase + r, `${b}, ${a}, ${d}`).toBeLessThanOrEqual(7);
+          // Lo guardado se acota primero (meta vigente) y después se aplica el delta: un −1 siempre se nota.
+          const currentTarget = effectiveTargetDays(clampedBase, a);
+          expect(clampedBase + r, `${b}, ${a}, ${d}`).toBe(Math.min(7, Math.max(0, currentTarget + d)));
+        }
+      }
+    }
+  });
+});
+
+describe("releaseBlockedEdits — al replanificar, tus sesiones bloqueadas vuelven al motor (ADR 0018)", () => {
+  const pc = (extra: Partial<PlanContextV2> = {}): PlanContextV2 => ({ weekStart: MON, fromDate: TODAY, availableDates: WEEK, ...extra });
+  // Viernes fuera de casa y sin piscina: la natación ahí es un bloqueo (away_from_home).
+  const awayFri = pc({ awayDates: [D(4)], placeBoundSports: ["swimming"] });
+
+  it("libera una sesión tuya pendiente en un día fuera de casa sin piscina", () => {
+    const sessions = [session(D(2), { sportId: "tennis" }), session(D(4), { editedByUser: true }), session(D(6))];
+    const r = releaseBlockedEdits(sessions, awayFri);
+    expect(r.released).toEqual([sessions[1]]);
+    expect(r.kept).toEqual([sessions[0], sessions[2]]);
+  });
+
+  it("devuelve las mismas referencias de objeto, sin copiar", () => {
+    const sessions = [session(D(2), { sportId: "tennis" }), session(D(4), { editedByUser: true }), session(D(6))];
+    const r = releaseBlockedEdits(sessions, awayFri);
+    expect(r.released[0]).toBe(sessions[1]);
+    expect(r.kept[0]).toBe(sessions[0]);
+    expect(r.kept[1]).toBe(sessions[2]);
+  });
+
+  it("una sesión del motor bloqueada no se libera (no es tuya)", () => {
+    for (const s of [session(D(4)), session(D(4), { editedByUser: false })]) {
+      const r = releaseBlockedEdits([s], awayFri);
+      expect(r.released).toEqual([]);
+      expect(r.kept).toEqual([s]);
+    }
+  });
+
+  it("una sesión tuya hecha en un día bloqueado no se libera", () => {
+    const sessions = [session(TODAY, { status: "done", editedByUser: true })];
+    const r = releaseBlockedEdits(sessions, pc({ awayDates: [TODAY], placeBoundSports: ["swimming"] }));
+    expect(r.released).toEqual([]);
+    expect(r.kept).toEqual(sessions);
+  });
+
+  it("una sesión tuya de un día pasado no se libera, aunque esté pendiente u omitida", () => {
+    const c = pc({ awayDates: [D(0), D(1)], placeBoundSports: ["swimming"] });
+    const sessions = [session(D(0), { editedByUser: true }), session(D(1), { status: "skipped", editedByUser: true })];
+    const r = releaseBlockedEdits(sessions, c);
+    expect(r.released).toEqual([]);
+    expect(r.kept).toEqual(sessions);
+  });
+
+  it("libera una sesión tuya pendiente de hoy (hoy cuenta como de hoy en adelante)", () => {
+    const sessions = [session(TODAY, { editedByUser: true })];
+    const r = releaseBlockedEdits(sessions, pc({ awayDates: [TODAY], placeBoundSports: ["swimming"] }));
+    expect(r.released).toEqual(sessions);
+    expect(r.kept).toEqual([]);
+  });
+
+  it("si el deporte está permitido ese día fuera de casa, no hay bloqueo y se conserva", () => {
+    const c = pc({ awayDates: [D(4)], placeBoundSports: ["swimming"], awayAllowedSports: { [D(4)]: ["swimming"] } });
+    const sessions = [session(D(4), { editedByUser: true })];
+    const r = releaseBlockedEdits(sessions, c);
+    expect(r.released).toEqual([]);
+    expect(r.kept).toEqual(sessions);
+  });
+
+  it("una sesión tuya con solo advertencias (día no disponible, día cargado) se conserva", () => {
+    const c = pc({ availableDates: [D(2), D(6)], noHardDates: [D(4)] });
+    const sessions = [session(D(4), { intensity: "hard", editedByUser: true }), session(D(6))];
+    const v = validatePlanV2(sessions, c);
+    expect(v.blocks).toEqual([]);
+    expect(v.warnings.map((w) => w.rule)).toEqual(expect.arrayContaining(["date_not_available", "no_hard_day"]));
+    const r = releaseBlockedEdits(sessions, c);
+    expect(r.released).toEqual([]);
+    expect(r.kept).toEqual(sessions);
+  });
+
+  it("sin bloqueos conserva todo y no libera nada", () => {
+    const sessions = base();
+    const r = releaseBlockedEdits(sessions, pc());
+    expect(r.released).toEqual([]);
+    expect(r.kept).toHaveLength(sessions.length);
+    r.kept.forEach((s, i) => expect(s).toBe(sessions[i]));
+  });
+
+  it("una semana vacía devuelve dos listas vacías", () => {
+    expect(releaseBlockedEdits([], awayFri)).toEqual({ kept: [], released: [] });
+  });
+
+  it("dos sesiones tuyas pendientes el mismo día que suman más de 180 minutos se liberan ambas (too_much_in_one_day)", () => {
+    const sessions = [
+      session(D(2), { sportId: "tennis" }),
+      session(D(5), { durationMin: 100, editedByUser: true }),
+      session(D(5), { sportId: "tennis", durationMin: 100, editedByUser: true }),
+    ];
+    expect(validatePlanV2(sessions, pc()).blocks.map((b) => b.rule)).toContain("too_much_in_one_day");
+    const r = releaseBlockedEdits(sessions, pc());
+    expect(r.released).toEqual([sessions[1], sessions[2]]);
+    expect(r.kept).toEqual([sessions[0]]);
+  });
+
+  it("en un día sobrecargado con una sesión tuya y una del motor, solo se libera la tuya", () => {
+    const sessions = [session(D(5), { durationMin: 100 }), session(D(5), { sportId: "tennis", durationMin: 100, editedByUser: true })];
+    const r = releaseBlockedEdits(sessions, pc());
+    expect(r.released).toEqual([sessions[1]]);
+    expect(r.kept).toEqual([sessions[0]]);
+  });
+
+  it("conserva el orden relativo en ambas listas", () => {
+    const c = pc({ awayDates: [D(3), D(5)], placeBoundSports: ["swimming"] });
+    const sessions = [
+      session(D(6), { sportId: "tennis" }), // 0 · se conserva
+      session(D(5), { editedByUser: true }), // 1 · se libera
+      session(D(0), { status: "done" }), // 2 · se conserva
+      session(D(3), { editedByUser: true, durationMin: 30 }), // 3 · se libera
+      session(D(2), { sportId: "tennis", editedByUser: true }), // 4 · se conserva
+    ];
+    const r = releaseBlockedEdits(sessions, c);
+    expect(r.released).toEqual([sessions[1], sessions[3]]);
+    expect(r.kept).toEqual([sessions[0], sessions[2], sessions[4]]);
+  });
+
+  it("no modifica el arreglo de entrada ni sus sesiones", () => {
+    const sessions = [session(D(2), { sportId: "tennis" }), session(D(4), { editedByUser: true }), session(D(6))];
+    const snapshot = structuredClone(sessions);
+    const r = releaseBlockedEdits(sessions, awayFri);
+    expect(sessions).toEqual(snapshot);
+    expect(r.kept).not.toBe(sessions);
   });
 });

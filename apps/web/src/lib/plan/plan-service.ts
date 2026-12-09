@@ -6,6 +6,9 @@ import {
   applyOverrides,
   dayContexts,
   datesOfWeek,
+  effectiveTargetDays,
+  releaseBlockedEdits,
+  unacceptedWarnings,
   buildPlanContextV2,
   generatePlanV2,
   getConstraints,
@@ -18,17 +21,18 @@ import {
   type Intensity,
   type PlannedSession,
   type Purpose,
-  type SessionLog,
   type AdaptReason,
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
 import { adaptNote } from "@/lib/plan/adapt-note";
+import { keptOnReplan, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
 import { dateIn } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-type Admin = ReturnType<typeof createAdminClient>;
+export type Admin = ReturnType<typeof createAdminClient>;
 type Trigger = "initial" | "setup_changed" | "calendar_changed" | "daily_adapt";
+export type { StoredLog, StoredSession } from "@/lib/plan/edit-flow";
 
 /**
  * Deja listo el plan de la semana:
@@ -121,19 +125,11 @@ async function withRetry(fn: () => Promise<void>, attempts = 3): Promise<void> {
   }
 }
 
-async function createPlanVersion(
-  admin: Admin,
-  userId: string,
-  today: string,
-  trigger: Trigger,
-  onlyIfMissing: boolean,
-  opts: {
-    reasons?: AdaptReason[];
-    /** Se evalúa con el plan vigente recién leído (también en cada reintento): si es false, no se guarda nada. */
-    stillNeeded?: (currentCreatedAt: string, timeZone: string) => boolean;
-  } = {},
-) {
-  const reasons = opts.reasons ?? [];
+/** Todo lo que hace falta para planificar o editar la semana de hoy (una sola lectura). */
+export type WeekState = Awaited<ReturnType<typeof loadWeek>>;
+
+/** Lee la semana de hoy: plan vigente, perfil, deportes, historial, calendario y ajustes (ADR 0012–0018). */
+export async function loadWeek(admin: Admin, userId: string, today: string) {
   const weekStart = weekStartOf(today);
   // 30 días antes de hoy: para el máximo reciente por deporte (tope de cada sesión, F24) y la exigente del domingo.
   const historyFrom = addDays(today, -30);
@@ -154,13 +150,13 @@ async function createPlanVersion(
     admin.from("availability").select("weekday, start_time, end_time").eq("user_id", userId),
     admin
       .from("session_logs")
-      .select("date, sport_id, duration_min, rpe, intensity")
+      .select("date, sport_id, duration_min, rpe, intensity, planned_session_id, source")
       .eq("user_id", userId)
       .gte("date", historyFrom)
       .lt("date", addDays(weekStart, 7)),
     admin
       .from("weekly_plans")
-      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose)")
+      .select("id, created_at, target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose, edited_by_user)")
       .eq("user_id", userId)
       .eq("week_start", weekStart)
       .eq("is_current", true)
@@ -191,25 +187,27 @@ async function createPlanVersion(
       .order("id"),
   ]);
   for (const r of [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
-  if (currentRes.data && opts.stillNeeded && !opts.stillNeeded(currentRes.data.created_at as string, tz)) return;
 
-  const targetDays: number = profileRes.data!.target_days_per_week ?? 3;
+  const baseTargetDays: number = profileRes.data!.target_days_per_week ?? 3;
+  // Ajuste de esta semana (quitar "un día menos" / agregar extra, ADR 0018 §4). La meta del perfil no cambia.
+  const targetDaysAdjust: number = (currentRes.data?.target_days_adjust as number | null) ?? 0;
   const focusSportId = (profileRes.data!.focus_sport_id as string | null) ?? null;
   const sports = (sportsRes.data ?? [])
     .sort((a, b) => (b.preference ?? 3) - (a.preference ?? 3) || String(a.sport_id).localeCompare(String(b.sport_id)))
     .map((s) => ({ sportId: s.sport_id as string, typicalDurationMin: (s.typical_duration_min as number) ?? 45 }));
   const slots: AvailabilitySlot[] = (slotsRes.data ?? []).map((a) => ({ weekday: a.weekday, startTime: a.start_time, endTime: a.end_time }));
-  const logs: SessionLog[] = (logsRes.data ?? []).map((l) => ({
+  const logs: StoredLog[] = (logsRes.data ?? []).map((l) => ({
     date: l.date,
     sportId: l.sport_id,
     durationMin: l.duration_min,
     rpe: l.rpe ?? undefined,
     intensity: (l.intensity as Intensity | null) ?? undefined,
     source: "manual",
+    plannedSessionId: (l.planned_session_id as string | null) ?? null,
+    tap: l.source === "tap",
   }));
 
-  // Se conserva lo que ya pasó o ya se resolvió; desde hoy se vuelve a planificar.
-  const currentSessions: (PlannedSession & { sourceId: string })[] = (currentRes.data?.planned_sessions ?? []).map((s: Record<string, unknown>) => ({
+  const currentSessions: StoredSession[] = (currentRes.data?.planned_sessions ?? []).map((s: Record<string, unknown>) => ({
     sourceId: s.id as string,
     date: s.date as string,
     sportId: s.sport_id as string,
@@ -217,8 +215,8 @@ async function createPlanVersion(
     intensity: s.intensity as PlannedSession["intensity"],
     status: s.status as PlannedSession["status"],
     ...(s.purpose ? { purpose: s.purpose as Purpose } : {}),
+    ...(s.edited_by_user ? { editedByUser: true } : {}),
   }));
-  const kept = currentSessions.filter((s) => s.date < today || s.status !== "pending");
 
   // Calendario (ADR 0012): días fuera, sin intensidad y bloques ocupados; ajustes del usuario encima (ADR 0014).
   const events = (eventsRes.data ?? []).map((e) =>
@@ -238,41 +236,117 @@ async function createPlanVersion(
     status: s.status as PlannedSession["status"],
   }));
   const { context, trainedDates } = buildPlanContextV2({ weekStart, today, calendar, logs, prevWeekSessions });
-  const { sessions: fresh, shortBy } = generatePlanV2({ targetDays, sports, focusSportId, context, existingSessions: kept, trainedDates });
+
+  return {
+    today,
+    weekStart,
+    tz,
+    plan: currentRes.data ? { id: currentRes.data.id as string, createdAt: currentRes.data.created_at as string } : null,
+    currentSessions,
+    baseTargetDays,
+    targetDaysAdjust,
+    // Igual que nextTargetAdjust: el ajuste es relativo a la meta del perfil ya acotada.
+    targetDays: effectiveTargetDays(effectiveTargetDays(baseTargetDays, 0), targetDaysAdjust),
+    focusSportId,
+    sports,
+    context,
+    trainedDates,
+    // Para volver a armar el contexto si una edición cambia los registros (edit-flow).
+    calendar,
+    logs,
+    prevWeekSessions,
+    /** Dato heredado (Progreso ya mide días, ADR 0017): se sigue escribiendo hasta que se borre la columna. */
+    legacyMinutesGoal: (profileRes.data!.weekly_minutes_goal as number | null) ?? 150,
+  };
+}
+
+/** Completa la semana con el motor alrededor de lo conservado. */
+export function regenerate(w: WeekState, kept: PlannedSession[], targetDays: number) {
+  const { sessions: fresh, shortBy } = generatePlanV2({
+    targetDays,
+    sports: w.sports,
+    focusSportId: w.focusSportId,
+    context: w.context,
+    existingSessions: kept,
+    trainedDates: w.trainedDates,
+  });
+  return { fresh, shortBy };
+}
+
+/**
+ * Regla central (CLAUDE.md, ADR 0017 §3, ADR 0018 §3): un plan solo se guarda sin bloqueos y sin advertencias
+ * que no hayas aceptado tú (las de tus sesiones editadas). Devuelve por qué no, o null si se puede guardar.
+ */
+export function unsavableReason(sessions: PlannedSession[], w: WeekState): string | null {
+  const check = validatePlanV2(sessions, w.context);
+  const pending = [...check.blocks, ...unacceptedWarnings(check, sessions)];
+  return pending.length ? pending.map((v) => v.rule).join(", ") : null;
+}
+
+async function createPlanVersion(
+  admin: Admin,
+  userId: string,
+  today: string,
+  trigger: Trigger,
+  onlyIfMissing: boolean,
+  opts: {
+    reasons?: AdaptReason[];
+    /** Se evalúa con el plan vigente recién leído (también en cada reintento): si es false, no se guarda nada. */
+    stillNeeded?: (currentCreatedAt: string, timeZone: string) => boolean;
+  } = {},
+) {
+  const reasons = opts.reasons ?? [];
+  const w = await loadWeek(admin, userId, today);
+  if (w.plan && opts.stillNeeded && !opts.stillNeeded(w.plan.createdAt, w.tz)) return;
+
+  // Se conserva lo que ya pasó, lo ya resuelto y tus ediciones; desde hoy se vuelve a planificar.
+  // Si un cambio (calendario, ajustes) dejó con un bloqueo una sesión tuya, vuelve al motor (ADR 0018 §3):
+  // si no, el plan nunca se podría guardar y la semana dejaría de adaptarse.
+  const { kept, released } = releaseBlockedEdits(w.currentSessions.filter((s) => keptOnReplan(s, today)), w.context);
+  const { fresh, shortBy } = regenerate(w, kept, w.targetDays);
 
   const sessions: PlannedSession[] = [...kept, ...fresh];
   // ¿Cambió algo desde hoy? (para que la nota no diga "reacomodé" si el plan quedó igual)
   const key = (s: PlannedSession) => [s.date, s.sportId, s.durationMin, s.intensity, s.purpose ?? ""].join("|");
-  const before = currentSessions.filter((s) => s.status === "pending" && s.date >= today).map(key).sort();
+  const before = w.currentSessions.filter((s) => s.status === "pending" && s.date >= today && !s.editedByUser).map(key).sort();
   const unchanged = before.join(";") === fresh.map(key).sort().join(";");
-  // Regla central (CLAUDE.md, ADR 0017 §3): solo se guarda un plan que pase validatePlanV2() sin bloqueos
-  // NI advertencias (el motor nunca genera advertencias; solo tú podrás aceptarlas al editar, en v2-5).
-  // Si no pasa, NO se guarda nada (el plan anterior sigue vigente): sería un bug del motor.
-  const check = validatePlanV2(sessions, context);
-  if (!check.ok) {
-    throw new Error(`Plan generado inválido: ${[...check.blocks, ...check.warnings].map((v) => v.rule).join(", ")}`);
-  }
+  // Si no se puede guardar, NO se guarda nada (el plan anterior sigue vigente): sería un bug del motor.
+  const reason = unsavableReason(sessions, w);
+  if (reason) throw new Error(`Plan generado inválido: ${reason}`);
 
   // Sin plan previo, cualquier versión es la inicial (aunque la haya disparado un cambio).
-  const effectiveTrigger: Trigger = currentRes.data ? trigger : "initial";
+  const effectiveTrigger: Trigger = w.plan ? trigger : "initial";
   const { error } = await admin.rpc("save_week_plan", {
     p_user: userId,
-    p_week_start: weekStart,
-    // Dato heredado: Progreso ya mide días (ADR 0017) y no lo lee. Se deja de escribir cuando se borre la columna.
-    p_target_minutes: (profileRes.data!.weekly_minutes_goal as number | null) ?? 150,
+    p_week_start: w.weekStart,
+    p_target_minutes: w.legacyMinutesGoal,
     p_target_load: plannedWeekLoad(sessions, today),
-    p_rationale: rationaleOf(effectiveTrigger, targetDays, shortBy, reasons, unchanged),
+    p_rationale: rationaleOf(effectiveTrigger, w.targetDays, shortBy, reasons, unchanged, released.length),
     p_sessions: sessions,
     p_trigger: effectiveTrigger,
-    p_expected_plan: currentRes.data?.id ?? null,
+    p_expected_plan: w.plan?.id ?? null,
     p_only_if_missing: onlyIfMissing,
   });
   if (error) throw error;
 }
 
 /** Explicación honesta del plan (se guarda con cada versión). */
-function rationaleOf(trigger: Trigger, targetDays: number, shortBy: number, reasons: AdaptReason[] = [], unchanged = false): string {
-  const note = trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null;
+function rationaleOf(
+  trigger: Trigger,
+  targetDays: number,
+  shortBy: number,
+  reasons: AdaptReason[] = [],
+  unchanged = false,
+  released = 0,
+): string {
+  // Que una sesión tuya se reemplace es lo primero que hay que saber (es la oración que muestra Hoy).
+  const releasedNote =
+    released === 0
+      ? null
+      : released === 1
+        ? "Una sesión que habías editado ya no se puede hacer ese día (calendario o ajustes), así que la reemplacé."
+        : `${released} sesiones que habías editado ya no se pueden hacer esos días (calendario o ajustes), así que las reemplacé.`;
+  const note = releasedNote ?? (trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null);
   const why =
     trigger === "initial"
       ? "Plan de la semana"
@@ -282,7 +356,11 @@ function rationaleOf(trigger: Trigger, targetDays: number, shortBy: number, reas
           ? "Plan reacomodado desde hoy"
           : "Plan actualizado desde hoy por cambios en tu configuración";
   const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
-  const base = `${why}: ${days(targetDays)} a la semana en tus horarios, separados para recuperarte, con como máximo 1 sesión exigente cada 3.`;
+  // Si quitaste días hasta llegar a 0 (ADR 0018 §4), no tiene sentido hablar de "0 días a la semana".
+  const base =
+    targetDays === 0
+      ? `${why}: esta semana bajaste tu meta a 0 días, así que no agrego sesiones.`
+      : `${why}: ${days(targetDays)} a la semana en tus horarios, separados para recuperarte, con como máximo 1 sesión exigente cada 3.`;
   // Con meta 7, el plan deja igual 1 día de descanso: eso no es falta de horarios.
   const restDay = targetDays === 7 ? 1 : 0;
   const lacking = shortBy - restDay;
