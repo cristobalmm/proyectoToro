@@ -17,6 +17,8 @@ export interface PlannedSession {
   status: SessionStatus;
   /** Para qué sirve la sesión (motor v2, ADR 0017). Opcional: v1 no lo usa. */
   purpose?: Purpose;
+  /** Por qué el motor puso esta sesión (ADR 0021). Solo en sesiones del motor: editarla la hace tuya y las pierde. */
+  reasons?: PlanReason[];
   /** La editaste tú (ADR 0018): el motor la conserva y sus advertencias aceptadas no bloquean al replanificar. */
   editedByUser?: boolean;
 }
@@ -101,3 +103,27 @@ export interface Violation {
 }
 
 export type ValidationResult = { ok: true } | { ok: false; violations: Violation[] };
+
+/**
+ * Razón de una decisión del motor (ADR 0021, P2): código y datos, sin texto (la web la traduce).
+ * Solo describe lo que el motor realmente hizo.
+ */
+export type PlanReason =
+  /** Se eligió entre tus horarios sin pegarlo a otra sesión de la semana (hay un día libre antes y después). */
+  | { code: "spread" }
+  /** Se eligió entre tus horarios, pero con tu meta y tus horarios quedó al lado de otra sesión. */
+  | { code: "available" }
+  | { code: "focus"; sportId: SportId }
+  /** Tus otros deportes se turnan. */
+  | { code: "rotation"; sportId: SportId }
+  | { code: "only_sport"; sportId: SportId }
+  /** El deporte previsto no se podía hacer ese día (estás fuera y no hay el lugar): se eligió uno posible. */
+  | { code: "place"; sportId: SportId }
+  /** Otro día no tenía el lugar del deporte previsto y el motor reacomodó la semana: este día recibió este deporte. */
+  | { code: "place_shift"; sportId: SportId }
+  | { code: "hard" }
+  | { code: "recovery" }
+  | { code: "moderate" }
+  | { code: "long"; typicalMin: number; durationMin: number }
+  /** Más corta que tu duración típica por el tope de +10% sobre tu sesión más larga de 30 días (F24). */
+  | { code: "capped"; recentMaxMin: number; durationMin: number };

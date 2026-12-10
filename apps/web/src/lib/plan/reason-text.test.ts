@@ -1,0 +1,65 @@
+import { describe, expect, it } from "vitest";
+import { parseReasons, reasonText, whyLines } from "./reason-text";
+
+const NAMES: Record<string, string> = { swimming: "Natación", tennis: "Tenis" };
+const name = (id: string) => NAMES[id] ?? id;
+
+describe("parseReasons", () => {
+  it("lee las razones válidas y descarta lo desconocido o mal formado", () => {
+    expect(
+      parseReasons([
+        { code: "spread" },
+        { code: "focus", sportId: "swimming" },
+        { code: "hard" },
+        { code: "long", typicalMin: 45, durationMin: 56 },
+        { code: "capped", recentMaxMin: 30, durationMin: 33 },
+        { code: "inventada" },
+        { code: "focus" },
+        { code: "long", typicalMin: "45", durationMin: 56 },
+        null,
+        "spread",
+      ]),
+    ).toEqual([
+      { code: "spread" },
+      { code: "focus", sportId: "swimming" },
+      { code: "hard" },
+      { code: "long", typicalMin: 45, durationMin: 56 },
+      { code: "capped", recentMaxMin: 30, durationMin: 33 },
+    ]);
+  });
+  it("sin lista o sin nada válido = null", () => {
+    expect(parseReasons(null)).toBeNull();
+    expect(parseReasons({ code: "spread" })).toBeNull();
+    expect(parseReasons([{ code: "x" }])).toBeNull();
+  });
+});
+
+describe("reasonText", () => {
+  it("cada código en español", () => {
+    expect(reasonText({ code: "focus", sportId: "swimming" }, name)).toBe("Natación es tu deporte foco: el motor le da la mayoría de las sesiones nuevas.");
+    expect(reasonText({ code: "spread" }, name)).toBe("Se eligió entre tus horarios disponibles sin pegarlo a otra sesión de la semana.");
+    expect(reasonText({ code: "available" }, name)).toContain("quedó al lado de otra sesión");
+    expect(reasonText({ code: "place_shift", sportId: "tennis" }, name)).toContain("reacomodó la semana");
+    expect(reasonText({ code: "rotation", sportId: "tennis" }, name)).toBe("Turno de tenis: tus otros deportes se van turnando.");
+    expect(reasonText({ code: "recovery" }, name)).toBe("Suave porque viene justo después de una sesión exigente.");
+    expect(reasonText({ code: "long", typicalMin: 45, durationMin: 56 }, name)).toBe(
+      "Tu sesión larga de la semana: 56 min en vez de tus 45 habituales, para progresar de a poco.",
+    );
+    expect(reasonText({ code: "capped", recentMaxMin: 30, durationMin: 33 }, name)).toBe(
+      "33 min y no más: tu sesión más larga de los últimos 30 días fue de 30 min, y conviene no pasarla por más de 10%.",
+    );
+    expect(reasonText({ code: "place", sportId: "tennis" }, name)).toContain("tenis sí se puede");
+  });
+});
+
+describe("whyLines", () => {
+  it("con razones: una línea por razón", () => {
+    expect(whyLines([{ code: "spread" }, { code: "moderate" }], false, name)).toHaveLength(2);
+  });
+  it("editada por ti: lo dice, aunque llegaran razones", () => {
+    expect(whyLines([{ code: "spread" }], true, name)).toEqual(["La editaste tú: el motor la conserva tal cual y no tiene razones propias."]);
+  });
+  it("plan anterior sin razones: no inventa", () => {
+    expect(whyLines(null, false, name)[0]).toContain("plan anterior a las explicaciones");
+  });
+});

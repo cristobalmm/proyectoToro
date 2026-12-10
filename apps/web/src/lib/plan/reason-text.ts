@@ -1,0 +1,62 @@
+import type { PlanReason } from "@coach/core";
+
+const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift"]);
+const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate"]);
+const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 600;
+
+/** Lee las razones guardadas (jsonb): descarta lo que no reconoce en vez de mostrar algo inventado. */
+export function parseReasons(raw: unknown): PlanReason[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: PlanReason[] = [];
+  for (const r of raw) {
+    if (!r || typeof r !== "object") continue;
+    const x = r as Record<string, unknown>;
+    if (typeof x.code !== "string") continue;
+    if (PLAIN_CODES.has(x.code)) out.push({ code: x.code } as PlanReason);
+    else if (SPORT_CODES.has(x.code) && typeof x.sportId === "string" && x.sportId) out.push({ code: x.code, sportId: x.sportId } as PlanReason);
+    else if (x.code === "long" && isPosInt(x.typicalMin) && isPosInt(x.durationMin)) out.push({ code: "long", typicalMin: x.typicalMin, durationMin: x.durationMin });
+    else if (x.code === "capped" && isPosInt(x.recentMaxMin) && isPosInt(x.durationMin))
+      out.push({ code: "capped", recentMaxMin: x.recentMaxMin, durationMin: x.durationMin });
+  }
+  return out.length ? out : null;
+}
+
+/** Una línea en español por razón (ADR 0021). `name` da el nombre del deporte. */
+export function reasonText(r: PlanReason, name: (sportId: string) => string): string {
+  switch (r.code) {
+    case "spread":
+      return "Se eligió entre tus horarios disponibles sin pegarlo a otra sesión de la semana.";
+    case "available":
+      return "Es uno de tus horarios disponibles; con tu meta y tus horarios, quedó al lado de otra sesión.";
+    case "focus":
+      return `${name(r.sportId)} es tu deporte foco: el motor le da la mayoría de las sesiones nuevas.`;
+    case "rotation":
+      return `Turno de ${name(r.sportId).toLocaleLowerCase("es-CL")}: tus otros deportes se van turnando.`;
+    case "only_sport":
+      return `${name(r.sportId)} es tu único deporte configurado.`;
+    case "place":
+      return `Ese día estás fuera y tu deporte previsto necesita un lugar que no hay: ${name(r.sportId).toLocaleLowerCase("es-CL")} sí se puede.`;
+    case "place_shift":
+      return `${name(r.sportId)} quedó este día porque otro día estás fuera sin el lugar de tu deporte previsto, y el motor reacomodó la semana.`;
+    case "hard":
+      return "Exigente: como máximo 1 de cada 3 sesiones y nunca dos días seguidos.";
+    case "recovery":
+      return "Suave porque viene justo después de una sesión exigente.";
+    case "moderate":
+      return "Moderada: la mayoría de las sesiones van a esta intensidad.";
+    case "long":
+      return `Tu sesión larga de la semana: ${r.durationMin} min en vez de tus ${r.typicalMin} habituales, para progresar de a poco.`;
+    case "capped":
+      return `${r.durationMin} min y no más: tu sesión más larga de los últimos 30 días fue de ${r.recentMaxMin} min, y conviene no pasarla por más de 10%.`;
+  }
+}
+
+/**
+ * Qué mostrar en "¿Por qué esta sesión?": las razones guardadas o, sin ellas, la verdad de por qué no hay
+ * (sesión tuya o de un plan anterior a las explicaciones). Nunca se reconstruyen razones después.
+ */
+export function whyLines(reasons: PlanReason[] | null | undefined, editedByUser: boolean, name: (sportId: string) => string): string[] {
+  if (editedByUser) return ["La editaste tú: el motor la conserva tal cual y no tiene razones propias."];
+  if (!reasons || reasons.length === 0) return ["Esta sesión es de un plan anterior a las explicaciones: el motor no guardó por qué la puso."];
+  return reasons.map((r) => reasonText(r, name));
+}
