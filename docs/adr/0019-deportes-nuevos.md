@@ -62,8 +62,16 @@ Decisiones del dueño (10 dic 2026):
   peso corporal colchoneta `#6b4fa0`. El botón de fútbol es verde claro (`#a6dc84`) y no blanco: el blanco no se
   distinguía del fondo de la página.
 - La barra muestra solo discos completos (un disco por lado cada 20%): 99% no se dibuja como barra llena.
-- Pendiente para 3b: la gráfica de Progreso sigue siendo una piscina con corchera en todos los temas (ya pasaba con
-  tenis); adaptarla a cada deporte es un rediseño aparte.
+- **3b (10 dic 2026):**
+  - Trote: ritmo por km (tiempo total / distancia de las últimas 3 salidas con distancia en 56 días, como natación),
+    km de la semana y tendencia contra el mes anterior; la pista se completa con tus km promedio (`runPerformance`).
+  - Trekking: desnivel de la semana contra tu promedio a esta altura (`hikePerformance`, `sportWeekComparison` con
+    medida `elevation`); esta semana, las salidas sin desnivel anotado se cuentan aparte en vez de tomarse como cero.
+    En el promedio de semanas anteriores sí cuentan como cero, y la lámina lo dice en sus límites.
+  - Distancia válida por deporte: natación sigue con `swimPace`; trote y trekking con `distancePlausible`; los demás
+    deportes no suman distancia.
+  - Progreso: el dueño eligió **colores del tema con la misma gráfica**. Natación conserva azulejos y corchera; los
+    demás temas usan tarjeta blanca, columnas `--done`/`--btn-2` y la meta como línea punteada.
 
 ## Consecuencias
 - Más deportes significan más filas en `MET_TABLE`, en `SPORT_WORKED` y en los temas; el motor de planes no cambia

@@ -345,13 +345,13 @@ export interface SportWeekComparison {
 export function sportWeekComparison(
   logs: SessionLog[],
   sportId: string,
-  measure: "minutes" | "meters",
+  measure: "minutes" | "meters" | "elevation",
   weekStart: ISODate,
   today: ISODate,
 ): SportWeekComparison {
   const own = logs.filter((l) => l.sportId === sportId && isValidLog(l));
   const amount = (l: SessionLog) =>
-    measure === "minutes" ? l.durationMin : l.distanceM !== undefined && swimPace(l.distanceM, l.durationMin) ? l.distanceM : 0;
+    measure === "minutes" ? l.durationMin : measure === "meters" ? validDistance(l) : validElevation(l);
   const sum = (from: ISODate, to: ISODate) => inRange(own, from, to).reduce((acc, l) => acc + amount(l), 0);
 
   // Primera actividad de ESE deporte que aporta a la medida (en metros: la primera con distancia válida).
@@ -369,6 +369,105 @@ export function sportWeekComparison(
     current: sum(weekStart, today),
     avgPrev4: prev.length ? Math.round(prev.reduce((a, b) => a + b, 0) / prev.length) : null,
     weeksCounted: prev.length,
+  };
+}
+
+/**
+ * Distancia que cuenta: natación con ritmo creíble (`swimPace`, como siempre); trote y trekking con velocidad creíble
+ * (`distancePlausible`); otros deportes no tienen distancia. 0 si no cuenta.
+ */
+function validDistance(l: SessionLog): number {
+  if (l.distanceM === undefined) return 0;
+  if (l.sportId === "swimming") return swimPace(l.distanceM, l.durationMin) ? l.distanceM : 0;
+  if (l.sportId === "running" || l.sportId === "hiking") return distancePlausible(l.sportId, l.distanceM, l.durationMin) ? l.distanceM : 0;
+  return 0;
+}
+
+/** Desnivel anotado que cuenta (solo trekking): creíble y, si hay distancia, con distancia creíble. null si no hay. */
+function elevationOf(l: SessionLog): number | null {
+  if (l.sportId !== "hiking" || l.elevationGainM === undefined) return null;
+  if (l.distanceM !== undefined && !distancePlausible("hiking", l.distanceM, l.durationMin)) return null;
+  return elevationPlausible(l.elevationGainM, l.distanceM ?? null) ? l.elevationGainM : null;
+}
+const validElevation = (l: SessionLog) => elevationOf(l) ?? 0;
+
+export interface RunPerformance {
+  /** Metros de trote con velocidad creíble de lunes a hoy. */
+  weekMeters: number;
+  /** Ídem, últimos 28 días. */
+  monthMeters: number;
+  /** Ritmo (s/km) de las últimas 3 salidas con distancia de los últimos 56 días: tiempo total / distancia total. */
+  recentSecPerKm: number | null;
+  recentCount: number;
+  /** Mejor ritmo (s/km) de una salida en los últimos 56 días. */
+  bestSecPerKm: number | null;
+  /** Ritmo de los últimos 28 días menos el de los 28 anteriores (negativo = más rápido); null con pocos datos. */
+  trendSecPerKm: number | null;
+}
+
+/** Trote: lo mismo que swimPerformance, por km (ADR 0019 §5, paso 3b). */
+export function runPerformance(logs: SessionLog[], weekStart: ISODate, today: ISODate): RunPerformance {
+  type Run = { date: ISODate; distanceM: number; durationMin: number; secPerKm: number };
+  const runs: Run[] = logs
+    .filter(
+      (l) =>
+        l.sportId === "running" &&
+        l.date <= today &&
+        isValidLog(l) &&
+        l.distanceM !== undefined &&
+        distancePlausible("running", l.distanceM, l.durationMin), // incluye el tope de 100 km, como runMeters
+    )
+    .flatMap((l) => {
+      const speed = runSpeed(l.distanceM!, l.durationMin);
+      return speed ? [{ date: l.date, distanceM: l.distanceM!, durationMin: l.durationMin, secPerKm: speed.secPerKm }] : [];
+    })
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const between = (from: ISODate, to: ISODate) => runs.filter((x) => x.date >= from && x.date <= to);
+  const meters = (from: ISODate) => between(from, today).reduce((sum, x) => sum + x.distanceM, 0);
+  const paceOf = (xs: Run[]) =>
+    xs.length ? (xs.reduce((a, x) => a + x.durationMin, 0) * 60000) / xs.reduce((a, x) => a + x.distanceM, 0) : null;
+
+  const last56 = between(addDays(today, -55), today);
+  const recent = last56.slice(-3);
+  const lastMonth = between(addDays(today, -27), today);
+  const prevMonth = between(addDays(today, -55), addDays(today, -28));
+  const enough = lastMonth.length >= MIN_SESSIONS_FOR_TREND && prevMonth.length >= MIN_SESSIONS_FOR_TREND;
+  const recentPace = paceOf(recent);
+  return {
+    weekMeters: meters(weekStart),
+    monthMeters: meters(addDays(today, -27)),
+    recentSecPerKm: recentPace === null ? null : Math.round(recentPace),
+    recentCount: recent.length,
+    bestSecPerKm: last56.length ? Math.round(Math.min(...last56.map((x) => x.secPerKm))) : null,
+    trendSecPerKm: enough ? Math.round(paceOf(lastMonth)! - paceOf(prevMonth)!) : null,
+  };
+}
+
+export interface HikePerformance {
+  /** Desnivel creíble de lunes a hoy (m). */
+  weekElevationM: number;
+  /** Ídem, últimos 28 días. */
+  monthElevationM: number;
+  /** Distancia creíble de lunes a hoy (m). */
+  weekMeters: number;
+  /** Trekkings válidos esta semana. */
+  weekSessions: number;
+  /** De ellos, cuántos no tienen un desnivel válido anotado (la lámina lo dice en vez de contarlos como 0). */
+  weekWithoutElevation: number;
+}
+
+/** Trekking: desnivel y distancia de la semana (ADR 0019 §5, paso 3b). */
+export function hikePerformance(logs: SessionLog[], weekStart: ISODate, today: ISODate): HikePerformance {
+  const hikes = logs.filter((l) => l.sportId === "hiking" && isValidLog(l));
+  const week = inRange(hikes, weekStart, today);
+  const month = inRange(hikes, addDays(today, -27), today);
+  return {
+    weekElevationM: week.reduce((a, l) => a + validElevation(l), 0),
+    monthElevationM: month.reduce((a, l) => a + validElevation(l), 0),
+    weekMeters: week.reduce((a, l) => a + validDistance(l), 0),
+    weekSessions: week.length,
+    // Un desnivel 0 anotado (ruta plana) sí es un dato; "sin desnivel" es no haberlo anotado (o uno no creíble).
+    weekWithoutElevation: week.filter((l) => elevationOf(l) === null).length,
   };
 }
 

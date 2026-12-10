@@ -11,6 +11,10 @@ const base: MetricsInput = {
   sportName: "Natación",
   minutes: { sessions: 1, minutesByIntensity: { easy: 0, moderate: 60, hard: 30 } },
   minutesCmp: { current: 90, avgPrev4: 60, weeksCounted: 2 },
+  run: { weekMeters: 12400, monthMeters: 41000, recentSecPerKm: 330, recentCount: 3, bestSecPerKm: 310, trendSecPerKm: -8 },
+  runMeters: { current: 12400, avgPrev4: 10000, weeksCounted: 4 },
+  hike: { weekElevationM: 650, monthElevationM: 1800, weekMeters: 6100, weekSessions: 2, weekWithoutElevation: 1 },
+  hikeElevation: { current: 650, avgPrev4: 1300, weeksCounted: 3 },
 };
 
 describe("metricSlides", () => {
@@ -46,8 +50,6 @@ describe("metricSlides", () => {
 
   it.each([
     ["football", "Fútbol", "min de fútbol esta semana", "La cancha se termina de trazar"],
-    ["hiking", "Trekking", "min de trekking esta semana", "Llegas a la cumbre"],
-    ["running", "Trote", "min de trote esta semana", "Completas la vuelta a la pista"],
     ["gym", "Gimnasio", "min de gimnasio esta semana", "La barra queda cargada"],
     ["bodyweight", "Peso corporal", "min de peso corporal esta semana", "La colchoneta se desenrolla entera"],
   ] as const)("%s: lámina común de minutos, con la frase de su dibujo", (theme, sportName, label, fills) => {
@@ -82,5 +84,63 @@ describe("metricSlides", () => {
       expect(s.info.how.length).toBeGreaterThan(0);
       expect(s.info.limits.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("lámina de trote (ADR 0019 §5, paso 3b)", () => {
+  const run = (extra: Partial<MetricsInput> = {}) => metricSlides({ ...base, theme: "running", sportName: "Trote", ...extra })[2]!;
+
+  it("ritmo por km, km de la semana y tendencia; la pista se completa con tus km promedio", () => {
+    const p = run();
+    expect(p).toMatchObject({ value: "5:30", label: "ritmo por km", ratio: 1, mark: "12,4 km esta semana · 8 s/km más rápido que el mes anterior" });
+    expect(p.description).toBe(
+      "Rendimiento en trote: ritmo de 5:30 por kilómetro en tus últimas 3 salidas, 12,4 km esta semana; tu promedio a esta altura es 10 km, 8 s/km más rápido que el mes anterior.",
+    );
+    expect(p.info.how).toContain("Completas la vuelta a la pista al alcanzar tus kilómetros promedio a esta altura de la semana: 10 km.");
+  });
+  it("sin distancia anotada no inventa ritmo", () => {
+    const p = run({ run: { ...base.run, recentSecPerKm: null, recentCount: 0, weekMeters: 0 }, runMeters: { current: 0, avgPrev4: null, weeksCounted: 0 } });
+    expect(p).toMatchObject({ value: "—", label: "anota la distancia para ver tu ritmo", ratio: 0, mark: "0 km esta semana · sin semanas previas con distancia" });
+  });
+  it("más lento lo dice igual de claro", () => {
+    expect(run({ run: { ...base.run, trendSecPerKm: 12 } }).mark).toBe("12,4 km esta semana · 12 s/km más lento que el mes anterior");
+  });
+});
+
+describe("lámina de trekking (ADR 0019 §5, paso 3b)", () => {
+  const hike = (extra: Partial<MetricsInput> = {}) => metricSlides({ ...base, theme: "hiking", sportName: "Trekking", ...extra })[2]!;
+
+  it("desnivel de la semana contra tu promedio; cuenta aparte las salidas sin desnivel", () => {
+    const p = hike();
+    expect(p).toMatchObject({ value: "650", label: "m de desnivel esta semana", ratio: 0.5, mark: "6,1 km esta semana · 1 salida sin desnivel" });
+    expect(p.description).toBe(
+      "Rendimiento en trekking: 650 metros de desnivel y 6,1 km esta semana; tu promedio a esta altura es 1.300 m; 1 de 2 salidas sin desnivel anotado.",
+    );
+    expect(p.info.how).toContain("Llegas a la cumbre al alcanzar tu desnivel promedio a esta altura de la semana: 1.300 m.");
+  });
+  it("si ninguna salida tiene desnivel, pide anotarlo en vez de mostrar 0", () => {
+    const p = hike({ hike: { weekElevationM: 0, monthElevationM: 0, weekMeters: 8000, weekSessions: 2, weekWithoutElevation: 2 } });
+    expect(p).toMatchObject({ value: "—", label: "anota el desnivel para ver cuánto subiste", mark: "8 km esta semana · 2 salidas sin desnivel" });
+    expect(p.description).toBe("Rendimiento en trekking: sin desnivel anotado; 8 km esta semana.");
+  });
+  it("sin salidas esta semana muestra 0", () => {
+    const p = hike({ hike: { weekElevationM: 0, monthElevationM: 0, weekMeters: 0, weekSessions: 0, weekWithoutElevation: 0 } });
+    expect(p).toMatchObject({ value: "0", mark: "0 km esta semana" });
+  });
+});
+
+describe("láminas — bordes de texto", () => {
+  it("trekking sin semanas previas lo dice en la marca", () => {
+    const p = metricSlides({ ...base, theme: "hiking", sportName: "Trekking", hikeElevation: { current: 650, avgPrev4: null, weeksCounted: 0 } })[2]!;
+    expect(p.mark).toBe("6,1 km esta semana · 1 salida sin desnivel · sin semanas previas con desnivel");
+    expect(p.ratio).toBe(0);
+  });
+  it("una sola salida: singular", () => {
+    const p = metricSlides({ ...base, theme: "running", sportName: "Trote", run: { ...base.run, recentCount: 1 } })[2]!;
+    expect(p.description).toContain("por kilómetro en tu última salida,");
+  });
+  it("mismo ritmo que el mes anterior", () => {
+    const p = metricSlides({ ...base, theme: "running", sportName: "Trote", run: { ...base.run, trendSecPerKm: 0 } })[2]!;
+    expect(p.mark).toBe("12,4 km esta semana · mismo ritmo que el mes anterior");
   });
 });

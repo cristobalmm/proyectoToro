@@ -24,9 +24,11 @@ const tinyDate = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slic
 const shortDate = (iso: string) =>
   new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(`${iso}T12:00:00Z`)).replace(".", "");
 
-// Colores con contraste ≥ 3:1 sobre los azulejos (WCAG 1.4.11).
+// Natación: azulejos con corchera. Colores con contraste ≥ 3:1 sobre los azulejos (WCAG 1.4.11).
 const BAR_MET = "#17708f";
 const BAR_NOT_MET = "#4691ab";
+// Otros temas: tarjeta blanca con los colores del deporte (`--done` y `--btn-2`, ambos ≥ 3:1 sobre fondo claro);
+// las semanas cumplidas además llevan la boya amarilla, así que el color no es la única señal.
 
 const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
 
@@ -37,6 +39,10 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
   const yOf = (d: number) => CHART_H - (d / MAX_DAYS) * CHART_H;
   const lineDays = Math.min(7, Math.max(1, targetDays));
   const sel = weeks[selected]!;
+  const pool = theme === "swimming";
+  // En natación --ink y --muted son los mismos azules de los azulejos.
+  const ink = "text-ink";
+  const muted = "text-muted";
 
   return (
     <div data-sport={theme} className="min-h-dvh bg-page text-ink">
@@ -46,29 +52,39 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
           <p className="mt-2.5 text-[15px] leading-[1.45]">{headline}</p>
         </header>
 
-        {/* Días entrenados por semana: columnas de agua (misma definición que Constancia en Hoy) */}
+        {/* Días entrenados por semana (misma definición que Constancia en Hoy): columnas de agua en natación,
+            columnas con los colores del deporte en los demás temas */}
         <section
-          className="surface-tiles mx-6 mt-5 rounded-[24px] border-[5px] border-white px-3.5 pb-3 pt-4 shadow-[0_0_0_1.5px_#cfe0e4]"
+          className={`mx-6 mt-5 rounded-[24px] border-[5px] px-3.5 pb-3 pt-4 ${
+            pool ? "surface-tiles border-white shadow-[0_0_0_1.5px_#cfe0e4]" : "border-day-active bg-white shadow-[0_0_0_1.5px_var(--line)]"
+          }`}
           aria-labelledby="weeks-title"
           aria-describedby="weeks-note"
         >
-          <div className="flex items-baseline justify-between text-[#0b3a53]">
+          <div className={`flex items-baseline justify-between ${ink}`}>
             <h2 id="weeks-title" className="text-[15px] font-semibold">Días entrenados por semana</h2>
             <p className="font-display text-[26px] font-extrabold">
               {sel.activeDays} de {sel.target}
               <span className="sr-only"> días entrenados</span>
             </p>
           </div>
-          <p className="text-right text-[13px] text-[#3e6578]">
+          <p className={`text-right text-[13px] ${muted}`}>
             {sel.inProgress ? "Esta semana, en curso" : `Semana del ${shortDate(sel.weekStart)}`} · {sel.minutes} min
           </p>
           <div className="relative mt-2" style={{ height: CHART_H }}>
-            {/* Corchera = meta de días */}
-            <div className="pointer-events-none absolute inset-x-0 z-[1] flex h-2 gap-0.5" style={{ top: yOf(lineDays) - 4 }} aria-hidden="true">
-              {Array.from({ length: 16 }, (_, i) => (
-                <span key={i} className={`flex-1 rounded-full ${i % 4 === 0 ? "bg-buoy" : "bg-white"}`} />
-              ))}
-            </div>
+            {/* Meta de días: corchera en la piscina; línea punteada en los demás temas */}
+            {pool ? (
+              <div className="pointer-events-none absolute inset-x-0 z-[1] flex h-2 gap-0.5" style={{ top: yOf(lineDays) - 4 }} aria-hidden="true">
+                {Array.from({ length: 16 }, (_, i) => (
+                  <span key={i} className={`flex-1 rounded-full ${i % 4 === 0 ? "bg-buoy" : "bg-white"}`} />
+                ))}
+              </div>
+            ) : (
+              // Halo blanco bajo la línea: se sigue viendo al cruzar las columnas del mismo color que la tinta.
+              <div className="pointer-events-none absolute inset-x-0 z-[1] h-1.5 bg-white/90" style={{ top: yOf(lineDays) - 3 }} aria-hidden="true">
+                <div className="mt-[1px] border-t-[3px] border-dashed border-ink" />
+              </div>
+            )}
             <div className="absolute inset-0 grid items-end gap-2" style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
               {weeks.map((w, i) => (
                 <button
@@ -77,25 +93,32 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
                   onClick={() => setSelected(i)}
                   aria-label={`${w.inProgress ? "Esta semana" : `Semana del ${shortDate(w.weekStart)}`}: ${w.activeDays} de ${days(w.target)} entrenados, ${w.minutes} minutos, ${w.met ? "meta cumplida" : w.inProgress ? "en curso" : w.beforeStart ? "antes de empezar" : "meta no cumplida"}`}
                   aria-pressed={i === selected}
-                  className={`relative flex h-full items-end rounded-[10px] ${i === selected ? "outline outline-2 outline-offset-2 outline-[#0b3a53]" : ""}`}
+                  className={`relative flex h-full items-end rounded-[10px] ${i === selected ? `outline outline-2 outline-offset-2 ${pool ? "outline-[#0b3a53]" : "outline-ink"}` : ""}`}
                 >
                   <span
                     className="relative block w-full rounded-t-[10px] rounded-b-[4px] transition-[height] duration-500 motion-reduce:transition-none"
-                    style={{ height: Math.max(6, (w.activeDays / MAX_DAYS) * CHART_H), backgroundColor: w.met ? BAR_MET : BAR_NOT_MET }}
+                    style={{ height: Math.max(6, (w.activeDays / MAX_DAYS) * CHART_H), backgroundColor: pool ? (w.met ? BAR_MET : BAR_NOT_MET) : w.met ? "var(--done)" : "var(--btn-2)" }}
                   >
                     {/* Marca que no depende del color: boya amarilla en las semanas cumplidas */}
-                    {w.met && <span className="absolute -top-1.5 left-1/2 size-3 -translate-x-1/2 rounded-full border-2 border-[#c98f12] bg-achievement" aria-hidden="true" />}
+                    {w.met && (
+                      <span
+                        className={`absolute -top-1.5 left-1/2 size-3 -translate-x-1/2 rounded-full border-2 bg-achievement ${
+                          pool ? "border-[#c98f12]" : "z-[2] border-ink ring-2 ring-white"
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
                   </span>
                 </button>
               ))}
             </div>
           </div>
-          <div className="mt-1.5 grid gap-2 text-center text-[11px] text-[#3e6578]" style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }} aria-hidden="true">
+          <div className={`mt-1.5 grid gap-2 text-center text-[11px] ${muted}`} style={{ gridTemplateColumns: `repeat(${weeks.length}, minmax(0, 1fr))` }} aria-hidden="true">
             {weeks.map((w) => (
               <span key={w.weekStart}>{w.inProgress ? "Actual" : tinyDate(w.weekStart)}</span>
             ))}
           </div>
-          <p id="weeks-note" className="mt-2 text-[12px] leading-[1.4] text-[#3e6578]">
+          <p id="weeks-note" className={`mt-2 text-[12px] leading-[1.4] ${muted}`}>
             La línea marca tu meta actual ({days(targetDays)}). Las semanas pasadas también se miden con esa meta, aunque
             antes tuvieras otra.
           </p>

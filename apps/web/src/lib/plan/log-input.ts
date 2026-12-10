@@ -127,9 +127,12 @@ export function parseLogInput(raw: {
 }
 
 /** "2:40" para 160 s. */
-export function formatPace(secPer100m: number): string {
-  const s = Math.round(secPer100m);
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+/** Ritmo en segundos (por 100 m o por km) como "m:ss"; desde una hora, "h:mm:ss". */
+export function formatPace(seconds: number): string {
+  const s = Math.round(seconds);
+  const ss = String(s % 60).padStart(2, "0");
+  if (s >= 3600) return `${Math.floor(s / 3600)}:${String(Math.floor((s % 3600) / 60)).padStart(2, "0")}:${ss}`;
+  return `${Math.floor(s / 60)}:${ss}`;
 }
 
 /** Nombre de cada tramo de velocidad del motor (SWIM_SPEED_BANDS), en el mismo orden. */

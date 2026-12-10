@@ -1,5 +1,7 @@
 import {
   fillRatio,
+  type HikePerformance,
+  type RunPerformance,
   type SportIntensitySummary,
   type SportWeekComparison,
   type SwimPerformance,
@@ -25,9 +27,26 @@ export interface MetricsInput {
   /** Minutos por intensidad del deporte del tema esta semana (lámina de rendimiento si no es natación). */
   minutes: SportIntensitySummary;
   minutesCmp: SportWeekComparison;
+  /** Trote: ritmo y km (lámina propia, ADR 0019 §5 paso 3b). */
+  run: RunPerformance;
+  runMeters: SportWeekComparison;
+  /** Trekking: desnivel y km (lámina propia). */
+  hike: HikePerformance;
+  hikeElevation: SportWeekComparison;
 }
 
 const n = (x: number) => x.toLocaleString("es-CL");
+/** 12400 → "12,4 km"; 5000 → "5 km". */
+export const km = (meters: number) => `${(Math.round(meters / 100) / 10).toLocaleString("es-CL")} km`;
+/** Diferencia de ritmo contra el mes anterior, en palabras (s por la unidad dada). */
+const trendText = (sec: number | null, unit: string) =>
+  sec === null
+    ? null
+    : sec < 0
+      ? `${-sec} s/${unit} más rápido que el mes anterior`
+      : sec > 0
+        ? `${sec} s/${unit} más lento que el mes anterior`
+        : "mismo ritmo que el mes anterior";
 const weeks = (k: number) => (k === 1 ? "1 semana" : `${k} semanas`);
 const SOURCE_MET = "Valores MET del 2024 Adult Compendium of Physical Activities (Herrmann et al., 2024).";
 
@@ -110,7 +129,7 @@ export function metricSlides(m: MetricsInput): MetricSlide[] {
       description:
         s.recentSecPer100m === null
           ? `Rendimiento en natación: ${s.weekMeters} metros esta semana. Sin ritmo todavía: anota la distancia al registrar.`
-          : `Rendimiento en natación: ritmo de ${pace} por 100 metros en tus últimas ${s.recentCount} sesiones, ${s.weekMeters} metros esta semana${
+          : `Rendimiento en natación: ritmo de ${pace} por 100 metros en ${s.recentCount === 1 ? "tu última sesión" : `tus últimas ${s.recentCount} sesiones`}, ${s.weekMeters} metros esta semana${
               m.swimMeters.avgPrev4 === null ? "" : `; tu promedio a esta altura es ${m.swimMeters.avgPrev4}`
             }${trend ? `, ${trend}` : ""}.`,
       info: {
@@ -129,8 +148,74 @@ export function metricSlides(m: MetricsInput): MetricSlide[] {
         ],
       },
     };
+  } else if (m.theme === "running") {
+    const r = m.run;
+    const pace = r.recentSecPerKm === null ? "—" : formatPace(r.recentSecPerKm);
+    const trend = trendText(r.trendSecPerKm, "km");
+    const avg = m.runMeters.avgPrev4;
+    performance = {
+      key: "performance",
+      name: "Rendimiento",
+      ratio: fillRatio(m.runMeters.current, avg),
+      value: pace,
+      label: r.recentSecPerKm === null ? "anota la distancia para ver tu ritmo" : "ritmo por km",
+      mark: avg === null ? `${km(r.weekMeters)} esta semana · sin semanas previas con distancia` : `${km(r.weekMeters)} esta semana${trend ? ` · ${trend}` : ""}`,
+      description:
+        r.recentSecPerKm === null
+          ? `Rendimiento en trote: ${km(r.weekMeters)} esta semana. Sin ritmo todavía: anota la distancia al registrar.`
+          : `Rendimiento en trote: ritmo de ${pace} por kilómetro en ${r.recentCount === 1 ? "tu última salida" : `tus últimas ${r.recentCount} salidas`}, ${km(r.weekMeters)} esta semana${
+              avg === null ? "" : `; tu promedio a esta altura es ${km(avg)}`
+            }${trend ? `, ${trend}` : ""}.`,
+      info: {
+        what: "Tu ritmo trotando y cuántos kilómetros haces. Es la métrica que mejor muestra si estás mejorando.",
+        how: [
+          `Ritmo: tiempo total / distancia total de tus últimas ${r.recentCount || 3} salidas con distancia (de los últimos 56 días). Una salida larga pesa más que una corta.`,
+          `Kilómetros: esta semana ${km(r.weekMeters)}; últimos 28 días ${km(r.monthMeters)}.`,
+          "La tendencia compara tus últimos 28 días con los 28 anteriores y aparece solo con al menos 3 salidas en cada período.",
+          avg === null
+            ? "Cuando tengas semanas anteriores con distancia, completarás la vuelta a la pista al alcanzar tus kilómetros promedio a esta altura de la semana."
+            : `Completas la vuelta a la pista al alcanzar tus kilómetros promedio a esta altura de la semana: ${km(avg)}.`,
+        ],
+        limits: [
+          "El ritmo promedio incluye las pausas (semáforos, tramos caminando): tu velocidad trotando es algo mayor.",
+          "Si anotas algo más rápido que 25 km/h, se toma como error de ingreso y no se cuenta.",
+        ],
+      },
+    };
+  } else if (m.theme === "hiking") {
+    const h = m.hike;
+    const avg = m.hikeElevation.avgPrev4;
+    const noneLogged = h.weekSessions > 0 && h.weekWithoutElevation === h.weekSessions;
+    const missing = h.weekWithoutElevation === 0 ? "" : h.weekWithoutElevation === 1 ? " · 1 salida sin desnivel" : ` · ${h.weekWithoutElevation} salidas sin desnivel`;
+    performance = {
+      key: "performance",
+      name: "Rendimiento",
+      ratio: fillRatio(m.hikeElevation.current, avg),
+      value: noneLogged ? "—" : n(h.weekElevationM),
+      label: noneLogged ? "anota el desnivel para ver cuánto subiste" : "m de desnivel esta semana",
+      mark: `${km(h.weekMeters)} esta semana${missing}${avg === null ? " · sin semanas previas con desnivel" : ""}`,
+      description: noneLogged
+        ? `Rendimiento en trekking: sin desnivel anotado; ${km(h.weekMeters)} esta semana.`
+        : `Rendimiento en trekking: ${n(h.weekElevationM)} metros de desnivel y ${km(h.weekMeters)} esta semana${
+            avg === null ? "" : `; tu promedio a esta altura es ${n(avg)} m`
+          }${h.weekWithoutElevation > 0 ? `; ${h.weekWithoutElevation} de ${h.weekSessions} salidas sin desnivel anotado` : ""}.`,
+      info: {
+        what: "Cuánto subiste esta semana: en el cerro, el desnivel dice más que los kilómetros.",
+        how: [
+          `Suma el desnivel que anotaste de lunes a hoy: ${n(h.weekElevationM)} m (últimos 28 días: ${n(h.monthElevationM)} m).`,
+          avg === null
+            ? "Cuando tengas semanas anteriores con desnivel, llegarás a la cumbre al alcanzar tu desnivel promedio a esta altura de la semana."
+            : `Llegas a la cumbre al alcanzar tu desnivel promedio a esta altura de la semana: ${n(avg)} m.`,
+        ],
+        limits: [
+          "El desnivel es el que anotas (de tu reloj o una app): no lo medimos.",
+          "Esta semana, las salidas sin desnivel anotado se cuentan aparte en vez de tomarlas como cero.",
+          "En tu promedio de semanas anteriores sí cuentan como cero: anota el desnivel siempre para que la comparación sea justa.",
+        ],
+      },
+    };
   } else {
-    // Cualquier otro deporte: minutos por intensidad (ADR 0019 §5; trote y trekking tendrán lámina propia).
+    // Cualquier otro deporte: minutos por intensidad (ADR 0019 §5; el gimnasio pasará a volumen en el paso 5).
     const sport = m.sportName.toLocaleLowerCase("es-CL");
     const mins = m.minutes.minutesByIntensity;
     performance = {
