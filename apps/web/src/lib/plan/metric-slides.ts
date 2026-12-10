@@ -1,26 +1,30 @@
 import {
   fillRatio,
+  type SportIntensitySummary,
   type SportWeekComparison,
   type SwimPerformance,
-  type TennisSummary,
   type WeekConsistency,
   type WeekEffort,
 } from "@coach/core";
 import { formatPace } from "./log-input";
 import type { MetricSlide } from "./metric-slide-type";
+import { themeInfo, type SportTheme } from "@/lib/sport-theme";
 
 export type { MetricSlide };
 
 export interface MetricsInput {
-  /** Deporte que manda la visual (piscina o cancha) y la lámina de rendimiento. */
-  theme: "swimming" | "tennis";
+  /** Deporte que manda la visual (su dibujo) y la lámina de rendimiento. */
+  theme: SportTheme;
+  /** Nombre del deporte del tema, como en el catálogo ("Fútbol"). */
+  sportName: string;
   consistency: WeekConsistency;
   streak: number;
   effort: WeekEffort;
   swim: SwimPerformance;
   swimMeters: SportWeekComparison;
-  tennis: TennisSummary;
-  tennisMinutes: SportWeekComparison;
+  /** Minutos por intensidad del deporte del tema esta semana (lámina de rendimiento si no es natación). */
+  minutes: SportIntensitySummary;
+  minutesCmp: SportWeekComparison;
 }
 
 const n = (x: number) => x.toLocaleString("es-CL");
@@ -54,6 +58,7 @@ export function consistencySlide(c: WeekConsistency, streak: number): MetricSlid
 }
 
 export function metricSlides(m: MetricsInput): MetricSlide[] {
+  const fills = themeInfo(m.theme).fills;
   const consistency = consistencySlide(m.consistency, m.streak);
 
   const e = m.effort;
@@ -72,9 +77,9 @@ export function metricSlides(m: MetricsInput): MetricSlide[] {
       what: "Cuánto esfuerzo sumaste, considerando la intensidad: una hora de partido intenso vale más que una hora de nado suave.",
       how: [
         "Cada sesión suma su MET × minutos. El MET mide cuántas veces el gasto de estar en reposo implica la actividad.",
-        "Natación con distancia: el MET sale de tu velocidad. Sin distancia, y en tenis, sale de la intensidad 1–3.",
+        "Natación y trote con distancia: el MET sale de tu velocidad; trekking con distancia y desnivel, de la pendiente. Si no, sale de la intensidad 1–3 que anotaste.",
         `Se compara con tus ${e.weeksCounted > 0 ? weeks(e.weeksCounted) : "semanas"} anteriores cortadas en el mismo día que hoy, para que un miércoles no parezca "bajo el promedio" solo por ser miércoles.`,
-        "La piscina o la cancha se llena al alcanzar tu promedio.",
+        `${fills} al alcanzar tu promedio.`,
       ],
       limits: ["Es una estimación estandarizada, no una medición de tu cuerpo.", SOURCE_MET],
     },
@@ -125,23 +130,26 @@ export function metricSlides(m: MetricsInput): MetricSlide[] {
       },
     };
   } else {
-    const t = m.tennis;
-    const mins = t.minutesByIntensity;
+    // Cualquier otro deporte: minutos por intensidad (ADR 0019 §5; trote y trekking tendrán lámina propia).
+    const sport = m.sportName.toLocaleLowerCase("es-CL");
+    const mins = m.minutes.minutesByIntensity;
     performance = {
       key: "performance",
       name: "Rendimiento",
-      ratio: fillRatio(m.tennisMinutes.current, m.tennisMinutes.avgPrev4),
-      value: n(m.tennisMinutes.current),
-      label: "min de tenis esta semana",
+      ratio: fillRatio(m.minutesCmp.current, m.minutesCmp.avgPrev4),
+      value: n(m.minutesCmp.current),
+      label: `min de ${sport} esta semana`,
       mark: `Intensidad: ${mins.easy} / ${mins.moderate} / ${mins.hard} min (1/2/3)`,
-      description: `Rendimiento en tenis: ${m.tennisMinutes.current} minutos esta semana, ${mins.hard} de ellos a intensidad 3.`,
+      description: `Rendimiento en ${sport}: ${m.minutesCmp.current} minutos esta semana, ${mins.hard} de ellos a intensidad 3${
+        m.minutesCmp.avgPrev4 === null ? "" : `; tu promedio a esta altura es ${m.minutesCmp.avgPrev4} min`
+      }.`,
       info: {
-        what: "Cuánto jugaste y a qué intensidad.",
+        what: "Cuánto entrenaste y a qué intensidad.",
         how: [
-          "Suma los minutos de tenis de lunes a hoy y los separa por la intensidad que anotaste (1 suave, 2 moderado, 3 intenso).",
-          m.tennisMinutes.avgPrev4 === null
-            ? "Cuando tengas semanas anteriores, la cancha se trazará al alcanzar tu promedio a esta altura de la semana."
-            : `La cancha se traza al alcanzar tu promedio a esta altura de la semana: ${n(m.tennisMinutes.avgPrev4)} min.`,
+          `Suma los minutos de ${sport} de lunes a hoy y los separa por la intensidad que anotaste (1 suave, 2 moderado, 3 intenso).`,
+          m.minutesCmp.avgPrev4 === null
+            ? "Cuando tengas semanas anteriores, el dibujo se completará al alcanzar tu promedio a esta altura de la semana."
+            : `${fills} al alcanzar tu promedio a esta altura de la semana: ${n(m.minutesCmp.avgPrev4)} min.`,
         ],
         limits: ["La intensidad es la que anotas tú: es una percepción, no una medición."],
       },

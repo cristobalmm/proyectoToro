@@ -39,6 +39,86 @@
   --done: #c0582f;
 }
 
+/* Fútbol: pasto cortado a franjas, tiza blanca (contraste AA verificado) */
+[data-sport="football"] {
+  --page: #f5f9f4;
+  --ink: #123a1b;
+  --muted: #3f6447;
+  --line: #d9e8da;
+  --day-active: #e2f1e2;
+  --card: #123a1b;
+  --card-text: #d3ead5;
+  --card-sub: #bfe3c3;
+  --btn: #a6dc84;
+  --btn-text: #123a1b;
+  --btn-2: #4f7a57;
+  --done: #2f7d3a;
+}
+
+/* Trekking: tierra de cerro, curvas de nivel, verde cordillera (contraste AA verificado) */
+[data-sport="hiking"] {
+  --page: #fbf8f3;
+  --ink: #3a2a14;
+  --muted: #6a5638;
+  --line: #ece2d3;
+  --day-active: #f4ead9;
+  --card: #3a2a14;
+  --card-text: #ecdcc4;
+  --card-sub: #e3c79f;
+  --btn: #d9a46a;
+  --btn-text: #3a2a14;
+  --btn-2: #7d6a49;
+  --done: #5c6b3a;
+}
+
+/* Trote: pista de tartán azul, carriles blancos, dorsal naranjo (contraste AA verificado) */
+[data-sport="running"] {
+  --page: #f5f6fb;
+  --ink: #1c2350;
+  --muted: #47507e;
+  --line: #dfe2f1;
+  --day-active: #e6e9f8;
+  --card: #1c2350;
+  --card-text: #d6dbf3;
+  --card-sub: #ffd08a;
+  --btn: #ffb547;
+  --btn-text: #1c2350;
+  --btn-2: #5d6699;
+  --done: #3a4a9c;
+}
+
+/* Gimnasio: acero, discos de colores (amarillo 15 kg, verde 10 kg) (contraste AA verificado) */
+[data-sport="gym"] {
+  --page: #f5f6f7;
+  --ink: #1f2328;
+  --muted: #4b525c;
+  --line: #e1e4e8;
+  --day-active: #e9ecef;
+  --card: #2b2f36;
+  --card-text: #d9dde3;
+  --card-sub: #f5c84c;
+  --btn: #f5c84c;
+  --btn-text: #1f2328;
+  --btn-2: #646b75;
+  --done: #2e8b57;
+}
+
+/* Peso corporal: colchoneta morada (contraste AA verificado) */
+[data-sport="bodyweight"] {
+  --page: #f8f6fc;
+  --ink: #2a1d45;
+  --muted: #594a78;
+  --line: #e7e1f2;
+  --day-active: #eee8f8;
+  --card: #2a1d45;
+  --card-text: #e2d9f3;
+  --card-sub: #cdb8f0;
+  --btn: #c9b3f0;
+  --btn-text: #2a1d45;
+  --btn-2: #6f5e94;
+  --done: #6b4fa0;
+}
+
 @theme inline {
   /* Colores que cambian con el tema → clases bg-page, text-ink, bg-btn, etc. */
   --color-page: var(--page);
@@ -86,6 +166,38 @@ body {
 .surface-clay {
   background-color: #c0582f;
   background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.05) 0 2px, transparent 2px 9px);
+}
+
+/* Pasto con franjas de corte */
+.surface-grass {
+  background-color: #2f7d3a;
+  background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / 0.035) 0 26px, transparent 26px 52px);
+}
+
+/* Tierra de cerro con curvas de nivel */
+.surface-earth {
+  background-color: #c98d4b;
+  background-image:
+    radial-gradient(ellipse at 70% 120%, transparent 0 38%, rgb(58 42 20 / 0.08) 38% 38.6%, transparent 38.6% 50%, rgb(58 42 20 / 0.08) 50% 50.6%, transparent 50.6% 62%, rgb(58 42 20 / 0.08) 62% 62.6%, transparent 62.6%);
+}
+
+/* Tartán azul con grano fino */
+.surface-tartan {
+  background-color: #3a4a9c;
+  background-image: repeating-linear-gradient(45deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 6px);
+}
+
+/* Acero cepillado */
+.surface-steel {
+  background-color: #2b2f36;
+  background-image: repeating-linear-gradient(0deg, rgb(255 255 255 / 0.035) 0 1px, transparent 1px 4px);
+}
+
+/* Colchoneta de goma */
+.surface-mat {
+  background-color: #6b4fa0;
+  background-image: radial-gradient(rgb(255 255 255 / 0.07) 1px, transparent 1.5px);
+  background-size: 10px 10px;
 }
 
 /* Movimiento: solo el que responde a lo que hace el usuario, más la ola */

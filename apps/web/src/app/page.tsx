@@ -17,7 +17,7 @@ import { showsPlanNote } from "@/lib/plan/edit-flow";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
-import { previewModel } from "@/lib/plan/preview";
+import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
 import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -26,12 +26,12 @@ type Props = { searchParams: Promise<{ demo?: string; peso?: string }> };
 
 /**
  * Pantalla Hoy (fase 1c): tu plan real de la semana y check-in.
- * Sin Supabase configurado muestra una vista previa con datos de ejemplo (`?demo=tennis`, `?demo=hiking`).
+ * Sin Supabase configurado muestra una vista previa con datos de ejemplo (`?demo=tennis`, `?demo=hiking`, `?demo=football`, `?demo=running`, `?demo=gym`, `?demo=bodyweight`).
  */
 export default async function Home({ searchParams }: Props) {
   if (!isSupabaseConfigured()) {
     const { demo, peso } = await searchParams;
-    const { model, today } = previewModel(demo === "tennis" || demo === "hiking" ? demo : "swimming");
+    const { model, today } = previewModel(PREVIEW_DEMOS.find((x) => x === demo) ?? "swimming");
     // `?peso=1` muestra la tarjeta de pesaje en la vista previa.
     const notice = peso ? <WeighCard reminder={{ due: true, reason: "interval", daysSince: 29 }} /> : undefined;
     return <TodayView model={model} dateLabel={longDateEs(today)} preview notice={notice} />;

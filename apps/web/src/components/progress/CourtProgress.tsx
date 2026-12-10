@@ -2,7 +2,12 @@ import { Wordmark } from "@/components/brand/Wordmark";
 
 import type { MetricSlide } from "@/lib/plan/metric-slide-type";
 
-type Props = { slide: Pick<MetricSlide, "ratio" | "value" | "label" | "mark" | "description"> };
+type Props = {
+  slide: Pick<
+    MetricSlide,
+    "ratio" | "value" | "label" | "mark" | "description"
+  >;
+};
 
 /**
  * Líneas de una cancha de dobles vista desde arriba, en el orden en que se "pintan".
@@ -42,12 +47,27 @@ export function CourtProgress({ slide }: Props) {
       aria-label={slide.description}
     >
       {/* La marca escrita con tiza sobre la arcilla, como en la pared de la piscina */}
-      <Wordmark decorative variant="chalk" className="absolute left-3.5 top-2.5" />
+      <Wordmark
+        decorative
+        variant="chalk"
+        className="absolute left-3.5 top-2.5"
+      />
       {/* La cancha va bajo la marca y sobre el número: nada se tapa. */}
-      <svg className="absolute left-0 top-[44px] h-[110px] w-full" viewBox="0 0 330 190" aria-hidden="true">
+      <svg
+        className="absolute left-0 top-[44px] h-[110px] w-full"
+        viewBox="0 0 330 190"
+        aria-hidden="true"
+      >
         {LINES.map((l, i) => (
           <g key={i}>
-            <path d={l.d} pathLength={100} fill="none" stroke="#fff" strokeOpacity={0.22} strokeWidth={3} />
+            <path
+              d={l.d}
+              pathLength={100}
+              fill="none"
+              stroke="#fff"
+              strokeOpacity={0.22}
+              strokeWidth={3}
+            />
             <path
               d={l.d}
               pathLength={100}
@@ -61,16 +81,36 @@ export function CourtProgress({ slide }: Props) {
             />
           </g>
         ))}
-        <line x1="165" y1="18" x2="165" y2="172" stroke="#3b1d10" strokeWidth={2} strokeDasharray="3 3" />
+        <line
+          x1="165"
+          y1="18"
+          x2="165"
+          y2="172"
+          stroke="#3b1d10"
+          strokeWidth={2}
+          strokeDasharray="3 3"
+        />
         <circle cx="165" cy="18" r="3.5" fill="#3b1d10" />
         <circle cx="165" cy="172" r="3.5" fill="#3b1d10" />
       </svg>
 
-      <div className="absolute bottom-[18px] left-5 text-white" aria-hidden="true">
-        <p className={`font-display font-extrabold leading-[0.85] ${slide.value.length > 4 ? "text-[64px]" : "text-[84px]"}`}>{slide.value}</p>
-        <p className="mt-1.5 text-[15px] font-semibold text-[#fff4ec]">{slide.label}</p>
+      <div
+        className="absolute bottom-[18px] left-5 text-white"
+        aria-hidden="true"
+      >
+        <p
+          className={`font-display font-extrabold leading-[0.85] ${slide.value.length > 4 ? "text-[64px]" : "text-[84px]"}`}
+        >
+          {slide.value}
+        </p>
+        <p className="mt-1.5 text-[15px] font-semibold text-[#fff4ec]">
+          {slide.label}
+        </p>
       </div>
-      <p className="absolute bottom-[22px] right-4 max-w-[40%] text-right text-xs font-semibold text-[#fff4ec]" aria-hidden="true">
+      <p
+        className="absolute bottom-[50px] right-4 max-w-[38%] text-right text-xs font-semibold text-[#fff4ec]"
+        aria-hidden="true"
+      >
         {slide.mark}
       </p>
     </div>

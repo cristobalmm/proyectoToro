@@ -11,6 +11,7 @@ import {
   fillRatio,
   energyKcal,
   sessionMet,
+  sportIntensitySummary,
   sportWeekComparison,
   swimPace,
   swimPerformance,
@@ -816,6 +817,102 @@ describe("meta por semana en la constancia (weekTargets)", () => {
       const base = consistencyBase(logs, MON, TODAY, PROFILE, { [MON]: 0 });
       expect(base).toEqual({ targetDays: 0, activeBeforeToday: 2, streakBefore: 1 });
       expect(liveConsistency({ ...base, futureDays: 0 }, { todayActive: true, todayPending: false }).met).toBe(false);
+    });
+  });
+});
+
+/**
+ * sportIntensitySummary: generalización de tennisSummary a cualquier deporte.
+ * Mismas reglas: logs válidos (isValidLog) del deporte pedido entre weekStart y hoy (inclusive);
+ * intensidad ausente o fuera del enum cuenta como "moderate". tennisSummary no cambia.
+ */
+describe("sportIntensitySummary", () => {
+  const ZERO = { easy: 0, moderate: 0, hard: 0 };
+  const football = (date: string, durationMin: number, intensity?: Intensity): SessionLog =>
+    log(date, "football", durationMin, { intensity });
+
+  it("cuenta las sesiones de fútbol de la semana y suma sus minutos por intensidad", () => {
+    const logs = [football(MON, 90, "hard"), football("2026-12-08", 60, "easy"), football(TODAY, 45, "moderate")];
+    expect(sportIntensitySummary(logs, "football", MON, TODAY)).toEqual({
+      sessions: 3,
+      minutesByIntensity: { easy: 60, moderate: 45, hard: 90 },
+    });
+  });
+
+  it("ignora los logs de otros deportes", () => {
+    const logs = [football(MON, 90, "hard"), tennis(MON, 60, "hard"), swim(TODAY, 1000, 30, "easy"), log(TODAY, "running", 40)];
+    expect(sportIntensitySummary(logs, "football", MON, TODAY)).toEqual({
+      sessions: 1,
+      minutesByIntensity: { easy: 0, moderate: 0, hard: 90 },
+    });
+  });
+
+  it("ignora fechas antes del inicio de la semana y después de hoy, pero incluye ambos bordes", () => {
+    const logs = [
+      football("2026-12-06", 90, "easy"), // domingo de la semana anterior
+      football(MON, 30, "easy"), // borde: lunes cuenta
+      football(TODAY, 40, "hard"), // borde: hoy cuenta
+      football("2026-12-10", 90, "hard"), // futuro
+    ];
+    expect(sportIntensitySummary(logs, "football", MON, TODAY)).toEqual({
+      sessions: 2,
+      minutesByIntensity: { easy: 30, moderate: 0, hard: 40 },
+    });
+  });
+
+  it("ignora logs inválidos (duración 0, negativa o NaN)", () => {
+    const logs = [football(MON, 0, "hard"), football("2026-12-08", -30, "easy"), football(TODAY, Number.NaN), football(TODAY, 50, "easy")];
+    expect(sportIntensitySummary(logs, "football", MON, TODAY)).toEqual({
+      sessions: 1,
+      minutesByIntensity: { easy: 50, moderate: 0, hard: 0 },
+    });
+  });
+
+  it("sin intensidad o con una intensidad fuera del enum cuenta como moderado", () => {
+    const logs = [football(MON, 60), log(TODAY, "football", 30, { intensity: "brutal" as Intensity })];
+    expect(sportIntensitySummary(logs, "football", MON, TODAY)).toEqual({
+      sessions: 2,
+      minutesByIntensity: { easy: 0, moderate: 90, hard: 0 },
+    });
+  });
+
+  it("una lista vacía entrega 0 sesiones y 0 minutos en cada intensidad", () => {
+    expect(sportIntensitySummary([], "football", MON, TODAY)).toEqual({ sessions: 0, minutesByIntensity: ZERO });
+  });
+
+  it("sin logs del deporte pedido entrega ceros aunque haya otros deportes", () => {
+    expect(sportIntensitySummary([tennis(MON, 60, "hard")], "football", MON, TODAY)).toEqual({ sessions: 0, minutesByIntensity: ZERO });
+  });
+
+  it("con 'tennis' da exactamente lo mismo que tennisSummary en una mezcla de casos", () => {
+    const logs = [
+      tennis(MON, 60, "hard"),
+      tennis("2026-12-08", 45), // sin intensidad
+      tennis(TODAY, 30, "easy"),
+      log(TODAY, "tennis", 20, { intensity: "brutal" as Intensity }),
+      tennis(TODAY, 0, "hard"), // inválido
+      tennis("2026-12-10", 90, "hard"), // futuro
+      tennis("2026-12-06", 90, "easy"), // semana anterior
+      football(MON, 90, "hard"),
+      swim(TODAY, 1000, 30),
+    ];
+    for (const [ws, t] of [[MON, TODAY], [MON, MON], ["2026-11-30", "2026-12-06"]] as const) {
+      expect(sportIntensitySummary(logs, "tennis", ws, t)).toEqual(tennisSummary(logs, ws, t));
+    }
+    expect(sportIntensitySummary([], "tennis", MON, TODAY)).toEqual(tennisSummary([], MON, TODAY));
+  });
+
+  it.each(["gym", "hiking", "running", "bodyweight", "swimming"])("funciona para el deporte '%s'", (sportId) => {
+    const logs = [
+      log(MON, sportId, 40, { intensity: "easy" }),
+      log("2026-12-08", sportId, 25), // sin intensidad → moderado
+      log(TODAY, sportId, 35, { intensity: "hard" }),
+      log("2026-12-10", sportId, 60, { intensity: "hard" }), // futuro
+      football(MON, 90, "hard"), // otro deporte
+    ];
+    expect(sportIntensitySummary(logs, sportId, MON, TODAY)).toEqual({
+      sessions: 3,
+      minutesByIntensity: { easy: 40, moderate: 25, hard: 35 },
     });
   });
 });

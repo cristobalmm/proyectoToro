@@ -51,6 +51,20 @@ Cada deporte tiene su fondo (`data-sport`), su dibujo de progreso y su tercera l
 fútbol (cancha de pasto que se traza), trekking (cerro con curvas de nivel hasta la cumbre), trote (pista con
 carriles), gimnasio (barra que se carga con discos), peso corporal (colchoneta). Los colores cumplen contraste AA.
 
+Decisiones del dueño (10 dic 2026):
+- **Dos PR:** 3a = paletas, fondos y dibujos de los cinco, con una tercera lámina común (minutos de la semana por
+  intensidad, `sportIntensitySummary`); 3b = láminas propias de trote (ritmo por km) y trekking (**desnivel de la
+  semana**: el caminante llega a la cumbre al alcanzar tu promedio a esta altura de la semana). El gimnasio cambia su
+  lámina a volumen cuando existan sus datos (pasos 4–5).
+- **Pista de trote:** tartán azul oscuro (`#3a4a9c`) con dorsal naranjo, para no confundirse con la arcilla del tenis.
+- **Paletas** (contraste AA verificado: tinta, texto secundario, tarjeta, botón y texto sobre el dibujo):
+  fútbol pasto `#2f7d3a`; trekking tierra `#c98d4b` y cerro `#5c6b3a`; gimnasio acero `#2b2f36` con discos de colores;
+  peso corporal colchoneta `#6b4fa0`. El botón de fútbol es verde claro (`#a6dc84`) y no blanco: el blanco no se
+  distinguía del fondo de la página.
+- La barra muestra solo discos completos (un disco por lado cada 20%): 99% no se dibuja como barra llena.
+- Pendiente para 3b: la gráfica de Progreso sigue siendo una piscina con corchera en todos los temas (ya pasaba con
+  tenis); adaptarla a cada deporte es un rediseño aparte.
+
 ## Consecuencias
 - Más deportes significan más filas en `MET_TABLE`, en `SPORT_WORKED` y en los temas; el motor de planes no cambia
   (ya trabaja con cualquier deporte del catálogo y sus requisitos).

@@ -8,8 +8,9 @@ const base: MetricsInput = {
   effort: { points: 820, avgPrev4: 700, weeksCounted: 4 },
   swim: { weekMeters: 1500, monthMeters: 4200, recentSecPer100m: 160, recentCount: 3, bestSecPer100m: 150, trendSecPer100m: -8 },
   swimMeters: { current: 1500, avgPrev4: 2000, weeksCounted: 4 },
-  tennis: { sessions: 1, minutesByIntensity: { easy: 0, moderate: 60, hard: 30 } },
-  tennisMinutes: { current: 90, avgPrev4: 60, weeksCounted: 2 },
+  sportName: "Natación",
+  minutes: { sessions: 1, minutesByIntensity: { easy: 0, moderate: 60, hard: 30 } },
+  minutesCmp: { current: 90, avgPrev4: 60, weeksCounted: 2 },
 };
 
 describe("metricSlides", () => {
@@ -38,8 +39,41 @@ describe("metricSlides", () => {
   });
 
   it("tenis: minutos por intensidad y cancha llena al pasar el promedio", () => {
-    const [, , p] = metricSlides({ ...base, theme: "tennis" });
-    expect(p).toMatchObject({ value: "90", ratio: 1, mark: "Intensidad: 0 / 60 / 30 min (1/2/3)" });
+    const [, , p] = metricSlides({ ...base, theme: "tennis", sportName: "Tenis" });
+    expect(p).toMatchObject({ value: "90", ratio: 1, mark: "Intensidad: 0 / 60 / 30 min (1/2/3)", label: "min de tenis esta semana" });
+    expect(p!.info.how[1]).toBe("La cancha se termina de trazar al alcanzar tu promedio a esta altura de la semana: 60 min.");
+  });
+
+  it.each([
+    ["football", "Fútbol", "min de fútbol esta semana", "La cancha se termina de trazar"],
+    ["hiking", "Trekking", "min de trekking esta semana", "Llegas a la cumbre"],
+    ["running", "Trote", "min de trote esta semana", "Completas la vuelta a la pista"],
+    ["gym", "Gimnasio", "min de gimnasio esta semana", "La barra queda cargada"],
+    ["bodyweight", "Peso corporal", "min de peso corporal esta semana", "La colchoneta se desenrolla entera"],
+  ] as const)("%s: lámina común de minutos, con la frase de su dibujo", (theme, sportName, label, fills) => {
+    const [, e, p] = metricSlides({ ...base, theme, sportName });
+    expect(p!.label).toBe(label);
+    expect(p!.description).toContain(`Rendimiento en ${sportName.toLocaleLowerCase("es-CL")}: 90 minutos`);
+    expect(p!.info.how[1]).toContain(fills);
+    expect(e!.info.how).toContain(`${fills} al alcanzar tu promedio.`);
+  });
+
+  it("esfuerzo: el (i) explica de dónde sale el MET en cada deporte", () => {
+    const [, e] = metricSlides(base);
+    expect(e!.info.how).toContain(
+      "Natación y trote con distancia: el MET sale de tu velocidad; trekking con distancia y desnivel, de la pendiente. Si no, sale de la intensidad 1–3 que anotaste.",
+    );
+  });
+
+  it("minutos: el texto alternativo dice contra qué se llena el dibujo", () => {
+    const [, , p] = metricSlides({ ...base, theme: "football", sportName: "Fútbol" });
+    expect(p!.description).toBe("Rendimiento en fútbol: 90 minutos esta semana, 30 de ellos a intensidad 3; tu promedio a esta altura es 60 min.");
+  });
+
+  it("sin semanas previas: el dibujo no se completa y lo explica", () => {
+    const [, , p] = metricSlides({ ...base, theme: "gym", sportName: "Gimnasio", minutesCmp: { current: 40, avgPrev4: null, weeksCounted: 0 } });
+    expect(p!.ratio).toBe(0);
+    expect(p!.info.how[1]).toContain("Cuando tengas semanas anteriores");
   });
 
   it("cada lámina tiene un (i) completo", () => {

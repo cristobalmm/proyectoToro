@@ -21,7 +21,7 @@ import {
   type SessionLog,
   sportWeekComparison,
   swimPerformance,
-  tennisSummary,
+  sportIntensitySummary,
   weekConsistency,
   weekEffort,
 } from "@coach/core";
@@ -189,8 +189,9 @@ export function buildTodayModel(input: {
     effort: weekEffort(history, weekStart, today),
     swim: swimPerformance(history, weekStart, today),
     swimMeters: sportWeekComparison(history, "swimming", "meters", weekStart, today),
-    tennis: tennisSummary(history, weekStart, today),
-    tennisMinutes: sportWeekComparison(history, "tennis", "minutes", weekStart, today),
+    sportName: name(theme),
+    minutes: sportIntensitySummary(history, theme, weekStart, today),
+    minutesCmp: sportWeekComparison(history, theme, "minutes", weekStart, today),
   });
 
   // Tarjeta de cada sesión hecha (fase 3a-6): con lo que registraste (tiempo, distancia, intensidad) o lo planificado.
