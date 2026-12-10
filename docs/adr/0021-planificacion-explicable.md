@@ -1,0 +1,55 @@
+# ADR 0021 — Planificación explicable y criterios para mejorar el estado físico
+
+**Estado:** Aceptado (10 dic 2026).
+
+## Contexto
+El dueño pidió (10 dic 2026):
+1. Que el plan **no recomiende fútbol solo**, porque es difícil de coordinar: si lo propone, que sea "fútbol o otra
+   cosa". Eligió **plan B solo para el fútbol** (el tenis sigue como hoy).
+2. Que cada sesión planificada **justifique** su día y su deporte: ¿fue por disponibilidad, para activar ciertos
+   músculos, para retomar un deporte?
+3. Recordar el objetivo de la app: **trazabilidad y motivación para mejorar el estado físico**.
+
+Hoy el motor v2 (ADR 0017) decide por disponibilidad, rotación con foco, reglas de intensidad y topes de duración.
+Guarda un `purpose` (base, exigente, recuperación, larga), pero la app no lo muestra. **No considera músculos ni
+cuánto llevas sin un deporte.** Mostrar razones que el motor no usó sería deshonesto.
+
+El dueño eligió: razones reales **y** criterios nuevos (retomar, variedad, equilibrio de músculos, progresión), con
+la planificación antes que el gimnasio (pasos 4/5 y 5/5 de ADR 0019).
+
+## Decisión
+1. **Razones estructuradas.** `generatePlanV2` devuelve, por sesión, una lista de razones con código y datos
+   (`{ code: "resume", sportId: "swimming", days: 16 }`), no texto. La web las traduce a español. Se **guardan con el
+   plan** (columna `reasons jsonb` en `planned_sessions`), porque una razón vale para el momento en que el motor
+   decidió; no se reconstruye después. Una sesión editada por el usuario es suya y pierde sus razones (como hoy pierde
+   `purpose`, ADR 0018 §6).
+2. **Fútbol con plan B.** La sesión guarda un deporte alternativo (`alt_sport_id`, `alt_duration_min`). El plan B
+   es el deporte del usuario de mayor preferencia que no requiere compañero; sin plan B posible, el motor no propone
+   fútbol. Al registrar, el usuario elige cuál hizo; cualquiera cuenta para la meta.
+3. **Criterios nuevos** (investigación §7), cada uno con su razón y su base:
+   - **Retomar** (F44–F46): un deporte tuyo sin hacer hace ≥14 días recibe un turno de los que no son del foco.
+   - **Variedad** (F47, F48): con ≥2 sesiones nuevas y ≥2 deportes, al menos 2 deportes distintos.
+   - **Equilibrio de músculos** (F1, F21, §2, §6.2): **1 día** de fortalecimiento por semana si tienes gimnasio o peso
+     corporal (decisión del dueño; la OMS recomienda 2 y la razón lo dice con honestidad); y, como criterio práctico,
+     no repetir la misma zona del cuerpo en días seguidos cuando hay otra opción.
+   - **Progresión** (F21, F24): tras 3 semanas seguidas cumpliendo la meta, la app **sugiere** subir (no lo impone).
+4. **Prioridad cuando chocan:** reglas de seguridad (descanso, exigentes, tope por sesión, lugar) > tu meta de días >
+   retomar > fortalecimiento 1 día > variedad > zona del cuerpo > foco y rotación.
+5. **Lo que la app no dirá:** que alternar deportes previene lesiones (F49), ni que perderás tu condición si haces
+   otros deportes (los estudios son de dejar de entrenar del todo).
+
+## Pasos
+- **P1** este documento + investigación §7 (sin código).
+- **P2** razones visibles para lo que el motor ya hace (core + migración `reasons` + "¿Por qué este día?").
+- **P3** fútbol con plan B (core + migración + registro).
+- **P4** criterios nuevos en el motor, cada uno con tests y su razón.
+- Luego, gimnasio (ADR 0019, pasos 4/5 y 5/5).
+
+## Decisiones del dueño (10 dic 2026)
+- Plan B **solo para el fútbol**; el tenis sigue como hoy.
+- Razones reales **y** criterios nuevos; la planificación va antes que el gimnasio.
+- **Retomar:** desde **14 días** sin un deporte.
+- **Variedad:** con 2 sesiones nuevas, **1 del foco + 1 de otro deporte**.
+- **Fortalecimiento:** **1 día** por semana (no 2). La razón dirá: "Fuerza 1 día esta semana; la OMS recomienda 2".
+- **Progresión:** tras 3 semanas seguidas cumpliendo, sugerir **+5 min al foco** y, la siguiente vez, **+1 día**
+  (máximo 5). Siempre como sugerencia que el usuario acepta.
