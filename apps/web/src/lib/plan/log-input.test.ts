@@ -134,3 +134,13 @@ describe("parseLogInput — nombre del trekking (ADR 0020)", () => {
     expect(r.ok && r.value.routeName).toBeNull();
   });
 });
+
+describe("formatPace", () => {
+  it("m:ss y, desde una hora, h:mm:ss", () => {
+    expect(formatPace(95)).toBe("1:35");
+    expect(formatPace(720)).toBe("12:00");
+    expect(formatPace(3599)).toBe("59:59");
+    expect(formatPace(3600)).toBe("1:00:00");
+    expect(formatPace(36000)).toBe("10:00:00");
+  });
+});

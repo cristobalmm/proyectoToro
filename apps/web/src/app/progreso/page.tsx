@@ -14,7 +14,7 @@ import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn } from "@/lib/plan/dates";
 import { progressHeadline } from "@/lib/progress-text";
-import { themeFor } from "@/lib/sport-theme";
+import { SPORT_THEMES, themeFor } from "@/lib/sport-theme";
 import { createClient } from "@/lib/supabase/server";
 import { ProgressView } from "./ProgressView";
 
@@ -23,10 +23,19 @@ export const metadata = { title: "Progreso — proyectoToro" };
 const WEEKS = 8;
 /** Filas máximas por consulta (PostgREST corta en 1000 por defecto si no se pide otra cosa). */
 const ROWS = 5000;
-const NAMES = { swimming: "Natación", tennis: "Tenis", running: "Trote", bodyweight: "Peso corporal" };
+const NAMES = {
+  swimming: "Natación",
+  tennis: "Tenis",
+  running: "Trote",
+  bodyweight: "Peso corporal",
+  football: "Fútbol",
+  hiking: "Trekking",
+  gym: "Gimnasio",
+};
 
-/** Datos de ejemplo para la vista previa sin Supabase. */
-function previewLogs(): SessionLog[] {
+/** Datos de ejemplo para la vista previa sin Supabase; `?demo=gym` (etc.) cambia la natación por ese deporte. */
+function previewLogs(demo: string | undefined): SessionLog[] {
+  const main = SPORT_THEMES.find((t) => t === demo) ?? "swimming";
   const raw: [string, string, number][] = [
     ["2026-10-13", "swimming", 45], ["2026-10-21", "tennis", 60], ["2026-10-22", "swimming", 30],
     ["2026-11-04", "swimming", 60], ["2026-11-10", "tennis", 90], ["2026-11-12", "swimming", 45],
@@ -34,10 +43,10 @@ function previewLogs(): SessionLog[] {
     ["2026-11-24", "swimming", 50], ["2026-11-26", "tennis", 60], ["2026-11-28", "swimming", 45],
     ["2026-11-30", "swimming", 42], ["2026-12-03", "swimming", 42],
   ];
-  return raw.map(([date, sportId, durationMin]) => ({ date, sportId, durationMin, source: "tap" }));
+  return raw.map(([date, sportId, durationMin]) => ({ date, sportId: sportId === "swimming" ? main : sportId, durationMin, source: "tap" }));
 }
 
-export default async function ProgressPage() {
+export default async function ProgressPage({ searchParams }: { searchParams: Promise<{ demo?: string | string[] }> }) {
   let today = "2026-12-04";
   let logs: SessionLog[];
   let targetDays = 3;
@@ -47,7 +56,8 @@ export default async function ProgressPage() {
   const preview = !isSupabaseConfigured();
 
   if (preview) {
-    logs = previewLogs();
+    const { demo } = await searchParams;
+    logs = previewLogs(Array.isArray(demo) ? demo[0] : demo);
   } else {
     const supabase = await createClient();
     const {
