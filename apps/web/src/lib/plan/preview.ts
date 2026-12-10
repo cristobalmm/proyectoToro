@@ -4,7 +4,7 @@ import { buildTodayModel, type PlanSessionRow, type TodayModel } from "./today-m
 /** DATOS DE EJEMPLO solo para la vista previa sin Supabase (desarrollo local y capturas). */
 const WEEK = "2026-11-30";
 const TODAY = "2026-12-04";
-const NAMES = { swimming: "Natación", tennis: "Tenis" };
+const NAMES = { swimming: "Natación", tennis: "Tenis", hiking: "Trekking" };
 
 const row = (id: string, date: string, sportId: string, durationMin: number, status: PlanSessionRow["status"]): PlanSessionRow => ({
   id, date, sportId, durationMin, intensity: "moderate", status,
@@ -21,7 +21,14 @@ const HISTORY: SessionLog[] = [
   log("2026-11-23", "swimming", 45, 1700), log("2026-11-25", "tennis", 90, undefined, "hard"), log("2026-11-27", "swimming", 45, 1750),
 ];
 
-export function previewModel(demo: "swimming" | "tennis"): { model: TodayModel; today: string } {
+/** Trekkings con nombre de ejemplo (ADR 0020): dos al Manquehue y uno a La Campana. */
+const ROUTES: SessionLog[] = [
+  { date: "2026-11-08", sportId: "hiking", durationMin: 150, distanceM: 6000, elevationGainM: 650, routeName: "Cerro Manquehue", source: "tap" },
+  { date: "2026-11-22", sportId: "hiking", durationMin: 142, distanceM: 6200, elevationGainM: 650, routeName: "Cerro Manquehue", source: "tap" },
+  { date: "2026-10-18", sportId: "hiking", durationMin: 300, distanceM: 14000, elevationGainM: 1700, routeName: "La Campana", source: "tap" },
+];
+
+export function previewModel(demo: "swimming" | "tennis" | "hiking"): { model: TodayModel; today: string } {
   const swimming = {
     sessions: [
       row("p1", "2026-11-30", "swimming", 42, "done"),
@@ -41,18 +48,28 @@ export function previewModel(demo: "swimming" | "tennis"): { model: TodayModel; 
     ],
     logs: [log("2026-11-30", "tennis", 60), log("2026-12-02", "swimming", 42)],
   };
-  const d = demo === "tennis" ? tennis : swimming;
+  const hiking = {
+    sessions: [
+      row("k1", "2026-11-30", "hiking", 130, "done"),
+      row("k2", "2026-12-02", "swimming", 42, "done"),
+      row("k3", TODAY, "hiking", 120, "pending"),
+    ],
+    logs: [{ ...ROUTES[1]!, date: "2026-11-30", durationMin: 130, distanceM: 6100 }, log("2026-12-02", "swimming", 42)],
+    loggedBySession: { k1: { durationMin: 130, distanceM: 6100, elevationM: 650, routeName: "Cerro Manquehue", intensity: "moderate" as const } },
+    routeLogs: [...ROUTES, { ...ROUTES[1]!, date: "2026-11-30", durationMin: 130, distanceM: 6100 }],
+  };
+  const d = demo === "tennis" ? tennis : demo === "hiking" ? hiking : swimming;
   return {
     model: buildTodayModel({
       weekStart: WEEK,
       today: TODAY,
       sportNames: NAMES,
       ...d,
-      history: [...HISTORY, ...d.logs],
+      history: [...HISTORY, ...(demo === "hiking" ? ROUTES : []), ...d.logs],
       targetDays: 3,
       // Solo para dibujar la edición en la vista previa: nunca se guarda (preview).
       planId: "preview",
-      userSports: demo === "tennis" ? ["tennis", "swimming"] : ["swimming", "tennis"],
+      userSports: demo === "tennis" ? ["tennis", "swimming"] : demo === "hiking" ? ["hiking", "swimming"] : ["swimming", "tennis"],
       weightKg: 70,
     }),
     today: TODAY,

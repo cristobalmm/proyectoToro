@@ -5,7 +5,7 @@ describe("parseLogInput", () => {
   it("natación con distancia: no exige intensidad y no la guarda", () => {
     expect(parseLogInput({ sportId: "swimming", duration: "40", distance: "1500", intensity: "hard" })).toEqual({
       ok: true,
-      value: { sportId: "swimming", durationMin: 40, distanceM: 1500, elevationM: null, intensity: null },
+      value: { sportId: "swimming", durationMin: 40, distanceM: 1500, elevationM: null, routeName: null, intensity: null },
     });
   });
 
@@ -54,7 +54,7 @@ describe("parseLogInput — trote y trekking (ADR 0019)", () => {
   it("trote: distancia en km (con coma o punto), guardada en metros, e intensidad", () => {
     expect(parseLogInput({ sportId: "running", duration: "30", distance: "5,2", intensity: "moderate" })).toEqual({
       ok: true,
-      value: { sportId: "running", durationMin: 30, distanceM: 5200, elevationM: null, intensity: "moderate" },
+      value: { sportId: "running", durationMin: 30, distanceM: 5200, elevationM: null, routeName: null, intensity: "moderate" },
     });
     expect(parseLogInput({ sportId: "running", duration: "30", distance: "5.2", intensity: "moderate" })).toMatchObject({ ok: true, value: { distanceM: 5200 } });
   });
@@ -72,7 +72,7 @@ describe("parseLogInput — trote y trekking (ADR 0019)", () => {
   it("trekking: distancia y desnivel opcionales; el desnivel no puede superar la distancia", () => {
     expect(parseLogInput({ sportId: "hiking", duration: "180", distance: "10", elevation: "500", intensity: "moderate" })).toEqual({
       ok: true,
-      value: { sportId: "hiking", durationMin: 180, distanceM: 10000, elevationM: 500, intensity: "moderate" },
+      value: { sportId: "hiking", durationMin: 180, distanceM: 10000, elevationM: 500, routeName: null, intensity: "moderate" },
     });
     expect(parseLogInput({ sportId: "hiking", duration: "180", distance: "", elevation: "", intensity: "moderate" })).toMatchObject({
       ok: true,
@@ -109,5 +109,28 @@ describe("loggedSummary — km y desnivel", () => {
   it("trote y trekking en km, con ritmo o desnivel", () => {
     expect(loggedSummary({ sportId: "running", durationMin: 30, distanceM: 5000 })).toBe("30 min · 5 km · 6:00/km");
     expect(loggedSummary({ sportId: "hiking", durationMin: 180, distanceM: 10500, elevationM: 600 })).toBe("180 min · 10,5 km · 600 m de desnivel");
+  });
+});
+
+describe("parseLogInput — nombre del trekking (ADR 0020)", () => {
+  const hike = (route: unknown) => parseLogInput({ sportId: "hiking", duration: "150", distance: "", route, intensity: "moderate" });
+
+  it("se guarda limpio", () => {
+    const r = hike("  Cerro   Manquehue ");
+    expect(r.ok && r.value.routeName).toBe("Cerro Manquehue");
+  });
+  it("vacío o ausente = sin nombre", () => {
+    for (const v of ["", "   ", null, undefined]) {
+      const r = hike(v);
+      expect(r.ok && r.value.routeName).toBeNull();
+    }
+  });
+  it("más de 60 caracteres es error", () => {
+    const r = hike("a".repeat(61));
+    expect(!r.ok && r.errors.route).toBe("El nombre puede tener hasta 60 caracteres.");
+  });
+  it("en otros deportes se ignora", () => {
+    const r = parseLogInput({ sportId: "running", duration: "30", distance: "", route: "Parque", intensity: "moderate" });
+    expect(r.ok && r.value.routeName).toBeNull();
   });
 });

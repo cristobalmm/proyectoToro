@@ -24,7 +24,7 @@ export async function setSessionStatus(sessionId: string, status: CheckinStatus)
 
 export type CompleteState = {
   ok?: boolean;
-  errors?: Partial<Record<"duration" | "distance" | "elevation" | "intensity", string>>;
+  errors?: Partial<Record<"duration" | "distance" | "elevation" | "route" | "intensity", string>>;
   formError?: string;
   at?: number;
 };
@@ -49,6 +49,7 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
     duration: formData.get("duration"),
     distance: formData.get("distance"),
     elevation: formData.get("elevation"),
+    route: formData.get("route"),
     intensity: formData.get("intensity"),
   });
   if (!input.ok) return { errors: input.errors, at };
@@ -59,12 +60,13 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
     p_distance: input.value.distanceM,
     // Solo se envía si hay desnivel: así la llamada es igual a la de antes para los demás deportes.
     ...(input.value.elevationM !== null ? { p_elevation: input.value.elevationM } : {}),
+    ...(input.value.routeName !== null ? { p_route_name: input.value.routeName } : {}),
     p_intensity: input.value.intensity,
   });
   if (error) {
     console.error("[checkin] complete_session", error.code, error.message);
-    // Errores de estado (la sesión cambió) vs. de conexión: el mensaje dice qué pasó.
-    if (/session (not found|was moved|is from a past week|is in the future)/.test(error.message ?? "")) {
+    // Errores de estado (la sesión cambió, incluso de deporte entre la lectura y el guardado) vs. de conexión.
+    if (/session (not found|was moved|is from a past week|is in the future)|invalid (route name|elevation|distance)/.test(error.message ?? "")) {
       revalidatePath("/");
       return { formError: STALE, at };
     }

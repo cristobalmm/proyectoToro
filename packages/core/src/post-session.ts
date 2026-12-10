@@ -2,14 +2,17 @@
 // investigación (docs/research/conocimiento-deportes.md). Puro: sin I/O.
 import { addDays } from "./dates";
 import { energyKcal, isValidLog, runSpeed, sessionMet, swimPace } from "./metrics";
+import { routeComparison, type RouteFact } from "./routes";
 import type { ISODate, Intensity, SessionLog, SportId } from "./types";
 
 export interface PostSessionInput {
-  session: { date: ISODate; sportId: SportId; durationMin: number; distanceM?: number; elevationGainM?: number; intensity?: Intensity };
+  session: { date: ISODate; sportId: SportId; durationMin: number; distanceM?: number; elevationGainM?: number; intensity?: Intensity; routeName?: string };
   /** Cualquier registro: solo cuentan los válidos de días ANTERIORES (nunca se compara consigo misma ni con el mismo día). */
   history: SessionLog[];
   /** Último peso (kg) o null. */
   weightKg: number | null;
+  /** Tus trekkings con nombre (para comparar el mismo cerro); por defecto ninguno. */
+  routeLogs?: SessionLog[];
 }
 
 export type PostSessionEnergy =
@@ -102,6 +105,8 @@ export interface PostSessionCard {
   worked: SportWorked | null;
   /** Como máximo 2 datos, solo si los registros alcanzan para decirlos. */
   progress: ProgressFact[];
+  /** Trekking con nombre: tu tiempo vs. tu mejor vez en el mismo cerro (aparte de progress). */
+  route: RouteFact | null;
 }
 
 export function postSessionCard(input: PostSessionInput): PostSessionCard {
@@ -121,6 +126,7 @@ export function postSessionCard(input: PostSessionInput): PostSessionCard {
     })(),
     elevationGainM: s.sportId === "hiking" && s.elevationGainM !== undefined ? s.elevationGainM : null,
     worked: SPORT_WORKED[s.sportId] ?? null,
+    route: routeComparison(s, input.routeLogs ?? []),
   };
   if (!valid) return { ...base, energy: { kind: "unavailable" }, progress: [] };
 
