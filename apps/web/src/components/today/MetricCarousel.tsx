@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { CourtProgress } from "@/components/progress/CourtProgress";
-import { PoolProgress } from "@/components/progress/PoolProgress";
+import { SportProgress } from "@/components/progress/SportProgress";
 import type { MetricSlide } from "@/lib/plan/metric-slide-type";
+import { themeInfo, type SportTheme } from "@/lib/sport-theme";
 
-type Props = { slides: MetricSlide[]; theme: "swimming" | "tennis" };
+type Props = { slides: MetricSlide[]; theme: SportTheme };
 
 /**
- * Carrusel de las tres métricas (ADR 0016) DENTRO de la piscina o la cancha.
+ * Carrusel de las tres métricas (ADR 0016) DENTRO del dibujo del deporte (piscina, cancha, cerro, pista…).
  * - Se desliza con el dedo (scroll-snap); nunca rota solo (WCAG 2.2.2).
  * - Puntos para ir a cada lámina; cada lámina tiene un (i) que abre su explicación.
  * - Patrón de carrusel accesible: región con descripción "carrusel" y láminas como grupos "1 de 3".
@@ -65,15 +65,13 @@ export function MetricCarousel({ slides, theme }: Props) {
             aria-label={`${i + 1} de ${slides.length}: ${s.name}`}
             className="relative w-full shrink-0 snap-center"
           >
-            {theme === "tennis" ? <CourtProgress slide={s} /> : <PoolProgress slide={s} />}
+            <SportProgress theme={theme} slide={s} />
             <button
               type="button"
               onClick={() => setInfo(s)}
               aria-haspopup="dialog"
               aria-label={`Qué es y cómo se calcula: ${s.name}`}
-              className={`absolute right-2 top-1 flex size-11 items-center justify-center rounded-full ${
-                theme === "tennis" ? "text-white" : "text-[#0b3a53]"
-              }`}
+              className={`absolute right-2 top-1 flex size-11 items-center justify-center rounded-full ${themeInfo(theme).onDrawing}`}
             >
               <span aria-hidden="true" className="flex size-6 items-center justify-center rounded-full border-2 border-current text-[13px] font-bold">
                 i

@@ -9,6 +9,8 @@ type Props = {
   as?: ElementType;
   className?: string;
   decorative?: boolean;
+  /** Colores propios del fondo donde va (temas de los deportes nuevos): texto (clase), lentes y hueco del toro. */
+  tone?: { color: string; lens: string; hole: string };
 };
 
 const SIZES = {
@@ -26,9 +28,9 @@ const VARIANTS = {
  * Marca completa: "proyectoToro" con el toro a la derecha.
  * Va "pintada" en la pared de la piscina o "escrita con tiza" en la cancha de arcilla.
  */
-export function Wordmark({ size = "sm", variant = "paint", as: Tag = "p", className = "", decorative = false }: Props) {
+export function Wordmark({ size = "sm", variant = "paint", as: Tag = "p", className = "", decorative = false, tone }: Props) {
   const s = SIZES[size];
-  const v = VARIANTS[variant];
+  const v = tone ? { ...VARIANTS[variant], ...tone } : VARIANTS[variant];
   return (
     <Tag
       className={`flex items-center ${s.gap} font-display font-extrabold leading-none ${v.color} ${v.extra} ${s.text} ${className}`}

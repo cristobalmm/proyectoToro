@@ -1,10 +1,29 @@
 import type { SessionLog } from "@coach/core";
+import { SPORT_THEMES, type SportTheme } from "@/lib/sport-theme";
 import { buildTodayModel, type PlanSessionRow, type TodayModel } from "./today-model";
 
 /** DATOS DE EJEMPLO solo para la vista previa sin Supabase (desarrollo local y capturas). */
 const WEEK = "2026-11-30";
 const TODAY = "2026-12-04";
-const NAMES = { swimming: "Natación", tennis: "Tenis", hiking: "Trekking" };
+const NAMES = {
+  swimming: "Natación",
+  tennis: "Tenis",
+  hiking: "Trekking",
+  football: "Fútbol",
+  running: "Trote",
+  gym: "Gimnasio",
+  bodyweight: "Peso corporal",
+};
+
+/** Deportes con vista previa propia (`?demo=`). */
+export type PreviewDemo = SportTheme;
+export const PREVIEW_DEMOS = SPORT_THEMES;
+
+/** Semanas anteriores de un deporte sin datos propios de ejemplo (para que su lámina tenga con qué compararse). */
+const pastOf = (sportId: string): SessionLog[] =>
+  ["2026-11-03", "2026-11-05", "2026-11-10", "2026-11-12", "2026-11-17", "2026-11-24", "2026-11-26"].map((d, i) =>
+    log(d, sportId, 45 + (i % 3) * 15, undefined, i % 3 === 2 ? "hard" : "moderate"),
+  );
 
 const row = (id: string, date: string, sportId: string, durationMin: number, status: PlanSessionRow["status"]): PlanSessionRow => ({
   id, date, sportId, durationMin, intensity: "moderate", status,
@@ -28,7 +47,7 @@ const ROUTES: SessionLog[] = [
   { date: "2026-10-18", sportId: "hiking", durationMin: 300, distanceM: 14000, elevationGainM: 1700, routeName: "La Campana", source: "tap" },
 ];
 
-export function previewModel(demo: "swimming" | "tennis" | "hiking"): { model: TodayModel; today: string } {
+export function previewModel(demo: PreviewDemo): { model: TodayModel; today: string } {
   const swimming = {
     sessions: [
       row("p1", "2026-11-30", "swimming", 42, "done"),
@@ -58,18 +77,29 @@ export function previewModel(demo: "swimming" | "tennis" | "hiking"): { model: T
     loggedBySession: { k1: { durationMin: 130, distanceM: 6100, elevationM: 650, routeName: "Cerro Manquehue", intensity: "moderate" as const } },
     routeLogs: [...ROUTES, { ...ROUTES[1]!, date: "2026-11-30", durationMin: 130, distanceM: 6100 }],
   };
-  const d = demo === "tennis" ? tennis : demo === "hiking" ? hiking : swimming;
+  // Fútbol, trote, gimnasio y peso corporal: misma semana con ese deporte (lámina común de minutos).
+  const other = (sportId: string) => ({
+    sessions: [
+      row("o1", "2026-11-30", sportId, 60, "done"),
+      row("o2", "2026-12-02", "swimming", 42, "done"),
+      row("o3", "2026-12-03", sportId, 45, "done"),
+      row("o4", TODAY, sportId, 60, "pending"),
+    ],
+    logs: [log("2026-11-30", sportId, 60, undefined, "hard"), log("2026-12-02", "swimming", 42), log("2026-12-03", sportId, 45, undefined, "easy")],
+  });
+  const d =
+    demo === "tennis" ? tennis : demo === "hiking" ? hiking : demo === "swimming" ? swimming : { ...other(demo), past: pastOf(demo) };
   return {
     model: buildTodayModel({
       weekStart: WEEK,
       today: TODAY,
       sportNames: NAMES,
       ...d,
-      history: [...HISTORY, ...(demo === "hiking" ? ROUTES : []), ...d.logs],
+      history: [...HISTORY, ...(demo === "hiking" ? ROUTES : []), ...("past" in d ? d.past : []), ...d.logs],
       targetDays: 3,
       // Solo para dibujar la edición en la vista previa: nunca se guarda (preview).
       planId: "preview",
-      userSports: demo === "tennis" ? ["tennis", "swimming"] : demo === "hiking" ? ["hiking", "swimming"] : ["swimming", "tennis"],
+      userSports: demo === "tennis" ? ["tennis", "swimming"] : demo === "swimming" ? ["swimming", "tennis"] : [demo, "swimming"],
       weightKg: 70,
     }),
     today: TODAY,

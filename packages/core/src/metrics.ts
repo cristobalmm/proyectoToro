@@ -312,7 +312,13 @@ export interface TennisSummary {
   minutesByIntensity: Record<Intensity, number>;
 }
 export function tennisSummary(logs: SessionLog[], weekStart: ISODate, today: ISODate): TennisSummary {
-  const week = inRange(logs.filter(isValidLog), weekStart, today).filter((l) => l.sportId === "tennis");
+  return sportIntensitySummary(logs, "tennis", weekStart, today);
+}
+
+/** Sesiones y minutos por intensidad de un deporte esta semana (sin intensidad válida = moderada). */
+export type SportIntensitySummary = TennisSummary;
+export function sportIntensitySummary(logs: SessionLog[], sportId: SportId, weekStart: ISODate, today: ISODate): SportIntensitySummary {
+  const week = inRange(logs.filter(isValidLog), weekStart, today).filter((l) => l.sportId === sportId);
   const minutesByIntensity: Record<Intensity, number> = { easy: 0, moderate: 0, hard: 0 };
   for (const l of week) minutesByIntensity[validIntensity(l.intensity) ? l.intensity : "moderate"] += l.durationMin;
   return { sessions: week.length, minutesByIntensity };

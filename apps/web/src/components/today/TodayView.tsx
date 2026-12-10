@@ -152,7 +152,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
         </header>
 
         <div className="-mt-1">
-          <MetricCarousel slides={liveSlides} theme={info.progress === "court" ? "tennis" : "swimming"} />
+          <MetricCarousel slides={liveSlides} theme={m.theme} />
         </div>
 
         <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
