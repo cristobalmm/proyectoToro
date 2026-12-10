@@ -212,6 +212,10 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
               </p>
             )}
             {!isAdd && session.editedByUser && <p className="mt-1.5 text-sm text-muted">La editaste tú: el motor la conserva tal cual.</p>}
+            {/* Hecha con el plan B: el deporte de abajo es el planificado; lo que hiciste está en tu registro. */}
+            {!isAdd && session.status === "done" && session.doneSportId !== session.sportId && (
+              <p className="mt-1.5 text-sm text-muted">Hiciste el plan B ({session.title.toLocaleLowerCase("es-CL")}): tu registro queda así.</p>
+            )}
             {/* Por qué el motor la puso (ADR 0021): solo lo que realmente decidió, o la verdad de por qué no hay razones. */}
             {!isAdd && !session.editedByUser && session.why.length > 0 && (
               <details className="mt-3 rounded-xl border-[1.5px] border-line bg-white px-4 py-3">

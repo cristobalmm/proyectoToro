@@ -144,3 +144,18 @@ describe("formatPace", () => {
     expect(formatPace(36000)).toBe("10:00:00");
   });
 });
+
+describe("doneSportOf (fútbol con plan B, ADR 0021)", () => {
+  it("sin elegir, o eligiendo el de la sesión: el de la sesión", async () => {
+    const { doneSportOf } = await import("./log-input");
+    expect(doneSportOf("football", "running", null)).toBe("football");
+    expect(doneSportOf("football", "running", "")).toBe("football");
+    expect(doneSportOf("football", "running", "football")).toBe("football");
+  });
+  it("el plan B solo si la sesión lo tiene; cualquier otro, null", async () => {
+    const { doneSportOf } = await import("./log-input");
+    expect(doneSportOf("football", "running", "running")).toBe("running");
+    expect(doneSportOf("football", "running", "swimming")).toBeNull();
+    expect(doneSportOf("tennis", null, "running")).toBeNull();
+  });
+});

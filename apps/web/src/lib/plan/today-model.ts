@@ -1,6 +1,7 @@
 import type { DayAdjustment } from "./day-adjust";
 import { metricSlides, type MetricSlide } from "./metric-slides";
 import { whyLines } from "./reason-text";
+import { sessionTitleOf } from "./session-title";
 import { cardView, type CardView } from "./post-session-text";
 import {
   cleanRouteName,
@@ -45,6 +46,8 @@ export type DayView = {
   derivedFrom?: string;
 };
 export type LoggedDetails = {
+  /** Deporte registrado (fútbol con plan B: puede ser el plan B). Sin él, el de la sesión. */
+  sportId?: string;
   durationMin: number;
   distanceM?: number | null;
   /** Desnivel de subida (m), solo trekking. */
@@ -61,6 +64,12 @@ export type SessionView = {
   editedByUser: boolean;
   /** "¿Por qué esta sesión?" (ADR 0021): líneas listas para mostrar, honestas también cuando no hay razones. */
   why: string[];
+  /** Plan B (fútbol, ADR 0021): si no se arma el partido, esto cuenta igual. */
+  alt?: { sportId: string; sportName: string; durationMin: number };
+  /** Deporte que hiciste (el registrado); si no está hecha, el de la sesión. */
+  doneSportId: string;
+  /** Línea del plan B ("Plan B: trote, 40 min" o "Hiciste el plan B"), o null. */
+  planBLine: string | null;
   sportId: string;
   sportName: string;
   title: string;
@@ -161,18 +170,30 @@ export function buildTodayModel(input: {
   const future = sessions.filter((s) => s.status === "pending" && s.date > today);
   const futurePending = { count: future.length, minutes: future.reduce((s, x) => s + x.durationMin, 0) };
 
-  const view = (s: PlanSessionRow): SessionView => ({
+  const view = (s: PlanSessionRow): SessionView => {
+    const logged = s.status === "done" ? input.loggedBySession?.[s.id] : undefined;
+    const alt = s.alt ? { sportId: s.alt.sportId, sportName: name(s.alt.sportId), durationMin: s.alt.durationMin } : undefined;
+    const t = sessionTitleOf({ sportId: s.sportId, sportName: name(s.sportId), durationMin: s.durationMin, status: s.status, alt, logged });
+    return viewOf(s, { doneSportId: t.doneSportId, alt, title: t.title, planBLine: t.planBLine, logged });
+  };
+  const viewOf = (
+    s: PlanSessionRow,
+    x: { doneSportId: string; alt: SessionView["alt"]; title: string; planBLine: string | null; logged: LoggedDetails | undefined },
+  ): SessionView => ({
     id: s.id,
     date: s.date,
     editedByUser: s.editedByUser === true,
     why: whyLines(s.reasons, s.editedByUser === true, name),
+    ...(x.alt ? { alt: x.alt } : {}),
+    doneSportId: x.doneSportId,
+    planBLine: x.planBLine,
     sportId: s.sportId,
     sportName: name(s.sportId),
-    title: `${name(s.sportId)}, ${s.durationMin} min`,
+    title: x.title,
     durationMin: s.durationMin,
     intensity: s.intensity,
     status: s.status,
-    logged: s.status === "done" ? input.loggedBySession?.[s.id] : undefined,
+    logged: x.logged,
   });
   // "moved" es un estado heredado de v1: no se muestra ni se edita.
   const visible = sessions.filter((s) => s.status === "pending" || s.status === "done" || s.status === "skipped");
@@ -181,7 +202,12 @@ export function buildTodayModel(input: {
 
   const nextSession = sessions.find((s) => s.status === "pending" && s.date > today);
   const next = nextSession
-    ? { when: weekdayNameEs(nextSession.date), title: `${name(nextSession.sportId)}, ${nextSession.durationMin} min` }
+    ? {
+        when: weekdayNameEs(nextSession.date),
+        title: `${name(nextSession.sportId)}, ${nextSession.durationMin} min${
+          nextSession.alt ? ` (o ${name(nextSession.alt.sportId).toLocaleLowerCase("es-CL")}, ${nextSession.alt.durationMin} min)` : ""
+        }`,
+      }
     : null;
 
   const history = input.history ?? logs;
@@ -210,10 +236,11 @@ export function buildTodayModel(input: {
       .filter((s) => s.status === "done")
       .map((s) => {
         const logged = input.loggedBySession?.[s.id];
+        const doneSport = logged?.sportId ?? s.sportId;
         const card = postSessionCard({
           session: {
             date: s.date,
-            sportId: s.sportId,
+            sportId: doneSport,
             durationMin: logged?.durationMin ?? s.durationMin,
             ...(logged?.distanceM ? { distanceM: logged.distanceM } : {}),
             ...(logged?.elevationM != null ? { elevationGainM: logged.elevationM } : {}),
@@ -225,7 +252,7 @@ export function buildTodayModel(input: {
           weightKg: input.weightKg ?? null,
           routeLogs: input.routeLogs ?? [],
         });
-        return [s.id, cardView(card, name(s.sportId))];
+        return [s.id, cardView(card, name(doneSport))];
       }),
   );
 

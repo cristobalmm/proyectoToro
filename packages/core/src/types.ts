@@ -19,6 +19,8 @@ export interface PlannedSession {
   purpose?: Purpose;
   /** Por qué el motor puso esta sesión (ADR 0021). Solo en sesiones del motor: editarla la hace tuya y las pierde. */
   reasons?: PlanReason[];
+  /** Plan B (ADR 0021): "fútbol o trote". Si no se arma el partido, haces esto y la sesión cuenta igual. */
+  alt?: { sportId: SportId; durationMin: number };
   /** La editaste tú (ADR 0018): el motor la conserva y sus advertencias aceptadas no bloquean al replanificar. */
   editedByUser?: boolean;
 }
@@ -121,6 +123,10 @@ export type PlanReason =
   | { code: "place"; sportId: SportId }
   /** Otro día no tenía el lugar del deporte previsto y el motor reacomodó la semana: este día recibió este deporte. */
   | { code: "place_shift"; sportId: SportId }
+  /** El deporte previsto (fútbol) no tenía plan B posible ese día: va este otro. */
+  | { code: "no_plan_b"; sportId: SportId }
+  /** Deporte difícil de coordinar (fútbol): va con un plan B que no necesita compañero. */
+  | { code: "plan_b"; sportId: SportId }
   | { code: "hard" }
   | { code: "recovery" }
   | { code: "moderate" }

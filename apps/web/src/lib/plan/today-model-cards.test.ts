@@ -106,3 +106,27 @@ describe("¿Por qué esta sesión? (ADR 0021)", () => {
     expect(build({})[0]).toContain("plan anterior a las explicaciones");
   });
 });
+
+describe("fútbol con plan B en Hoy (ADR 0021)", () => {
+  const m = buildTodayModel({
+    weekStart: WEEK,
+    today: TODAY,
+    sessions: [
+      { ...row("f", "2026-12-08", "done", { sportId: "football", durationMin: 90 }), alt: { sportId: "running", durationMin: 40 } },
+      { ...row("g", "2026-12-10", "pending", { sportId: "football", durationMin: 90 }), alt: { sportId: "running", durationMin: 40 } },
+    ],
+    logs: [] as SessionLog[],
+    sportNames: { football: "Fútbol", running: "Trote" },
+    loggedBySession: { f: { sportId: "running", durationMin: 42, distanceM: 7000 } },
+    targetDays: 3,
+  });
+
+  it("hecha con el plan B: título, deporte hecho y tarjeta del trote", () => {
+    const f = m.sessionsByDay["2026-12-08"]![0]!;
+    expect(f).toMatchObject({ title: "Trote, 42 min", doneSportId: "running", planBLine: "Hiciste el plan B: cuenta igual." });
+    expect(m.cards.f?.title).toMatch(/^Trote/);
+  });
+  it("pendiente: el plan B en su línea y en la próxima sesión", () => {
+    expect(m.sessionsByDay["2026-12-10"]![0]!.planBLine).toBe("Plan B: trote, 40 min");
+  });
+});

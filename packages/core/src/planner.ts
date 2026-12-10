@@ -35,6 +35,9 @@ function prevHardOf(ctx: PlanContextV2): ISODate | null {
   return ctx.prevHardDate && ctx.prevHardDate === addDays(ctx.weekStart, -1) ? ctx.prevHardDate : null;
 }
 
+/** Deportes que el motor nunca propone solos (difíciles de coordinar): siempre van con un plan B (ADR 0021). */
+export const PLAN_B_SPORTS: readonly SportId[] = ["football"];
+
 export interface PlanContextV2 {
   weekStart: ISODate;
   fromDate: ISODate;
@@ -56,6 +59,8 @@ export interface GeneratePlanV2Input {
   context: PlanContextV2;
   existingSessions?: PlannedSession[];
   trainedDates?: ISODate[];
+  /** Deportes que necesitan compañero (catálogo): no sirven de plan B. */
+  partnerSports?: SportId[];
 }
 
 export interface GeneratePlanV2Result {
@@ -311,16 +316,25 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   const cap = Math.min(RULES.maxSessionMinutes, RULES.maxDailyMinutes);
   // Deportes válidos, sin repetir (se queda la primera aparición: es el orden de preferencia).
   const seen = new Set<SportId>();
-  const sports = input.sports
+  const validSports = input.sports
     .filter((s) => typeof s.sportId === "string" && s.sportId && Number.isFinite(s.typicalDurationMin) && Math.round(s.typicalDurationMin) >= 1)
     .filter((s) => !seen.has(s.sportId) && Boolean(seen.add(s.sportId)))
     .map((s) => ({ sportId: s.sportId, base: Math.min(cap, Math.round(s.typicalDurationMin)) }));
-  if (needed === 0 || sports.length === 0) return { sessions: [], shortBy: needed };
 
   const away = new Set(ctx.awayDates ?? []);
   const placeBound = new Set(ctx.placeBoundSports ?? []);
-  const canDo = (sportId: SportId, d: ISODate) =>
+  const canDoHere = (sportId: SportId, d: ISODate) =>
     !placeBound.has(sportId) || !away.has(d) || (ctx.awayAllowedSports?.[d] ?? []).includes(sportId);
+
+  // Plan B (ADR 0021): el fútbol solo va un día en que tu deporte preferido sin compañero también se puede hacer.
+  const needsPlanB = (sportId: SportId) => PLAN_B_SPORTS.includes(sportId);
+  const partner = new Set(input.partnerSports ?? []);
+  const planBCandidates = validSports.map((s) => s.sportId).filter((sp) => !needsPlanB(sp) && !partner.has(sp));
+  const planBOn = (d: ISODate): SportId | null => planBCandidates.find((sp) => canDoHere(sp, d)) ?? null;
+  const canDo = (sportId: SportId, d: ISODate) => canDoHere(sportId, d) && (!needsPlanB(sportId) || planBOn(d) !== null);
+  // Sin ningún plan B posible, el fútbol no entra a la rotación (ni como foco).
+  const sports = validSports.filter((s) => !needsPlanB(s.sportId) || planBCandidates.length > 0);
+  if (needed === 0 || sports.length === 0) return { sessions: [], shortBy: needed };
 
   const occupied = new Set([...existing.map((s) => s.date), ...trained]);
   const candidates = [...new Set(ctx.availableDates)]
@@ -399,6 +413,13 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     }
   }
 
+  // Plan B del fútbol: tu deporte preferido sin compañero que se pueda ese día, con su duración (sin "larga").
+  const altOf = (i: number): { sportId: SportId; durationMin: number } | null => {
+    if (!needsPlanB(assigned[i]!)) return null;
+    const sp = planBOn(days[i]!)!;
+    return { sportId: sp, durationMin: Math.max(1, Math.min(baseOf.get(sp)!, spikeCap(ctx.recentMaxMin?.[sp]))) };
+  };
+
   // 5. Razones (ADR 0021): solo lo que se decidió arriba, en orden día → deporte → intensidad → duración.
   const reasonsOf = (i: number): PlanReason[] => {
     const sportId = assigned[i]!;
@@ -406,11 +427,14 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     const others = [...covered, ...days.filter((_, j) => j !== i)];
     const glued = others.some((o) => o === addDays(d, -1) || o === addDays(d, 1));
     const out: PlanReason[] = [{ code: glued ? "available" : "spread" }];
-    if (!canDo(mix[i]!, d)) out.push({ code: "place", sportId });
+    if (!canDoHere(mix[i]!, d)) out.push({ code: "place", sportId });
+    else if (!canDo(mix[i]!, d)) out.push({ code: "no_plan_b", sportId });
     else if (sportId !== mix[i] && sportId !== focus) out.push({ code: "place_shift", sportId });
     else if (sports.length === 1) out.push({ code: "only_sport", sportId });
     else if (focus && sportId === focus) out.push({ code: "focus", sportId });
     else out.push({ code: "rotation", sportId });
+    const alt = altOf(i);
+    if (alt) out.push({ code: "plan_b", sportId: alt.sportId });
     out.push(purpose[i] === "quality" ? { code: "hard" } : purpose[i] === "recovery" ? { code: "recovery" } : { code: "moderate" });
     const typical = baseOf.get(sportId)!;
     if (purpose[i] === "long") out.push({ code: "long", typicalMin: typical, durationMin: duration[i]! });
@@ -426,6 +450,10 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     status: "pending",
     purpose: purpose[i]!,
     reasons: reasonsOf(i),
+    ...(() => {
+      const alt = altOf(i);
+      return alt ? { alt } : {};
+    })(),
   }));
   return { sessions, shortBy };
 }
@@ -471,4 +499,33 @@ function matchDays<P>(picks: P[], days: ISODate[], can: (p: P, d: ISODate) => bo
   };
   for (let i = 0; i < picks.length; i++) if (!tryAssign(i, new Set())) return null;
   return [...owner.entries()].map(([date, pick]) => ({ pick, date }));
+}
+
+/**
+ * Plan B de un deporte que lo necesita (fútbol) para un día, con las mismas reglas del motor (ADR 0021): tu deporte
+ * de mayor preferencia sin compañero que se pueda ese día, con su duración típica bajo el tope de 30 días.
+ * null si el deporte no necesita plan B o no hay ninguno posible ese día. Sirve para recalcularlo al mover una sesión.
+ */
+export function planBFor(
+  sportId: SportId,
+  date: ISODate,
+  input: Pick<GeneratePlanV2Input, "sports" | "partnerSports"> & { context: Pick<PlanContextV2, "awayDates" | "placeBoundSports" | "awayAllowedSports" | "recentMaxMin"> },
+): { sportId: SportId; durationMin: number } | null {
+  if (!PLAN_B_SPORTS.includes(sportId)) return null;
+  const ctx = input.context;
+  const cap = Math.min(RULES.maxSessionMinutes, RULES.maxDailyMinutes);
+  const partner = new Set(input.partnerSports ?? []);
+  const away = new Set(ctx.awayDates ?? []);
+  const placeBound = new Set(ctx.placeBoundSports ?? []);
+  const canDoHere = (sp: SportId) => !placeBound.has(sp) || !away.has(date) || (ctx.awayAllowedSports?.[date] ?? []).includes(sp);
+  const seen = new Set<SportId>();
+  for (const s of input.sports) {
+    if (typeof s.sportId !== "string" || !s.sportId || !Number.isFinite(s.typicalDurationMin) || Math.round(s.typicalDurationMin) < 1) continue;
+    if (seen.has(s.sportId)) continue;
+    seen.add(s.sportId);
+    if (PLAN_B_SPORTS.includes(s.sportId) || partner.has(s.sportId) || !canDoHere(s.sportId)) continue;
+    const base = Math.min(cap, Math.round(s.typicalDurationMin));
+    return { sportId: s.sportId, durationMin: Math.max(1, Math.min(base, spikeCap(ctx.recentMaxMin?.[s.sportId]))) };
+  }
+  return null;
 }

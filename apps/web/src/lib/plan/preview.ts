@@ -85,7 +85,14 @@ export function previewModel(demo: PreviewDemo): { model: TodayModel; today: str
       row("o1", "2026-11-30", sportId, 60, "done"),
       row("o2", "2026-12-02", "swimming", 42, "done"),
       row("o3", "2026-12-03", sportId, 45, "done"),
-      row("o4", TODAY, sportId, 60, "pending"),
+      // Fútbol: siempre con plan B (ADR 0021).
+      sportId === "football"
+        ? {
+            ...row("o4", TODAY, sportId, 90, "pending"),
+            alt: { sportId: "running", durationMin: 40 },
+            reasons: [{ code: "spread" }, { code: "focus", sportId }, { code: "plan_b", sportId: "running" }, { code: "moderate" }],
+          } satisfies PlanSessionRow
+        : row("o4", TODAY, sportId, 60, "pending"),
     ],
     // Trote con distancia (≈ 6 min/km) para que su lámina muestre ritmo y km.
     logs: [

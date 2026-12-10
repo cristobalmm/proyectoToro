@@ -37,12 +37,22 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
     }
   }, {});
   const [previewErrors, setPreviewErrors] = useState<CompleteState["errors"]>(undefined);
-  const swim = session.sportId === "swimming";
+  // Fútbol con plan B (ADR 0021): eliges qué hiciste; los campos y la validación siguen a ese deporte.
+  const options = session.alt
+    ? [
+        { sportId: session.sportId, name: sportName, durationMin: session.durationMin },
+        { sportId: session.alt.sportId, name: session.alt.sportName, durationMin: session.alt.durationMin },
+      ]
+    : null;
+  // Si el registro trae un deporte que no es ninguna opción (datos viejos), se parte del de la sesión.
+  const loggedSport = session.logged?.sportId ?? session.sportId;
+  const [doneSport, setDoneSport] = useState(options && !options.some((o) => o.sportId === loggedSport) ? session.sportId : loggedSport);
+  const swim = doneSport === "swimming";
   const [duration, setDuration] = useState(String(session.logged?.durationMin ?? session.durationMin));
   // Natación en metros; trote y trekking en km (ADR 0019).
-  const dField = distanceField(session.sportId);
+  const dField = distanceField(doneSport);
   const inKm = dField?.unit === "km";
-  const hiking = session.sportId === "hiking";
+  const hiking = doneSport === "hiking";
   const [distance, setDistance] = useState(
     session.logged?.distanceM ? (inKm ? String(session.logged.distanceM / 1000).replace(".", ",") : String(session.logged.distanceM)) : "",
   );
@@ -78,7 +88,7 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
   // Trote: ritmo por km mientras se escribe (calculado en el motor).
   const runKm = Number(distance.replace(",", "."));
   const runLive =
-    session.sportId === "running" && distance.trim() !== "" && Number.isFinite(runKm) ? runSpeed(runKm * 1000, Number(duration)) : null;
+    doneSport === "running" && distance.trim() !== "" && Number.isFinite(runKm) ? runSpeed(runKm * 1000, Number(duration)) : null;
   const needsIntensity = !swim || distance.trim() === "";
   const field = "mt-1 h-12 w-full rounded-xl border-[1.5px] bg-white px-3 text-lg";
 
@@ -99,9 +109,10 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
         action={(fd) => {
           if (preview) {
             // Vista previa: misma validación, pero se guarda solo en la pantalla.
-            const r = parseLogInput({ sportId: session.sportId, duration, distance, elevation, route, intensity });
+            const r = parseLogInput({ sportId: doneSport, duration, distance, elevation, route, intensity });
             if (!r.ok) return setPreviewErrors(r.errors);
             onPreviewSave({
+              sportId: doneSport,
               durationMin: r.value.durationMin,
               distanceM: r.value.distanceM,
               elevationM: r.value.elevationM,
@@ -120,11 +131,45 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
       >
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line" aria-hidden="true" />
         <h2 id="log-sheet-title" className="font-display text-[30px] font-extrabold leading-none">
-          Registrar {sportName.toLowerCase()}
+          Registrar {options ? `${sportName.toLowerCase()} o plan B` : sportName.toLowerCase()}
         </h2>
         <input type="hidden" name="sessionId" value={session.id} />
+        {options && <input type="hidden" name="sport" value={doneSport} />}
 
         <fieldset disabled={pending} className="mt-5 flex flex-col gap-4">
+          {options && (
+            <fieldset>
+              <legend className="text-[13px] font-semibold">¿Qué hiciste?</legend>
+              <div className="mt-1.5 grid grid-cols-2 gap-2">
+                {options.map((o) => (
+                  <label
+                    key={o.sportId}
+                    className={`flex min-h-12 cursor-pointer items-center gap-2 rounded-xl border-[1.5px] bg-white px-3 text-[15px] has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ink ${
+                      doneSport === o.sportId ? "border-ink font-semibold" : "border-line"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="done-sport"
+                      value={o.sportId}
+                      checked={doneSport === o.sportId}
+                      onChange={() => {
+                        // Al cambiar de deporte, los datos del otro ya no sirven: se parte de lo planificado.
+                        setDoneSport(o.sportId);
+                        setDuration(String(o.durationMin));
+                        setDistance("");
+                        setElevation("");
+                        setRoute("");
+                      }}
+                      className="size-4 accent-[var(--ink)]"
+                    />
+                    {o.name}
+                  </label>
+                ))}
+              </div>
+              <p className="mt-1 text-[13px] text-muted">Cualquiera de los dos cuenta para tu semana.</p>
+            </fieldset>
+          )}
           {hiking && (
             <div>
               <label htmlFor="log-route" className="text-[13px] font-semibold">
@@ -280,7 +325,7 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
                     />
                     <span className="font-display text-[26px] font-extrabold leading-none">{l.n}</span>
                     <span className="mt-1 text-[13px] font-semibold">{l.label}</span>
-                    <span className="mt-0.5 text-[11px] leading-tight text-muted">{l.help[session.sportId] ?? l.help.default}</span>
+                    <span className="mt-0.5 text-[11px] leading-tight text-muted">{l.help[doneSport] ?? l.help.default}</span>
                   </label>
                 ))}
               </div>

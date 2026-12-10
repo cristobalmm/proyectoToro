@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { parseLogInput } from "@/lib/plan/log-input";
+import { parseLogInput, doneSportOf } from "@/lib/plan/log-input";
 import { createClient } from "@/lib/supabase/server";
 
 export type CheckinStatus = "done" | "skipped" | "pending";
@@ -40,12 +40,15 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
   if (typeof sessionId !== "string" || !UUID.test(sessionId)) return { formError: "Solicitud inválida.", at };
 
   const supabase = await createClient();
-  // El deporte sale de la base (RLS: solo sesiones de sus planes), nunca del formulario.
-  const { data: session } = await supabase.from("planned_sessions").select("sport_id").eq("id", sessionId).maybeSingle();
+  // Los deportes posibles salen de la base (RLS: solo sesiones de sus planes): el de la sesión o su plan B
+  // (fútbol, ADR 0021). Del formulario solo se acepta elegir uno de esos dos.
+  const { data: session } = await supabase.from("planned_sessions").select("sport_id, alt_sport_id").eq("id", sessionId).maybeSingle();
   if (!session) return { formError: STALE, at };
+  const chosen = doneSportOf(session.sport_id as string, (session.alt_sport_id as string | null) ?? null, formData.get("sport"));
+  if (chosen === null) return { formError: STALE, at };
 
   const input = parseLogInput({
-    sportId: session.sport_id as string,
+    sportId: chosen,
     duration: formData.get("duration"),
     distance: formData.get("distance"),
     elevation: formData.get("elevation"),
@@ -62,11 +65,13 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
     ...(input.value.elevationM !== null ? { p_elevation: input.value.elevationM } : {}),
     ...(input.value.routeName !== null ? { p_route_name: input.value.routeName } : {}),
     p_intensity: input.value.intensity,
+    // Solo si hiciste el plan B: si no, la llamada es igual a la de antes.
+    ...(chosen !== session.sport_id ? { p_sport: chosen } : {}),
   });
   if (error) {
     console.error("[checkin] complete_session", error.code, error.message);
     // Errores de estado (la sesión cambió, incluso de deporte entre la lectura y el guardado) vs. de conexión.
-    if (/session (not found|was moved|is from a past week|is in the future)|invalid (route name|elevation|distance)/.test(error.message ?? "")) {
+    if (/session (not found|was moved|is from a past week|is in the future)|invalid (route name|elevation|distance|sport)/.test(error.message ?? "")) {
       revalidatePath("/");
       return { formError: STALE, at };
     }
@@ -77,3 +82,4 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
 }
 
 const STALE = "Esta sesión ya no se puede registrar: cambió el plan o la semana. Cierra y revisa tu plan actualizado.";
+

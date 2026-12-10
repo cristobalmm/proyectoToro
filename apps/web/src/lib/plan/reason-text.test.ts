@@ -49,6 +49,10 @@ describe("reasonText", () => {
       "33 min y no más: tu sesión más larga de los últimos 30 días fue de 30 min, y conviene no pasarla por más de 10%.",
     );
     expect(reasonText({ code: "place", sportId: "tennis" }, name)).toContain("tenis sí se puede");
+    expect(reasonText({ code: "plan_b", sportId: "swimming" }, name)).toBe(
+      "Va con plan B: el fútbol depende de juntar gente; si no se arma, natación cuenta igual para tu semana.",
+    );
+    expect(reasonText({ code: "no_plan_b", sportId: "tennis" }, name)).toContain("no tenía un plan B posible");
   });
 });
 
