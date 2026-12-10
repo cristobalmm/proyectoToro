@@ -220,6 +220,79 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 > **Decisión 4 (para revisión del dueño):** los MET de "suave/moderado" del fútbol (iguales), la fila "moderada" del
 > gimnasio (02052) y las bandas de pendiente y velocidad de arriba.
 
+## 7. Planificación explicable: por qué cada deporte en cada día (ADR 0021)
+
+> Borrador para revisión del dueño (10 dic 2026). Objetivo de la app: **trazabilidad y motivación para mejorar el
+> estado físico**. El motor debe poder decir por qué puso cada sesión, y cada razón debe ser algo que el motor
+> realmente hizo, con su fuente o marcada como criterio práctico.
+
+### 7.1 Lo que el motor ya decide hoy (razones que se pueden mostrar sin cambiar nada)
+| Decisión | Razón que vería el usuario | Base |
+|---|---|---|
+| El día | "Está en tus horarios y queda separado de tus otras sesiones" | F21 (3–5 días repartidos) |
+| El deporte | "Tu deporte foco" o "Turno de {deporte}: rotan tus otros deportes" | Decisión de producto (ADR 0017) |
+| Exigente | "Sesión exigente: como máximo 1 de cada 3, nunca dos seguidas" | F27, F28, F29 (criterio práctico) |
+| Suave | "Suave porque ayer fue exigente" | F27 (criterio práctico) |
+| Larga | "Tu sesión larga de la semana: un poco más que lo típico" | F21, F24 |
+| Duración acotada | "No más de 10% sobre tu sesión más larga de los últimos 30 días" | F24 (trote; precaución en el resto) |
+| Fuera de casa | "Ese día estás fuera y no hay {lugar}" | Tu calendario |
+
+### 7.2 Retomar un deporte que llevas tiempo sin hacer
+- El VO₂máx baja de forma significativa **entre 2 y 4 semanas** después de dejar de entrenar. [F44]
+- En personas que entrenaron hace poco, lo ganado en VO₂máx **se pierde por completo** con pausas de más de
+  4 semanas. [F45] Mujika y Padilla llaman "desentrenamiento de corto plazo" a menos de 4 semanas. [F46]
+- **Límite honesto:** son estudios de **dejar de entrenar del todo**. Si sigues haciendo otros deportes, parte
+  de la condición aeróbica general se mantiene; lo que se pierde es lo específico de ese deporte (técnica, músculos
+  que solo ese deporte usa). La app lo dirá así: "para no perder lo ganado en natación", no "estás perdiendo tu
+  condición".
+- **Propuesta:** si llevas **14 días o más** sin un deporte tuyo, el motor le da uno de los turnos que no son del
+  foco esa semana. Razón: "Llevas 16 días sin nadar: retómalo para no perder lo ganado".
+
+### 7.3 Variedad
+- En un ensayo aleatorizado con 121 estudiantes inactivos (6 semanas, fuerza 3 veces por semana), el grupo con
+  **ejercicios variados** asistió a más sesiones que el que repetía siempre los mismos (≈64% vs 51%). [F47]
+- Un estudio exploratorio de 2025 (en casa) apunta en la misma dirección: la variedad se asocia a más motivación
+  y disfrute. [F48]
+- Lo que **no** se puede decir: que alternar deportes **previene lesiones** en adultos. La evidencia en corredores
+  y triatletas es limitada y no muestra una diferencia clara. [F49]
+- **Propuesta:** con 2 o más sesiones nuevas y 2 o más deportes, la semana incluye al menos 2 deportes distintos.
+  Razón: "Para variar: la variedad ayuda a sostener el hábito".
+
+### 7.4 Equilibrio de músculos
+- La OMS recomienda, además de lo aeróbico, actividades de **fortalecimiento de todos los grupos musculares grandes
+  al menos 2 días por semana**. [F1]
+- Para fuerza, la ACSM recomienda ≥48 h antes de volver a entrenar el **mismo grupo muscular**. [F21]
+- Qué carga cada deporte, según §2 y §6.2: natación → sobre todo **tren superior** [F3, F4]; trote, trekking y
+  fútbol → sobre todo **piernas** [F34–F38]; tenis → **cuerpo completo** [F6–F8]; gimnasio y peso corporal →
+  **fortalecimiento** (los músculos dependen de los ejercicios).
+- **Límite honesto:** no encontré estudios que muestren que alternar deportes aeróbicos por zona del cuerpo mejore
+  la condición. Evitar la misma zona en días seguidos es un **criterio práctico** que extiende la regla de 48 h de la
+  fuerza; la app lo dirá así.
+- **Propuesta:**
+  1. Si tienes gimnasio o peso corporal entre tus deportes, el motor asegura **1 día de fortalecimiento** por
+     semana (decisión del dueño). Razón: "Fuerza 1 día esta semana; la OMS recomienda 2".
+  2. Al elegir entre deportes posibles para un día, prefiere uno que **no cargue la misma zona** que el día anterior.
+     Razón: "Ayer fueron piernas (trote): hoy tren superior".
+
+### 7.5 Progresión hacia tu meta
+- Aumentar **de forma gradual** tiempo, frecuencia e intensidad; para la condición cardiorrespiratoria, **3 a 5
+  días por semana**. [F21] El "10% semanal" no está respaldado [F22, F23]; sí el límite por sesión de +10% [F24].
+- **Propuesta:** cuando cumples tu meta de días **3 semanas seguidas**, la app **sugiere** (no impone) subir:
+  primero la duración típica de tu foco (+5 min, siempre bajo el tope de F24) y, si ya estás en 3 días, pasar a 4
+  (hasta 5, el máximo útil según F21). Razón en la sesión: "Subimos 5 min: cumpliste 3 semanas seguidas".
+
+### 7.6 Fútbol con plan B
+- Decisión del dueño (10 dic 2026): el fútbol depende de juntar gente, así que el motor nunca lo propone solo:
+  propone **"Fútbol o {plan B}"**. El plan B es tu deporte de mayor preferencia que no necesita compañero (si no
+  tienes ninguno, el motor no propone fútbol). Al registrar eliges cuál hiciste; cualquiera cuenta para la meta.
+  El tenis sigue como hoy.
+
+> **Decisiones del dueño (10 dic 2026):** retomar desde 14 días; con 2 sesiones, 1 del foco + 1 de otro deporte;
+> fortalecimiento **1 día** por semana (la OMS recomienda 2: la app lo dice); progresión +5 min y luego +1 día, como
+> sugerencia. Detalle en ADR 0021.
+
+---
+
 ## Fuentes
 
 - **[F1]** Bull FC et al. *World Health Organization 2020 guidelines on physical activity and sedentary behaviour.* Br J Sports Med 2020;54:1451–1462. https://pmc.ncbi.nlm.nih.gov/articles/PMC7719906/
@@ -265,3 +338,9 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 - **[F41]** Martín-Fuentes I, Oliva-Lozano JM, Muyor JM. *Electromyographic activity in deadlift exercise and its variants. A systematic review.* PLoS One 2020;15(2):e0229507. https://doi.org/10.1371/journal.pone.0229507
 - **[F42]** Lehman GJ, Buchan DD, Lundy A, Myers N, Nalborczyk A. *Variations in muscle activation levels during traditional latissimus dorsi weight training exercises: An experimental study.* Dyn Med 2004;3:4. https://doi.org/10.1186/1476-5918-3-4
 - **[F43]** Neto WK et al. *Barbell Hip Thrust, Muscular Activation and Performance: A Systematic Review.* J Sports Sci Med 2019;18(2):198–206. https://pmc.ncbi.nlm.nih.gov/articles/PMC6544005
+- **[F44]** Neufer PD. *The effect of detraining and reduced training on the physiological adaptations to aerobic exercise training.* Sports Med 1989;8(5):302–320. https://pubmed.ncbi.nlm.nih.gov/2692122/
+- **[F45]** Mujika I, Padilla S. *Cardiorespiratory and metabolic characteristics of detraining in humans.* Med Sci Sports Exerc 2001;33(3):413–421. https://pubmed.ncbi.nlm.nih.gov/11252068/
+- **[F46]** Mujika I, Padilla S. *Detraining: loss of training-induced physiological and performance adaptations. Part I: short term insufficient training stimulus.* Sports Med 2000;30(2):79–87. https://pubmed.ncbi.nlm.nih.gov/10966148/
+- **[F47]** Sylvester BD et al. *Variety support and exercise adherence behavior: experimental and mediating effects.* J Behav Med 2016;39(2):214–224. https://doi.org/10.1007/s10865-015-9688-4
+- **[F48]** *The impact of physical activity variety on physical activity participation* (estudio exploratorio). PLoS One 2025;20(5):e0323195. https://pmc.ncbi.nlm.nih.gov/articles/PMC12112371/
+- **[F49]** *An exploratory retrospective study on injury occurrence in triathletes and marathon runners* (revisa la evidencia limitada sobre entrenamiento cruzado y lesiones). Int J Sports Phys Ther 2025. https://ijspt.scholasticahq.com/article/144831
