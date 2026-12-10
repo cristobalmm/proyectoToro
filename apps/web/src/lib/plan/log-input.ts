@@ -176,3 +176,12 @@ export function loggedSummary(l: {
   }
   return parts.join(" · ");
 }
+
+/**
+ * Qué deporte se registra: el de la sesión si no se eligió nada; el plan B solo si la sesión lo tiene.
+ * null = se eligió un deporte que no corresponde (formulario viejo o manipulado).
+ */
+export function doneSportOf(sportId: string, altSportId: string | null, raw: FormDataEntryValue | null): string | null {
+  if (raw === null || raw === "" || raw === sportId) return sportId;
+  return altSportId !== null && raw === altSportId ? altSportId : null;
+}

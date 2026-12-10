@@ -74,7 +74,7 @@ export default async function Home({ searchParams }: Props) {
   const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes] = await Promise.all([
     supabase
       .from("weekly_plans")
-      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, edited_by_user)")
+      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
@@ -157,6 +157,7 @@ export default async function Home({ searchParams }: Props) {
         const reasons = parseReasons(s.reasons);
         return reasons ? { reasons } : {};
       })(),
+      ...(s.alt_sport_id && s.alt_duration_min ? { alt: { sportId: s.alt_sport_id as string, durationMin: s.alt_duration_min as number } } : {}),
       ...(s.edited_by_user ? { editedByUser: true } : {}),
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -182,6 +183,8 @@ export default async function Home({ searchParams }: Props) {
       .map((l) => [
         l.planned_session_id as string,
         {
+          // Lo que hiciste (con plan B puede ser otro deporte que el de la sesión).
+          sportId: l.sport_id,
           durationMin: l.duration_min,
           distanceM: l.distance_m,
           elevationM: l.elevation_gain_m,

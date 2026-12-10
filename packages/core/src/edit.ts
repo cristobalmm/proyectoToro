@@ -84,7 +84,12 @@ export function applyPlanEdit(sessions: PlannedSession[], edit: PlanEdit, ctx: E
   const merged = { ...original, ...changes };
   // Solo cambiar el estado (marcarla hecha u omitida) no la vuelve tuya: el motor la sigue manejando.
   const owned = (["date", "sportId", "durationMin", "intensity"] as const).some((k) => merged[k] !== original[k]);
-  const next = owned ? asEdited(merged) : merged;
+  let next = owned ? asEdited(merged) : merged;
+  // El plan B es del deporte de la sesión: si cambias el deporte, ya no corresponde (ADR 0021).
+  if (merged.sportId !== original.sportId && next.alt) {
+    const { alt: _alt, ...rest } = next;
+    next = rest;
+  }
   if (!inWeek(next.date)) return fail("outside_week");
   // No se cruza "hoy": lo pasado sigue en el pasado y lo de hoy en adelante, desde hoy.
   if ((original.date < ctx.today) !== (next.date < ctx.today)) return fail("crosses_today");

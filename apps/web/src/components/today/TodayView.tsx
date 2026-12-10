@@ -229,9 +229,10 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                 <h2 className="font-display text-[26px] font-bold">{s.title}</h2>
                 <p className="text-[13px] text-card-sub">{INTENSITY_LABEL[s.intensity]}</p>
               </div>
+              {s.planBLine && <p className="mt-0.5 text-sm font-semibold text-card-sub">{s.planBLine}</p>}
               <p className="mb-3.5 mt-1 text-sm text-card-text">
                 {s.status === "done"
-                  ? `Registrado: ${loggedSummary({ sportId: s.sportId, ...(s.logged ?? { durationMin: s.durationMin }) })}.`
+                  ? `Registrado: ${loggedSummary({ ...(s.logged ?? { durationMin: s.durationMin }), sportId: s.doneSportId })}.`
                   : s.status === "skipped"
                     ? "Quedó como no hecha."
                     : "Planificada para hoy."}

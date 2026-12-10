@@ -157,7 +157,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
       .lt("date", addDays(weekStart, 7)),
     admin
       .from("weekly_plans")
-      .select("id, created_at, target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose, reasons, edited_by_user)")
+      .select("id, created_at, target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
       .eq("user_id", userId)
       .eq("week_start", weekStart)
       .eq("is_current", true)
@@ -221,6 +221,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
       const reasons = parseReasons(s.reasons);
       return reasons && !s.edited_by_user ? { reasons } : {};
     })(),
+    ...(s.alt_sport_id && s.alt_duration_min ? { alt: { sportId: s.alt_sport_id as string, durationMin: s.alt_duration_min as number } } : {}),
     ...(s.edited_by_user ? { editedByUser: true } : {}),
   }));
 
@@ -255,6 +256,8 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
     targetDays: effectiveTargetDays(effectiveTargetDays(baseTargetDays, 0), targetDaysAdjust),
     focusSportId,
     sports,
+    // Deportes que necesitan compañero: no sirven de plan B del fútbol (ADR 0021).
+    partnerSports: catalog.filter((c) => c.requirements.includes("partner")).map((c) => c.sportId),
     context,
     trainedDates,
     // Para volver a armar el contexto si una edición cambia los registros (edit-flow).
@@ -271,6 +274,7 @@ export function regenerate(w: WeekState, kept: PlannedSession[], targetDays: num
   const { sessions: fresh, shortBy } = generatePlanV2({
     targetDays,
     sports: w.sports,
+    partnerSports: w.partnerSports,
     focusSportId: w.focusSportId,
     context: w.context,
     existingSessions: kept,
@@ -313,7 +317,7 @@ async function createPlanVersion(
 
   const sessions: PlannedSession[] = [...kept, ...fresh];
   // ¿Cambió algo desde hoy? (para que la nota no diga "reacomodé" si el plan quedó igual)
-  const key = (s: PlannedSession) => [s.date, s.sportId, s.durationMin, s.intensity, s.purpose ?? ""].join("|");
+  const key = (s: PlannedSession) => [s.date, s.sportId, s.durationMin, s.intensity, s.purpose ?? "", s.alt?.sportId ?? "", s.alt?.durationMin ?? ""].join("|");
   const before = w.currentSessions.filter((s) => s.status === "pending" && s.date >= today && !s.editedByUser).map(key).sort();
   const unchanged = before.join(";") === fresh.map(key).sort().join(";");
   // Si no se puede guardar, NO se guarda nada (el plan anterior sigue vigente): sería un bug del motor.

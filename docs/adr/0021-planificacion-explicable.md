@@ -44,7 +44,11 @@ la planificación antes que el gimnasio (pasos 4/5 y 5/5 de ADR 0019).
   Códigos: `spread`, `focus`, `rotation`, `only_sport`, `place` (solo si el deporte previsto no se podía hacer ese
   día), `hard`, `recovery`, `moderate`, `long`, `capped`. Las sesiones de planes anteriores dicen que no hay razones
   guardadas; nunca se reconstruyen.
-- **P3** fútbol con plan B (core + migración + registro).
+- **P3** fútbol con plan B (core + migración 0019 + registro). `PLAN_B_SPORTS = ["football"]`; plan B = tu deporte de
+  mayor preferencia sin compañero (`partnerSports` del catálogo) que se pueda ese día, con su duración típica bajo el
+  tope de 30 días (nunca "larga"). Sin plan B ese día, no hay fútbol ese día; sin ningún plan B, el fútbol sale de la
+  rotación (también como foco). Razón `plan_b`. Al editar, el plan B se conserva salvo que cambies el deporte. El
+  registro queda con el deporte que hiciste (métricas y energía correctas).
 - **P4** criterios nuevos en el motor, cada uno con tests y su razón.
 - Luego, gimnasio (ADR 0019, pasos 4/5 y 5/5).
 

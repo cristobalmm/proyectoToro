@@ -1,6 +1,6 @@
 import type { PlanReason } from "@coach/core";
 
-const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift"]);
+const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b"]);
 const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate"]);
 const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 600;
 
@@ -38,6 +38,10 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string): st
       return `Ese día estás fuera y tu deporte previsto necesita un lugar que no hay: ${name(r.sportId).toLocaleLowerCase("es-CL")} sí se puede.`;
     case "place_shift":
       return `${name(r.sportId)} quedó este día porque otro día estás fuera sin el lugar de tu deporte previsto, y el motor reacomodó la semana.`;
+    case "plan_b":
+      return `Va con plan B: el fútbol depende de juntar gente; si no se arma, ${name(r.sportId).toLocaleLowerCase("es-CL")} cuenta igual para tu semana.`;
+    case "no_plan_b":
+      return `Ese día el fútbol no tenía un plan B posible (sin compañero ni lugar especial), así que va ${name(r.sportId).toLocaleLowerCase("es-CL")}.`;
     case "hard":
       return "Exigente: como máximo 1 de cada 3 sesiones y nunca dos días seguidos.";
     case "recovery":

@@ -295,3 +295,32 @@ describe("razones del motor al editar (ADR 0021)", () => {
     expect(pruneNeighborReasons(reasons, D(6), [D(4)])).toEqual(reasons);
   });
 });
+
+describe("fútbol con plan B al editar (ADR 0021)", () => {
+  const football = state({
+    sports: [{ sportId: "football", typicalDurationMin: 90 }, { sportId: "swimming", typicalDurationMin: 45 }, { sportId: "running", typicalDurationMin: 40 }],
+    partnerSports: ["football"],
+    focusSportId: null,
+    calendar: { availableDates: datesOfWeek(MON), awayDates: [D(5)], placeBoundSports: ["swimming"] },
+    currentSessions: [
+      s(1, D(0), { status: "done" }),
+      s(2, D(4), { sportId: "football", durationMin: 90, alt: { sportId: "swimming", durationMin: 45 } }),
+      s(3, D(6)),
+    ],
+  });
+
+  it("cambiar solo la duración conserva el plan B", () => {
+    const r = save(planEdit(football, { kind: "update", sessionId: id(2), changes: { durationMin: 80 } }, [], PLAN));
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(2))!.alt).toEqual({ sportId: "swimming", durationMin: 45 });
+  });
+
+  it("moverla a un día fuera de casa sin piscina recalcula el plan B para ese día", () => {
+    const r = save(planEdit(football, { kind: "update", sessionId: id(2), changes: { date: D(5) } }, [], PLAN));
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(2))!.alt).toEqual({ sportId: "running", durationMin: 40 });
+  });
+
+  it("cambiarle el deporte quita el plan B", () => {
+    const r = save(planEdit(football, { kind: "update", sessionId: id(2), changes: { sportId: "running", durationMin: 40 } }, [], PLAN));
+    expect(r.rpc.sessions.find((x) => x.sourceId === id(2))).not.toHaveProperty("alt");
+  });
+});

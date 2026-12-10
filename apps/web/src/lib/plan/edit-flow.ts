@@ -8,6 +8,7 @@ import {
   effectiveTargetDays,
   generatePlanV2,
   nextTargetAdjust,
+  planBFor,
   plannedWeekLoad,
   unacceptedWarnings,
   validatePlanV2,
@@ -34,6 +35,8 @@ export type EditFlowState = {
   baseTargetDays: number;
   targetDaysAdjust: number;
   sports: { sportId: SportId; typicalDurationMin: number }[];
+  /** Deportes que necesitan compañero (no sirven de plan B). */
+  partnerSports?: SportId[];
   focusSportId: SportId | null;
   calendar: Parameters<typeof buildPlanContextV2>[0]["calendar"];
   logs: StoredLog[];
@@ -50,6 +53,7 @@ export type SessionPayload = {
   status: PlannedSession["status"];
   purpose?: PlannedSession["purpose"];
   reasons?: PlannedSession["reasons"];
+  alt?: PlannedSession["alt"];
   editedByUser?: true;
 } & Partial<LogDirective>;
 export type EditFlowResult =
@@ -167,6 +171,17 @@ export function planEdit(
     prevWeekSessions: w.prevWeekSessions,
   });
 
+  // Fútbol con plan B (ADR 0021): si moviste la sesión de día o la cambiaste a fútbol, el plan B se recalcula para
+  // ese día con las reglas del motor (o desaparece si ese día no hay ninguno posible).
+  if (applied.index !== null && original) {
+    const e = applied.sessions[applied.index]!;
+    if (e.date !== original.date || e.sportId !== original.sportId) {
+      const alt = planBFor(e.sportId, e.date, { sports: w.sports, partnerSports: w.partnerSports, context });
+      // Se modifica la misma sesión (no una copia): `directives` la usa como clave.
+      if (alt) e.alt = alt;
+      else delete e.alt;
+    }
+  }
   const edited = applied.index !== null ? applied.sessions[applied.index]! : null;
 
   // Al quitar una sesión, el motor no la vuelve a poner ese mismo día ("reubícala" la cambia de día).
@@ -184,6 +199,7 @@ export function planEdit(
       const r = generatePlanV2({
         targetDays,
         sports: w.sports,
+        partnerSports: w.partnerSports,
         focusSportId: w.focusSportId,
         context: genContext,
         existingSessions: kept,
@@ -245,6 +261,7 @@ export function planEdit(
         const reasons = touchedDays.length ? pruneNeighborReasons(s.reasons, s.date, touchedDays) : s.reasons;
         return reasons.length ? { reasons } : {};
       })(),
+      ...(s.alt ? { alt: s.alt } : {}),
       ...(s.editedByUser ? { editedByUser: true as const } : {}),
       ...(d ?? {}),
     };

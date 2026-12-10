@@ -118,6 +118,7 @@ export function DaySheet({
                   >
                     <span>
                       <span className="block font-semibold">{s.title}</span>
+                      {s.planBLine && <span className="block text-[13px] text-muted">{s.planBLine}</span>}
                       <span className="block text-[13px] text-muted">
                         {INTENSITY_LABEL[s.intensity]} · {STATUS_LABEL[s.status]}
                         {s.editedByUser ? " · editada por ti" : ""}
