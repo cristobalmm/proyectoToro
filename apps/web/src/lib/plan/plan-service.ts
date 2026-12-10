@@ -29,6 +29,7 @@ import { keptOnReplan, releasedNote, type StoredLog, type StoredSession } from "
 import { dateIn } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { parseReasons } from "./reason-text";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 type Trigger = "initial" | "setup_changed" | "calendar_changed" | "daily_adapt";
@@ -156,7 +157,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
       .lt("date", addDays(weekStart, 7)),
     admin
       .from("weekly_plans")
-      .select("id, created_at, target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose, edited_by_user)")
+      .select("id, created_at, target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, purpose, reasons, edited_by_user)")
       .eq("user_id", userId)
       .eq("week_start", weekStart)
       .eq("is_current", true)
@@ -215,6 +216,11 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
     intensity: s.intensity as PlannedSession["intensity"],
     status: s.status as PlannedSession["status"],
     ...(s.purpose ? { purpose: s.purpose as Purpose } : {}),
+    // Las razones del motor se conservan al replanificar las sesiones que se mantienen (ADR 0021).
+    ...(() => {
+      const reasons = parseReasons(s.reasons);
+      return reasons && !s.edited_by_user ? { reasons } : {};
+    })(),
     ...(s.edited_by_user ? { editedByUser: true } : {}),
   }));
 

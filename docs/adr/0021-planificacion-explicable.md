@@ -40,7 +40,10 @@ la planificación antes que el gimnasio (pasos 4/5 y 5/5 de ADR 0019).
 
 ## Pasos
 - **P1** este documento + investigación §7 (sin código).
-- **P2** razones visibles para lo que el motor ya hace (core + migración `reasons` + "¿Por qué este día?").
+- **P2** razones visibles para lo que el motor ya hace (core + migración 0018 `reasons` + "¿Por qué esta sesión?").
+  Códigos: `spread`, `focus`, `rotation`, `only_sport`, `place` (solo si el deporte previsto no se podía hacer ese
+  día), `hard`, `recovery`, `moderate`, `long`, `capped`. Las sesiones de planes anteriores dicen que no hay razones
+  guardadas; nunca se reconstruyen.
 - **P3** fútbol con plan B (core + migración + registro).
 - **P4** criterios nuevos en el motor, cada uno con tests y su razón.
 - Luego, gimnasio (ADR 0019, pasos 4/5 y 5/5).

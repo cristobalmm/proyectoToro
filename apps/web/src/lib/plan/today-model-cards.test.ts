@@ -87,3 +87,22 @@ describe("routeSuggestions", () => {
     expect(s[0]).toBe("Cerro 25");
   });
 });
+
+describe("¿Por qué esta sesión? (ADR 0021)", () => {
+  const build = (extra: Partial<PlanSessionRow>) =>
+    buildTodayModel({
+      weekStart: WEEK,
+      today: TODAY,
+      sessions: [{ ...row("w", "2026-12-10", "pending", { sportId: "tennis" }), ...extra }],
+      logs: [] as SessionLog[],
+      sportNames: { tennis: "Tenis" },
+      targetDays: 3,
+    }).sessionsByDay["2026-12-10"]![0]!.why;
+
+  it("con razones: las traduce", () => {
+    expect(build({ reasons: [{ code: "rotation", sportId: "tennis" }] })).toEqual(["Turno de tenis: tus otros deportes se van turnando."]);
+  });
+  it("sin razones: dice que el plan es anterior, no inventa", () => {
+    expect(build({})[0]).toContain("plan anterior a las explicaciones");
+  });
+});

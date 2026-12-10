@@ -1,5 +1,6 @@
 import type { DayAdjustment } from "./day-adjust";
 import { metricSlides, type MetricSlide } from "./metric-slides";
+import { whyLines } from "./reason-text";
 import { cardView, type CardView } from "./post-session-text";
 import {
   cleanRouteName,
@@ -58,6 +59,8 @@ export type SessionView = {
   date: string;
   /** La editaste tú (ADR 0018): el motor la conserva. */
   editedByUser: boolean;
+  /** "¿Por qué esta sesión?" (ADR 0021): líneas listas para mostrar, honestas también cuando no hay razones. */
+  why: string[];
   sportId: string;
   sportName: string;
   title: string;
@@ -162,6 +165,7 @@ export function buildTodayModel(input: {
     id: s.id,
     date: s.date,
     editedByUser: s.editedByUser === true,
+    why: whyLines(s.reasons, s.editedByUser === true, name),
     sportId: s.sportId,
     sportName: name(s.sportId),
     title: `${name(s.sportId)}, ${s.durationMin} min`,

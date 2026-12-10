@@ -1,6 +1,7 @@
 // Flujo de edición del plan (ADR 0017 §5, ADR 0018), puro: recibe la semana ya leída y devuelve qué guardar.
 // plan-edit.ts hace la lectura y la escritura (edit_week_plan).
 import {
+  addDays,
   alternativeFor,
   applyPlanEdit,
   buildPlanContextV2,
@@ -12,6 +13,7 @@ import {
   validatePlanV2,
   type PlanCheck,
   type PlanEdit,
+  type PlanReason,
   type PlannedSession,
   type SessionChanges,
   type SessionLog,
@@ -47,6 +49,7 @@ export type SessionPayload = {
   intensity: PlannedSession["intensity"];
   status: PlannedSession["status"];
   purpose?: PlannedSession["purpose"];
+  reasons?: PlannedSession["reasons"];
   editedByUser?: true;
 } & Partial<LogDirective>;
 export type EditFlowResult =
@@ -222,6 +225,10 @@ export function planEdit(
     };
   }
 
+  // Sin rearmar, las sesiones del motor vecinas al día editado (el de antes y el nuevo) conservan razones que
+  // dependían de sus vecinos ("separado", "exigente", "suave porque viene después de una exigente"): ya no
+  // necesariamente son ciertas, así que se quitan. Las demás siguen describiendo lo que decidió el motor.
+  const touchedDays = regenerated ? [] : [original?.date, edited?.date].filter((d): d is string => Boolean(d));
   const payload: SessionPayload[] = sessions.map((s) => {
     const sourceId = (s as Partial<StoredSession>).sourceId;
     const d = directives.get(s);
@@ -233,6 +240,11 @@ export function planEdit(
       intensity: s.intensity,
       status: s.status,
       ...(s.purpose ? { purpose: s.purpose } : {}),
+      ...(() => {
+        if (!s.reasons || s.editedByUser) return {};
+        const reasons = touchedDays.length ? pruneNeighborReasons(s.reasons, s.date, touchedDays) : s.reasons;
+        return reasons.length ? { reasons } : {};
+      })(),
       ...(s.editedByUser ? { editedByUser: true as const } : {}),
       ...(d ?? {}),
     };
@@ -265,4 +277,11 @@ function editRationale(targetDays: number, regenerated: boolean, shortBy: number
     parts.push(`Con los horarios que quedan esta semana ${lacking === 1 ? "no cabe 1 día" : `no caben ${days(lacking)}`} de tu meta.`);
   }
   return parts.join(" ");
+}
+
+const NEIGHBOR_CODES = new Set(["spread", "available", "hard", "recovery"]);
+/** Quita las razones que dependen de los días vecinos si la sesión está el mismo día o al lado de un día editado. */
+export function pruneNeighborReasons(reasons: PlanReason[], date: string, touchedDays: string[]): PlanReason[] {
+  const near = touchedDays.some((d) => d === date || addDays(d, -1) === date || addDays(d, 1) === date);
+  return near ? reasons.filter((r) => !NEIGHBOR_CODES.has(r.code)) : reasons;
 }

@@ -25,8 +25,10 @@ const pastOf = (sportId: string): SessionLog[] =>
     log(d, sportId, 45 + (i % 3) * 15, sportId === "running" ? (45 + (i % 3) * 15) * 160 : undefined, i % 3 === 2 ? "hard" : "moderate"),
   );
 
+/** Sesión de ejemplo con razones del motor (ADR 0021), para ver "¿Por qué esta sesión?" sin Supabase. */
 const row = (id: string, date: string, sportId: string, durationMin: number, status: PlanSessionRow["status"]): PlanSessionRow => ({
   id, date, sportId, durationMin, intensity: "moderate", status,
+  reasons: [{ code: "spread" }, { code: "moderate" }],
 });
 const log = (date: string, sportId: string, durationMin: number, distanceM?: number, intensity?: SessionLog["intensity"]): SessionLog => ({
   date, sportId, durationMin, distanceM, intensity, source: "tap",

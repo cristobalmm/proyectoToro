@@ -18,7 +18,7 @@ export type EditResult =
 
 /** Una sesión editada es tuya y pierde `purpose`: ese campo describe la intención del motor (ADR 0018 §6). */
 function asEdited(s: PlannedSession): PlannedSession {
-  const { purpose: _purpose, ...rest } = s;
+  const { purpose: _purpose, reasons: _reasons, ...rest } = s;
   return { ...rest, editedByUser: true };
 }
 

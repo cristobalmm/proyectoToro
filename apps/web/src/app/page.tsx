@@ -18,6 +18,7 @@ import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
+import { parseReasons } from "@/lib/plan/reason-text";
 import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -73,7 +74,7 @@ export default async function Home({ searchParams }: Props) {
   const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes] = await Promise.all([
     supabase
       .from("weekly_plans")
-      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, edited_by_user)")
+      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, edited_by_user)")
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
@@ -152,6 +153,10 @@ export default async function Home({ searchParams }: Props) {
       durationMin: s.duration_min as number,
       intensity: s.intensity as PlanSessionRow["intensity"],
       status: s.status as PlanSessionRow["status"],
+      ...(() => {
+        const reasons = parseReasons(s.reasons);
+        return reasons ? { reasons } : {};
+      })(),
       ...(s.edited_by_user ? { editedByUser: true } : {}),
     }))
     .sort((a, b) => a.date.localeCompare(b.date));

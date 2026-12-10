@@ -1,7 +1,7 @@
 import { addDays, datesOfWeek, isIsoDate, weekdayOf } from "./dates";
 import { isValidLog } from "./metrics";
 import { INTENSITY_RPE, RULES } from "./rules";
-import type { ISODate, Intensity, PlannedSession, Purpose, SessionLog, SessionStatus, SportId } from "./types";
+import type { ISODate, Intensity, PlanReason, PlannedSession, Purpose, SessionLog, SessionStatus, SportId } from "./types";
 
 /**
  * Motor de planes v2 (ADR 0017). Puro: sin I/O.
@@ -399,6 +399,25 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     }
   }
 
+  // 5. Razones (ADR 0021): solo lo que se decidió arriba, en orden día → deporte → intensidad → duración.
+  const reasonsOf = (i: number): PlanReason[] => {
+    const sportId = assigned[i]!;
+    const d = days[i]!;
+    const others = [...covered, ...days.filter((_, j) => j !== i)];
+    const glued = others.some((o) => o === addDays(d, -1) || o === addDays(d, 1));
+    const out: PlanReason[] = [{ code: glued ? "available" : "spread" }];
+    if (!canDo(mix[i]!, d)) out.push({ code: "place", sportId });
+    else if (sportId !== mix[i] && sportId !== focus) out.push({ code: "place_shift", sportId });
+    else if (sports.length === 1) out.push({ code: "only_sport", sportId });
+    else if (focus && sportId === focus) out.push({ code: "focus", sportId });
+    else out.push({ code: "rotation", sportId });
+    out.push(purpose[i] === "quality" ? { code: "hard" } : purpose[i] === "recovery" ? { code: "recovery" } : { code: "moderate" });
+    const typical = baseOf.get(sportId)!;
+    if (purpose[i] === "long") out.push({ code: "long", typicalMin: typical, durationMin: duration[i]! });
+    else if (duration[i]! < typical) out.push({ code: "capped", recentMaxMin: ctx.recentMaxMin![sportId]!, durationMin: duration[i]! });
+    return out;
+  };
+
   const sessions: PlannedSession[] = days.map((date, i) => ({
     date,
     sportId: assigned[i]!,
@@ -406,6 +425,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     intensity: intensity[i]!,
     status: "pending",
     purpose: purpose[i]!,
+    reasons: reasonsOf(i),
   }));
   return { sessions, shortBy };
 }

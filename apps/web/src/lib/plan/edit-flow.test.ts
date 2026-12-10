@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, datesOfWeek } from "@coach/core";
-import { keptOnReplan, planEdit, REARRANGED_ON_EDIT, releasedNote, showsPlanNote, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
+import { keptOnReplan, planEdit, pruneNeighborReasons, REARRANGED_ON_EDIT, releasedNote, showsPlanNote, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
 
 // Semana: lunes 7 … domingo 13 de diciembre de 2026. Hoy: miércoles 9.
 const MON = "2026-12-07";
@@ -263,5 +263,35 @@ describe("notas del plan en Hoy", () => {
   it("lo que reacomoda una edición empieza con la nota que reconoce Hoy", () => {
     const r = save(planEdit(state(), { kind: "remove", sessionId: id(3), mode: "relocate" }, [], PLAN));
     expect(showsPlanNote("user_edit", r.rpc.rationale)).toBe(true);
+  });
+});
+
+describe("razones del motor al editar (ADR 0021)", () => {
+  const R = (code: "spread" | "hard" | "recovery" | "moderate") => ({ code }) as const;
+  const withReasons = state({
+    currentSessions: [
+      s(1, D(0), { status: "done" }),
+      s(2, D(4), { intensity: "hard", purpose: "quality", reasons: [R("spread"), { code: "focus", sportId: "swimming" }, R("hard")] }),
+      s(3, D(5), { intensity: "easy", purpose: "recovery", reasons: [R("spread"), { code: "focus", sportId: "swimming" }, R("recovery")] }),
+    ],
+  });
+
+  it("las sesiones del motor que no tocas conservan sus razones; la editada las pierde", () => {
+    const r = save(planEdit(withReasons, { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
+    const sat = r.rpc.sessions.find((x) => x.sourceId === id(3))!;
+    expect(sat).not.toHaveProperty("reasons");
+    expect(sat.editedByUser).toBe(true);
+  });
+
+  it("al bajar la exigente del viernes, el sábado pierde 'suave porque viene después de una exigente'", () => {
+    const r = save(planEdit(withReasons, { kind: "update", sessionId: id(2), changes: { intensity: "moderate" } }, [], PLAN));
+    const sat = r.rpc.sessions.find((x) => x.sourceId === id(3))!;
+    expect(sat.reasons).toEqual([{ code: "focus", sportId: "swimming" }]);
+  });
+
+  it("pruneNeighborReasons solo toca el mismo día o los vecinos", () => {
+    const reasons = [R("spread"), { code: "rotation", sportId: "tennis" } as const, R("recovery")];
+    expect(pruneNeighborReasons(reasons, D(5), [D(4)])).toEqual([{ code: "rotation", sportId: "tennis" }]);
+    expect(pruneNeighborReasons(reasons, D(6), [D(4)])).toEqual(reasons);
   });
 });

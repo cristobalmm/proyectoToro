@@ -212,6 +212,19 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
               </p>
             )}
             {!isAdd && session.editedByUser && <p className="mt-1.5 text-sm text-muted">La editaste tú: el motor la conserva tal cual.</p>}
+            {/* Por qué el motor la puso (ADR 0021): solo lo que realmente decidió, o la verdad de por qué no hay razones. */}
+            {!isAdd && !session.editedByUser && session.why.length > 0 && (
+              <details className="mt-3 rounded-xl border-[1.5px] border-line bg-white px-4 py-3">
+                <summary className="cursor-pointer rounded text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+                  ¿Por qué esta sesión?
+                </summary>
+                <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-[1.4] text-muted">
+                  {session.why.map((line, i) => (
+                    <li key={i}>{line}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
 
             <fieldset className="mt-4 flex flex-col gap-3" disabled={pending}>
               <legend className="sr-only">Datos de la sesión</legend>
