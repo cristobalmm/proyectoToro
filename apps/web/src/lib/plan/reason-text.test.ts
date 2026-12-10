@@ -13,6 +13,9 @@ describe("parseReasons", () => {
         { code: "hard" },
         { code: "long", typicalMin: 45, durationMin: 56 },
         { code: "capped", recentMaxMin: 30, durationMin: 33 },
+        { code: "resume", sportId: "swimming", days: 20 },
+        { code: "resume", sportId: "swimming", days: 3 },
+        { code: "zone" },
         { code: "inventada" },
         { code: "focus" },
         { code: "long", typicalMin: "45", durationMin: 56 },
@@ -25,6 +28,8 @@ describe("parseReasons", () => {
       { code: "hard" },
       { code: "long", typicalMin: 45, durationMin: 56 },
       { code: "capped", recentMaxMin: 30, durationMin: 33 },
+      { code: "resume", sportId: "swimming", days: 20 },
+      { code: "zone" },
     ]);
   });
   it("sin lista o sin nada válido = null", () => {
@@ -53,6 +58,12 @@ describe("reasonText", () => {
       "Va con plan B: el fútbol depende de juntar gente; si no se arma, natación cuenta igual para tu semana.",
     );
     expect(reasonText({ code: "no_plan_b", sportId: "tennis" }, name)).toContain("no tenía un plan B posible");
+    expect(reasonText({ code: "resume", sportId: "swimming", days: 20 }, name)).toBe(
+      "Al armar la semana llevabas 20 días sin natación: este turno es para retomar ese deporte y no perder lo ganado en él (técnica y músculos propios).",
+    );
+    expect(reasonText({ code: "strength", sportId: "tennis" }, name)).toBe("Tenis para tener 1 día de fuerza esta semana (la OMS recomienda 2).");
+    expect(reasonText({ code: "variety", sportId: "tennis" }, name)).toBe("Turno de tenis para variar: la variedad ayuda a sostener el hábito.");
+    expect(reasonText({ code: "zone" }, name)).toContain("criterio práctico");
   });
 });
 

@@ -125,6 +125,14 @@ export type PlanReason =
   | { code: "place_shift"; sportId: SportId }
   /** El deporte previsto (fútbol) no tenía plan B posible ese día: va este otro. */
   | { code: "no_plan_b"; sportId: SportId }
+  /** Llevas `days` días sin este deporte (≥14): retómalo para no perder lo ganado (F44–F46). */
+  | { code: "resume"; sportId: SportId; days: number }
+  /** Fortalecimiento 1 día por semana (decisión del dueño; la OMS recomienda 2, F1). */
+  | { code: "strength"; sportId: SportId }
+  /** Con 2 sesiones nuevas, una es de otro deporte: la variedad ayuda a sostener el hábito (F47, F48). */
+  | { code: "variety"; sportId: SportId }
+  /** Se cambió el orden de la semana para no cargar la misma zona del cuerpo dos días seguidos (criterio práctico). */
+  | { code: "zone" }
   /** Deporte difícil de coordinar (fútbol): va con un plan B que no necesita compañero. */
   | { code: "plan_b"; sportId: SportId }
   | { code: "hard" }

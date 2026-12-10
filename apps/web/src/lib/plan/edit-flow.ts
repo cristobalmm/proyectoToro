@@ -37,6 +37,8 @@ export type EditFlowState = {
   sports: { sportId: SportId; typicalDurationMin: number }[];
   /** Deportes que necesitan compañero (no sirven de plan B). */
   partnerSports?: SportId[];
+  /** Última vez de cada deporte (retomar, ADR 0021). */
+  lastDoneBySport?: Record<string, string>;
   focusSportId: SportId | null;
   calendar: Parameters<typeof buildPlanContextV2>[0]["calendar"];
   logs: StoredLog[];
@@ -200,6 +202,7 @@ export function planEdit(
         targetDays,
         sports: w.sports,
         partnerSports: w.partnerSports,
+        lastDoneBySport: w.lastDoneBySport,
         focusSportId: w.focusSportId,
         context: genContext,
         existingSessions: kept,

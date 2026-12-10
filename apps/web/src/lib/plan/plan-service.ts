@@ -188,6 +188,24 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
       .order("id"),
   ]);
   for (const r of [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
+  // Última vez de cada deporte tuyo, sin límite de fecha (retomar desde 14 días, ADR 0021): una consulta por deporte,
+  // exacta y liviana (índice por usuario y fecha). No es crítico: si falla, el motor no propone retomar ese deporte.
+  const lastDoneBySport: Record<string, string> = {};
+  await Promise.all(
+    (sportsRes.data ?? []).map(async (s) => {
+      const { data, error } = await admin
+        .from("session_logs")
+        .select("date")
+        .eq("user_id", userId)
+        .eq("sport_id", s.sport_id)
+        .lte("date", today)
+        .order("date", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) console.error("[plan] última vez", s.sport_id, error);
+      else if (data) lastDoneBySport[s.sport_id as string] = data.date as string;
+    }),
+  );
 
   const baseTargetDays: number = profileRes.data!.target_days_per_week ?? 3;
   // Ajuste de esta semana (quitar "un día menos" / agregar extra, ADR 0018 §4). La meta del perfil no cambia.
@@ -258,6 +276,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
     sports,
     // Deportes que necesitan compañero: no sirven de plan B del fútbol (ADR 0021).
     partnerSports: catalog.filter((c) => c.requirements.includes("partner")).map((c) => c.sportId),
+    lastDoneBySport,
     context,
     trainedDates,
     // Para volver a armar el contexto si una edición cambia los registros (edit-flow).
@@ -275,6 +294,7 @@ export function regenerate(w: WeekState, kept: PlannedSession[], targetDays: num
     targetDays,
     sports: w.sports,
     partnerSports: w.partnerSports,
+    lastDoneBySport: w.lastDoneBySport,
     focusSportId: w.focusSportId,
     context: w.context,
     existingSessions: kept,
