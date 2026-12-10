@@ -867,12 +867,13 @@ describe("generatePlanV2 — propiedad: lo generado nunca agrega bloqueos ni adv
       const hardTotal = counting.filter((s) => s.intensity === "hard").length;
       if (fresh.some((s) => s.intensity === "hard") && hardTotal > Math.floor(counting.length / 3)) fail("demasiadas exigentes", { fresh });
 
-      // Foco: sin días fuera de casa que obliguen a reasignar, recibe k − floor(k/3) sesiones.
+      // Foco: sin días fuera de casa que obliguen a reasignar, recibe k − floor(k/3) sesiones; con 2 sesiones,
+      // 1 y 1 (variedad, ADR 0021). La zona solo reordena: no cambia cuántas recibe cada deporte.
       const focusOk = sports.some((s) => s.sportId === focusSportId) && new Set(sports.map((s) => s.sportId)).size > 1;
       if (focusOk && awayDates.length === 0) {
         const k = fresh.length;
         const got = fresh.filter((s) => s.sportId === focusSportId).length;
-        if (got !== k - Math.floor(k / 3)) fail("reparto del foco", { got, k, fresh });
+        if (got !== (k === 2 ? 1 : k - Math.floor(k / 3))) fail("reparto del foco", { got, k, fresh });
       }
     }
 

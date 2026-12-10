@@ -1,7 +1,7 @@
 import type { PlanReason } from "@coach/core";
 
-const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b"]);
-const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate"]);
+const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety"]);
+const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone"]);
 const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 600;
 
 /** Lee las razones guardadas (jsonb): descarta lo que no reconoce en vez de mostrar algo inventado. */
@@ -14,6 +14,8 @@ export function parseReasons(raw: unknown): PlanReason[] | null {
     if (typeof x.code !== "string") continue;
     if (PLAIN_CODES.has(x.code)) out.push({ code: x.code } as PlanReason);
     else if (SPORT_CODES.has(x.code) && typeof x.sportId === "string" && x.sportId) out.push({ code: x.code, sportId: x.sportId } as PlanReason);
+    else if (x.code === "resume" && typeof x.sportId === "string" && x.sportId && Number.isInteger(x.days) && (x.days as number) >= 14 && (x.days as number) <= 3650)
+      out.push({ code: "resume", sportId: x.sportId, days: x.days as number });
     else if (x.code === "long" && isPosInt(x.typicalMin) && isPosInt(x.durationMin)) out.push({ code: "long", typicalMin: x.typicalMin, durationMin: x.durationMin });
     else if (x.code === "capped" && isPosInt(x.recentMaxMin) && isPosInt(x.durationMin))
       out.push({ code: "capped", recentMaxMin: x.recentMaxMin, durationMin: x.durationMin });
@@ -42,6 +44,14 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string): st
       return `Va con plan B: el fútbol depende de juntar gente; si no se arma, ${name(r.sportId).toLocaleLowerCase("es-CL")} cuenta igual para tu semana.`;
     case "no_plan_b":
       return `Ese día el fútbol no tenía un plan B posible (sin compañero ni lugar especial), así que va ${name(r.sportId).toLocaleLowerCase("es-CL")}.`;
+    case "resume":
+      return `Al armar la semana llevabas ${r.days} días sin ${name(r.sportId).toLocaleLowerCase("es-CL")}: este turno es para retomar ese deporte y no perder lo ganado en él (técnica y músculos propios).`;
+    case "strength":
+      return `${name(r.sportId)} para tener 1 día de fuerza esta semana (la OMS recomienda 2).`;
+    case "variety":
+      return `Turno de ${name(r.sportId).toLocaleLowerCase("es-CL")} para variar: la variedad ayuda a sostener el hábito.`;
+    case "zone":
+      return "Reordenamos la semana para repetir menos la misma zona (piernas o tren superior) en días seguidos. Es un criterio práctico, no una regla con estudios.";
     case "hard":
       return "Exigente: como máximo 1 de cada 3 sesiones y nunca dos días seguidos.";
     case "recovery":

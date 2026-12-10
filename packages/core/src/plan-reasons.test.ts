@@ -95,8 +95,9 @@ describe("generatePlanV2 — razones (ADR 0021 P2)", () => {
   });
 
   describe("foco con 3 sesiones", () => {
-    // Disponible lunes, martes y jueves → días lunes, jueves, martes (ordenados: L, M, J).
-    // Mezcla: foco, foco, otro. Exigente el lunes (foco); el martes es recuperación.
+    // Disponible lunes, martes y jueves → días L, M, J. Mezcla por defecto: foco, foco, otro (natación lunes y
+    // martes = tren superior dos días seguidos). La zona (ADR 0021) la cambia a natación, tenis, natación.
+    // Exigente el lunes (foco); el martes es recuperación.
     const { sessions } = gen({ focusSportId: "swimming", context: { availableDates: [D(0), D(1), D(3)] } });
 
     it("explica la exigente del foco con el orden y forma exactos", () => {
@@ -107,14 +108,14 @@ describe("generatePlanV2 — razones (ADR 0021 P2)", () => {
 
     it("explica la sesión de recuperación tras la exigente", () => {
       const tue = byDate(sessions, D(1));
-      expect(tue).toMatchObject({ sportId: "swimming", intensity: "easy", purpose: "recovery" });
-      expect(reasonsOf(tue)).toEqual([{ code: "available" }, { code: "focus", sportId: "swimming" }, { code: "recovery" }]);
+      expect(tue).toMatchObject({ sportId: "tennis", intensity: "easy", purpose: "recovery" });
+      expect(reasonsOf(tue)).toEqual([{ code: "available" }, { code: "rotation", sportId: "tennis" }, { code: "zone" }, { code: "recovery" }]);
     });
 
-    it("la tercera sesión es del otro deporte por rotación, moderada", () => {
+    it("el jueves vuelve el foco: la zona movió la natación para no repetir tren superior", () => {
       const thu = byDate(sessions, D(3));
-      expect(thu.sportId).toBe("tennis");
-      expect(reasonsOf(thu)).toEqual([{ code: "spread" }, { code: "rotation", sportId: "tennis" }, { code: "moderate" }]);
+      expect(thu.sportId).toBe("swimming");
+      expect(reasonsOf(thu)).toEqual([{ code: "spread" }, { code: "focus", sportId: "swimming" }, { code: "zone" }, { code: "moderate" }]);
     });
 
     it("2 sesiones con razón focus y 1 con rotation", () => {
@@ -176,37 +177,34 @@ describe("generatePlanV2 — razones (ADR 0021 P2)", () => {
   });
 
   describe("lugar (fuera de casa)", () => {
-    // Días: lunes y domingo; la mezcla pide natación ambos días, pero el domingo estás fuera y la piscina
-    // no está disponible: el motor cambia a tenis.
-    const { sessions } = gen({
-      targetDays: 2,
-      focusSportId: "swimming",
-      context: { awayDates: [D(6)], placeBoundSports: ["swimming"] },
-    });
+    // Días: lunes, jueves y domingo; la mezcla pide natación, natación, tenis, pero el lunes estás fuera y la
+    // piscina no está disponible: el motor reacomoda (tenis el lunes, natación el domingo).
+    const LUGAR = { targetDays: 3, focusSportId: "swimming" } as const;
+    const DAYS3 = [D(0), D(3), D(6)];
+    const { sessions } = gen({ ...LUGAR, context: { availableDates: DAYS3, awayDates: [D(0)], placeBoundSports: ["swimming"] } });
 
     it("la sesión que cambió de deporte por el lugar tiene razón place", () => {
-      const sun = byDate(sessions, D(6));
-      expect(sun.sportId).toBe("tennis");
-      expect(reasonsOf(sun)).toEqual([{ code: "spread" }, { code: "place", sportId: "tennis" }, { code: "moderate" }]);
+      const mon = byDate(sessions, D(0));
+      expect(mon.sportId).toBe("tennis");
+      expect(reasonsOf(mon)[1]).toEqual({ code: "place", sportId: "tennis" });
     });
 
     it("la sesión que no cambió mantiene su razón de foco", () => {
-      const mon = byDate(sessions, D(0));
-      expect(mon.sportId).toBe("swimming");
-      expect(reasonsOf(mon)[1]).toEqual({ code: "focus", sportId: "swimming" });
+      const thu = byDate(sessions, D(3));
+      expect(thu.sportId).toBe("swimming");
+      expect(reasonsOf(thu)[1]).toEqual({ code: "focus", sportId: "swimming" });
     });
 
     it("si el deporte se puede hacer fuera (awayAllowedSports), no hay razón place", () => {
       const r = gen({
-        targetDays: 2,
-        focusSportId: "swimming",
-        context: { awayDates: [D(6)], placeBoundSports: ["swimming"], awayAllowedSports: { [D(6)]: ["swimming"] } },
+        ...LUGAR,
+        context: { availableDates: DAYS3, awayDates: [D(0)], placeBoundSports: ["swimming"], awayAllowedSports: { [D(0)]: ["swimming"] } },
       });
-      for (const s of r.sessions) expect(reasonsOf(s)[1]).toEqual({ code: "focus", sportId: "swimming" });
+      for (const s of r.sessions) expect(reasonsOf(s)[1]!.code).not.toBe("place");
     });
 
     it("estar fuera con un deporte que no necesita lugar no genera razón place", () => {
-      const r = gen({ targetDays: 2, focusSportId: "swimming", context: { awayDates: [D(6)], placeBoundSports: ["tennis"] } });
+      const r = gen({ ...LUGAR, context: { availableDates: DAYS3, awayDates: [D(0)], placeBoundSports: ["tennis"] } });
       for (const s of r.sessions) expect(reasonsOf(s)[1]!.code).not.toBe("place");
     });
   });

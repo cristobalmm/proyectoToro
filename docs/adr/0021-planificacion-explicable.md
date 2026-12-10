@@ -49,7 +49,17 @@ la planificación antes que el gimnasio (pasos 4/5 y 5/5 de ADR 0019).
   tope de 30 días (nunca "larga"). Sin plan B ese día, no hay fútbol ese día; sin ningún plan B, el fútbol sale de la
   rotación (también como foco). Razón `plan_b`. Al editar, el plan B se conserva salvo que cambies el deporte. El
   registro queda con el deporte que hiciste (métricas y energía correctas).
-- **P4** criterios nuevos en el motor, cada uno con tests y su razón.
+- **P4a** criterios nuevos que eligen el deporte de cada sesión (core, sin migración): foco con k=2 → 1 + 1
+  (`variety`); turnos que no son del foco: primero `resume` (≥14 días, el más olvidado primero; dato
+  `lastDoneBySport` leído sin límite de fecha), luego `strength` (1 día si hay gimnasio/peso corporal y la semana no
+  tiene), luego rotación. Al final, entre los órdenes posibles (lugar y plan B), el que menos repite piernas o tren
+  superior en días seguidos (`SPORT_REGION`, contando sesiones ya existentes); solo si mejora estrictamente, y las
+  sesiones movidas llevan `zone`. Si el orden por defecto no se puede hacer, se usa el reacomodo de siempre sin zona.
+  La zona **nunca** quita exigentes ni la sesión larga del orden por defecto. No se retoma un deporte que ya tiene una
+  sesión en la semana, ni el fútbol (si siempre haces el plan B, su fecha no avanza). La fuerza va después de retomar:
+  si hay más deportes por retomar que turnos libres, esa semana puede quedar sin fuerza. La última vez de cada deporte
+  se lee con una consulta por deporte (exacta, sin límite de fecha).
+- **P4b** sugerencia de progresión (+5 min al foco y luego +1 día, tras 3 semanas cumpliendo), aceptada por el usuario.
 - Luego, gimnasio (ADR 0019, pasos 4/5 y 5/5).
 
 ## Decisiones del dueño (10 dic 2026)
