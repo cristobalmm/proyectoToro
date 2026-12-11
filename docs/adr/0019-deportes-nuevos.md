@@ -85,4 +85,12 @@ Decisiones del dueño (10 dic 2026):
 3. **Temas:** fondos, dibujos de progreso y terceras láminas de los cinco deportes.
 4. **Gimnasio, datos:** migración de ejercicios + RPC; core: volumen y mejor peso por ejercicio, catálogo de
    ejercicios con fuentes.
+   Hecho (11 dic 2026; decisiones del dueño: kg opcional = peso corporal, que no suma volumen; pirámides = repetir
+   el ejercicio en otra fila; lista común de 15 ejercicios, solo los 6 con fuente F39–F43 dicen qué trabajan):
+   `packages/core/src/gym.ts` (`GYM_LIMITS`, `GYM_EXERCISES`, `validateGymRows`, `gymVolume`, `bestWeights`,
+   `exerciseSuggestions`, `exerciseWorked`; los nombres se comparan con `routeKey`) y migración `0021`
+   (`log_exercises`, `save_log_exercises` y `complete_session(p_exercises)`, para registrar la sesión y sus ejercicios en
+   una sola operación). El mejor peso es el kg más alto (en empate, la primera vez); no es una estimación de fuerza
+   máxima. Para leer el historial, las filas van ordenadas por (`session_logs.date`, `position`), con la fecha del
+   registro y no la de creación.
 5. **Gimnasio, pantalla:** formulario por filas, sugerencias de ejercicios, tarjeta.

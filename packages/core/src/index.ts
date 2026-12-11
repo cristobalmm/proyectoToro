@@ -17,3 +17,4 @@ export * from "./edit";
 export * from "./post-session";
 export * from "./routes";
 export * from "./progression";
+export * from "./gym";
