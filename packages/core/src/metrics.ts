@@ -241,7 +241,7 @@ export function weekConsistency(logs: SessionLog[], weekStart: ISODate, today: I
 }
 
 /** Meta de días de una semana: la propia si la tiene (quitaste o agregaste días, ADR 0018 §4), si no la del perfil. */
-type WeekTargets = Partial<Record<ISODate, number>>;
+export type WeekTargets = Partial<Record<ISODate, number>>;
 const targetOf = (ws: ISODate, targetDays: number, weekTargets?: WeekTargets) => weekTargets?.[ws] ?? targetDays;
 
 /**
