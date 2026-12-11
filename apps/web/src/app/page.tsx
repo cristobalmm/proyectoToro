@@ -1,4 +1,14 @@
-import { addDays, effectiveTargetDays, isValidLog, weekStartOf, weighReminder, type SessionLog } from "@coach/core";
+import {
+  addDays,
+  effectiveTargetDays,
+  isValidLog,
+  progressionSuggestion,
+  recentMaxBySport,
+  weekStartOf,
+  weighReminder,
+  type ProgressionSuggestion,
+  type SessionLog,
+} from "@coach/core";
 import { cookies } from "next/headers";
 
 /** Máximo de registros del historial (holgado para 53 semanas de un usuario). */
@@ -8,6 +18,7 @@ const HISTORY_LIMIT = 2000;
 const ROUTE_LIMIT = 500;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
+import { ProgressionCard } from "@/components/today/ProgressionCard";
 import { TodayView } from "@/components/today/TodayView";
 import { WeighCard } from "@/components/today/WeighCard";
 import { WEIGH_SNOOZE_COOKIE, snoozedUntilFor } from "@/lib/body/snooze";
@@ -18,12 +29,13 @@ import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
+import { parseLastProgression, progressionView } from "@/lib/plan/progression-text";
 import { parseReasons } from "@/lib/plan/reason-text";
 import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-type Props = { searchParams: Promise<{ demo?: string; peso?: string }> };
+type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string }> };
 
 /**
  * Pantalla Hoy (fase 1c): tu plan real de la semana y check-in.
@@ -31,10 +43,30 @@ type Props = { searchParams: Promise<{ demo?: string; peso?: string }> };
  */
 export default async function Home({ searchParams }: Props) {
   if (!isSupabaseConfigured()) {
-    const { demo, peso } = await searchParams;
+    const { demo, peso, progresion } = await searchParams;
     const { model, today } = previewModel(PREVIEW_DEMOS.find((x) => x === demo) ?? "swimming");
-    // `?peso=1` muestra la tarjeta de pesaje en la vista previa.
-    const notice = peso ? <WeighCard reminder={{ due: true, reason: "interval", daysSince: 29 }} /> : undefined;
+    // `?peso=1` muestra la tarjeta de pesaje; `?progresion=minutes|days|down`, la de progresión (ADR 0021, P4b).
+    const demoSuggestion: ProgressionSuggestion | null =
+      progresion === "minutes"
+        ? { direction: "up", change: "minutes", sportId: "swimming", from: 45, to: 50, weeks: 3 }
+        : progresion === "days"
+          ? { direction: "up", change: "days", from: 3, to: 4, weeks: 3 }
+          : progresion === "down"
+            ? { direction: "down", change: "days", from: 4, to: 3, weeks: 2 }
+            : null;
+    const notice =
+      peso || demoSuggestion ? (
+        <>
+          {demoSuggestion && (
+            <ProgressionCard
+              suggestion={demoSuggestion}
+              view={progressionView(demoSuggestion, (id) => (id === "swimming" ? "Natación" : id))}
+              weekStart={weekStartOf(today)}
+            />
+          )}
+          {peso && <WeighCard reminder={{ due: true, reason: "interval", daysSince: 29 }} />}
+        </>
+      ) : undefined;
     return <TodayView model={model} dateLabel={longDateEs(today)} preview notice={notice} />;
   }
 
@@ -71,7 +103,7 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
@@ -105,7 +137,11 @@ export default async function Home({ searchParams }: Props) {
     // en el servidor: el peso no se envía al navegador).
     supabase.from("body_weights").select("measured_on, weight_kg").order("measured_on", { ascending: false }).limit(1).maybeSingle(),
     // Tus deportes, en tu orden de preferencia (para editar o agregar sesiones).
-    supabase.from("user_sports").select("sport_id, preference").order("preference", { ascending: false }).order("sport_id"),
+    supabase
+      .from("user_sports")
+      .select("sport_id, preference, typical_duration_min")
+      .order("preference", { ascending: false })
+      .order("sport_id"),
     // Semanas con meta propia (quitaste o agregaste días, ADR 0018 §4): cuentan así para la racha.
     supabase
       .from("weekly_plans")
@@ -123,6 +159,8 @@ export default async function Home({ searchParams }: Props) {
       .lte("date", today)
       .order("date", { ascending: false })
       .limit(ROUTE_LIMIT),
+    // Progresión (ADR 0021, P4b): consulta aparte y no crítica; si falla (o falta la migración), no hay tarjeta.
+    supabase.from("profiles").select("focus_sport_id, last_progression").eq("id", user.id).maybeSingle(),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -246,10 +284,38 @@ export default async function Home({ searchParams }: Props) {
         today,
         snoozedUntil: snoozedUntilFor((await cookies()).get(WEIGH_SNOOZE_COOKIE)?.value, user.id),
       });
+  // Progresión sugerida (ADR 0021, P4b): solo semanas completas; la tarjeta la acepta o la descarta el usuario.
+  if (progressionRes.error) console.error("[home] progresión", progressionRes.error);
+  const typicalBySport = Object.fromEntries(
+    (userSportsRes.data ?? []).filter((u) => typeof u.typical_duration_min === "number").map((u) => [u.sport_id, u.typical_duration_min as number]),
+  );
+  const suggestion = progressionRes.error
+    ? null
+    : progressionSuggestion({
+        logs: history,
+        today,
+        targetDays: baseTarget,
+        weekTargets,
+        focusSportId: (progressionRes.data?.focus_sport_id as string | null) ?? null,
+        typicalBySport,
+        recentMaxMin: recentMaxBySport(history, addDays(today, 1)),
+        last: parseLastProgression(progressionRes.data?.last_progression),
+      });
+  const progressionCard = suggestion ? (
+    <ProgressionCard suggestion={suggestion} view={progressionView(suggestion, (id) => sportNames[id] ?? id)} weekStart={weekStart} />
+  ) : null;
+
   return (
     <TodayView
       model={model}
-      notice={reminder.due ? <WeighCard reminder={reminder} /> : undefined}
+      notice={
+        progressionCard || reminder.due ? (
+          <>
+            {progressionCard}
+            {reminder.due ? <WeighCard reminder={reminder} /> : null}
+          </>
+        ) : undefined
+      }
       planNote={planNote}
       dateLabel={longDateEs(today)}
       account={<AccountMenu name={profile.display_name ?? user.email ?? ""} />}

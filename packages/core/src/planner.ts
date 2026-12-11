@@ -111,7 +111,7 @@ export interface PlanValidationV2 {
 }
 
 /** Tope de duración por sesión según el máximo reciente (o Infinity si no hay historial). */
-function spikeCap(recentMax: number | undefined): number {
+export function spikeCap(recentMax: number | undefined): number {
   // Con un máximo menor a 1 minuto el tope sería 0: se trata como "sin historial".
   return recentMax !== undefined && Number.isFinite(recentMax) && recentMax >= 1
     ? Math.floor(recentMax * PLAN_V2.SPIKE_FACTOR)

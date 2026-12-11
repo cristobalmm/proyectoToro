@@ -60,6 +60,22 @@ la planificación antes que el gimnasio (pasos 4/5 y 5/5 de ADR 0019).
   si hay más deportes por retomar que turnos libres, esa semana puede quedar sin fuerza. La última vez de cada deporte
   se lee con una consulta por deporte (exacta, sin límite de fecha).
 - **P4b** sugerencia de progresión (+5 min al foco y luego +1 día, tras 3 semanas cumpliendo), aceptada por el usuario.
+  Hecho así (`progressionSuggestion` en `packages/core/src/progression.ts`, migración `0020`):
+  - Solo cuentan semanas **completas** posteriores al último cambio; una semana se cumple con `weekConsistency` y la meta de esa semana.
+  - **Subir**: 3 semanas seguidas cumplidas. Se alterna: tras subir minutos se prefiere +1 día (máx. 5) y si no, +5 min al foco.
+    Los minutos nunca pasan `RULES.maxSessionMinutes`, 240 ni el tope por salto del planificador (`spikeCap`: 110 % de tu sesión más larga del último mes).
+  - **Volver atrás**: solo si el último cambio fue una subida, pasaron ≥ 2 semanas completas desde él, fallaste las 2 últimas y el valor
+    sigue siendo el que dejó la subida (si lo cambiaste a mano, no se sugiere). Volver atrás tiene prioridad sobre subir.
+  - Tarjeta propia en Hoy con "Aceptar" y "Ahora no". "Ahora no" se guarda en `localStorage` por semana (decisión del dueño: no en el
+    servidor), así que en otro teléfono la tarjeta vuelve a aparecer; si el navegador no deja guardar, se oculta solo mientras la página
+    esté abierta.
+  - Aceptar llama a `apply_progression` (security definer): valida el paso (±1 día en 1–5; ±5 min en 5–300), bloquea la fila y falla con
+    `progression_changed` si el valor actual ya no es el de la sugerencia. Luego se replanifica la semana desde hoy.
+  - `last_progression` se lee en una consulta aparte y no crítica: si falta la migración, Hoy funciona igual, sin tarjeta.
+  - Los minutos se mueven dentro del rango de `user_sports` (10–240, migración 0007), el mismo que aceptan Ajustes y el RPC.
+  - Limitación conocida: las semanas pasadas se miden con tu meta **actual** (como la racha). Si bajas tu meta a mano en Ajustes,
+    semanas que antes no cumplías pueden pasar a cumplidas y aparecer al tiro una sugerencia de subir. Se puede resolver anotando
+    los cambios manuales en `last_progression`; queda pendiente.
 - Luego, gimnasio (ADR 0019, pasos 4/5 y 5/5).
 
 ## Decisiones del dueño (10 dic 2026)
