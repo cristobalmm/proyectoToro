@@ -94,3 +94,10 @@ Decisiones del dueño (10 dic 2026):
    máxima. Para leer el historial, las filas van ordenadas por (`session_logs.date`, `position`), con la fecha del
    registro y no la de creación.
 5. **Gimnasio, pantalla:** formulario por filas, sugerencias de ejercicios, tarjeta.
+   **5a (14 dic 2026):** filas opcionales en la misma hoja "Registrar", bajo el tiempo; nombre escrito con
+   sugerencias (tus ejercicios, más recientes primero, y después la lista común); "Repetir última fila" para pirámides.
+   Qué se manda en `p_exercises` lo decide `exercisesToSend` (`apps/web/src/lib/plan/gym-input.ts`): otro deporte o
+   filas no cargadas → nada (la base conserva); con filas → las filas; sin filas → `[]` solo si antes había. Al
+   corregir, las filas de la semana se leen completas (`gymWeekBySession`): si la lectura falla o llega al límite, la
+   hoja no deja tocarlas; si falta la tabla (0021 sin correr), no hay formulario. **5b:** tarjeta (mejores pesos,
+   volumen frente a la sesión anterior, músculos con fuente) y lámina de volumen.

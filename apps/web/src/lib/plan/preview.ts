@@ -101,8 +101,31 @@ export function previewModel(demo: PreviewDemo): { model: TodayModel; today: str
       log("2026-12-03", sportId, 45, sportId === "running" ? 7300 : undefined, "easy"),
     ],
   });
+  // Gimnasio (ADR 0019, paso 5): filas anotadas el lunes, para ver el formulario al corregir y las sugerencias.
+  const gymMonday = [
+    { exercise: "Press de banca", sets: 3, reps: 10, kg: 40 },
+    { exercise: "Press de banca", sets: 2, reps: 6, kg: 47.5 },
+    { exercise: "Dominadas", sets: 3, reps: 8, kg: null },
+    { exercise: "Remo con mancuerna", sets: 3, reps: 12, kg: 16 },
+  ];
+  const gymExtra =
+    demo === "gym"
+      ? {
+          loggedBySession: { o1: { durationMin: 60, intensity: "hard" as const, exercises: gymMonday } },
+          gymNames: [
+            { date: "2026-11-20", exercise: "Curl martillo", sets: 3, reps: 12, kg: 10 },
+            ...gymMonday.map((r) => ({ date: "2026-11-30", exercise: r.exercise })),
+          ],
+        }
+      : {};
   const d =
-    demo === "tennis" ? tennis : demo === "hiking" ? hiking : demo === "swimming" ? swimming : { ...other(demo), past: pastOf(demo) };
+    demo === "tennis"
+      ? tennis
+      : demo === "hiking"
+        ? hiking
+        : demo === "swimming"
+          ? swimming
+          : { ...other(demo), ...gymExtra, past: pastOf(demo) };
   return {
     model: buildTodayModel({
       weekStart: WEEK,

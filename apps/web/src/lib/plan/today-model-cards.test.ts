@@ -130,3 +130,35 @@ describe("fútbol con plan B en Hoy (ADR 0021)", () => {
     expect(m.sessionsByDay["2026-12-10"]![0]!.planBLine).toBe("Plan B: trote, 40 min");
   });
 });
+
+describe("gimnasio en el modelo de Hoy (ADR 0019, paso 5)", () => {
+  const base = {
+    weekStart: "2026-12-07",
+    today: "2026-12-10",
+    sessions: [row("g", "2026-12-08", "done", { sportId: "gym", durationMin: 60 })],
+    logs: [] as SessionLog[],
+    sportNames: { gym: "Gimnasio" },
+    targetDays: 3,
+  };
+  it("sugiere primero tus ejercicios (más recientes primero) y después la lista común", () => {
+    const m = buildTodayModel({
+      ...base,
+      gymNames: [
+        { date: "2026-11-20", exercise: "Curl martillo" },
+        { date: "2026-12-01", exercise: "Remo con mancuerna" },
+        { date: "2026-12-01", exercise: "Press de banca" },
+      ],
+    });
+    expect(m.gymSuggestions.slice(0, 3)).toEqual(["Remo con mancuerna", "Curl martillo", "Press de banca"]);
+    expect(m.gymSuggestions).toHaveLength(17);
+  });
+  it("sin historial sugiere la lista común", () => {
+    expect(buildTodayModel(base).gymSuggestions[0]).toBe("Press de banca");
+  });
+  it("la sesión hecha lleva sus ejercicios a la hoja para corregirlos", () => {
+    const exercises = [{ exercise: "Sentadilla", sets: 5, reps: 5, kg: 80 }];
+    const m = buildTodayModel({ ...base, loggedBySession: { g: { durationMin: 60, exercises } } });
+    const s = Object.values(m.sessionsByDay).flat().find((x) => x.id === "g");
+    expect(s?.logged?.exercises).toEqual(exercises);
+  });
+});

@@ -19,6 +19,8 @@ import {
   dominantSport,
   postSessionCard,
   weekMinutes,
+  exerciseSuggestions,
+  type GymRow,
   type PlannedSession,
   type SessionLog,
   sportWeekComparison,
@@ -55,6 +57,10 @@ export type LoggedDetails = {
   /** Nombre del cerro o ruta, solo trekking (ADR 0020). */
   routeName?: string | null;
   intensity?: PlannedSession["intensity"] | null;
+  /** Ejercicios anotados, solo gimnasio (ADR 0019, paso 5). */
+  exercises?: GymRow[];
+  /** No se pudieron leer los ejercicios: la hoja no deja tocarlos (guardar podría borrarlos). */
+  exercisesUnavailable?: boolean;
 };
 
 export type SessionView = {
@@ -94,6 +100,10 @@ export type TodayModel = {
   cards: Record<string, CardView>;
   /** Nombres de cerros que ya usaste (el más reciente primero), para sugerirlos al registrar un trekking. */
   routeSuggestions: string[];
+  /** Ejercicios para escribir en el gimnasio: los tuyos (más recientes primero) y después la lista común. */
+  gymSuggestions: string[];
+  /** Hay formulario de ejercicios (la base ya tiene la tabla). */
+  gymEnabled: boolean;
   theme: SportTheme;
   minutes: number;
   days: DayView[];
@@ -132,6 +142,10 @@ export function buildTodayModel(input: {
   derivedFrom?: Record<string, string>;
   /** Registro por toque de cada sesión planificada (id de sesión → detalles). */
   loggedBySession?: Record<string, LoggedDetails>;
+  /** Nombres de ejercicios anotados, en orden (fecha, registro, posición), para sugerirlos. */
+  gymNames?: { date: string; exercise: string }[];
+  /** false si falta la migración 0021: la hoja no muestra el formulario de ejercicios. */
+  gymEnabled?: boolean;
   /** Historial de registros (hasta ~1 año) para la racha y las comparaciones. Sin él se usan los de la semana. */
   history?: SessionLog[];
   /** Días meta por semana (constancia). */
@@ -272,6 +286,8 @@ export function buildTodayModel(input: {
     weekTargetDays,
     cards,
     routeSuggestions: routeSuggestions(input.routeLogs ?? []),
+    gymSuggestions: exerciseSuggestions(input.gymNames ?? []),
+    gymEnabled: input.gymEnabled ?? true,
     theme,
     minutes,
     days,

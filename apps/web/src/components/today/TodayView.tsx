@@ -307,6 +307,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           session={loggingSession}
           sportName={loggingSession.sportName}
           routeSuggestions={model.routeSuggestions}
+          gymSuggestions={model.gymSuggestions}
+          gymEnabled={model.gymEnabled}
           preview={Boolean(preview)}
           onPreviewSave={(logged) => setLocalModel((cur) => applyStatus(cur, { id: loggingSession.id, status: "done", logged }))}
           onClose={closeLog}

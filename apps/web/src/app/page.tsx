@@ -16,6 +16,10 @@ const HISTORY_LIMIT = 2000;
 /** Trekkings con nombre que se leen (comparación y sugerencias). Es global, no por cerro: con más de 500, "tu mejor vez"
  * ignora las más antiguas (lejano: revisar si algún día se acerca). */
 const ROUTE_LIMIT = 500;
+/** Filas de gimnasio para sugerir nombres (las más recientes). Las de esta semana se leen aparte y completas. */
+const GYM_LIMIT = 3000;
+/** Una semana tiene a lo más ~7 sesiones × 30 filas; con esto nunca se corta. */
+const GYM_WEEK_LIMIT = 1000;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { ProgressionCard } from "@/components/today/ProgressionCard";
@@ -29,6 +33,7 @@ import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
+import { gymWeekBySession } from "@/lib/plan/gym-input";
 import { parseLastProgression, progressionView } from "@/lib/plan/progression-text";
 import { parseReasons } from "@/lib/plan/reason-text";
 import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
@@ -103,7 +108,7 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
@@ -161,6 +166,23 @@ export default async function Home({ searchParams }: Props) {
       .limit(ROUTE_LIMIT),
     // Progresión (ADR 0021, P4b): consulta aparte y no crítica; si falla (o falta la migración), no hay tarjeta.
     supabase.from("profiles").select("focus_sport_id, last_progression").eq("id", user.id).maybeSingle(),
+    // Ejercicios del gimnasio (ADR 0019, paso 5), consultas aparte y no críticas (si fallan o falta la 0021, no rompen Hoy).
+    // a) Los de esta semana, completos: son los que se corrigen (una lista cortada borraría filas al guardar).
+    supabase
+      .from("log_exercises")
+      .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, planned_session_id, source, sport_id)")
+      .eq("session_logs.sport_id", "gym")
+      .gte("session_logs.date", weekStart)
+      .lte("session_logs.date", today)
+      .limit(GYM_WEEK_LIMIT),
+    // b) Para sugerir nombres: los más recientes primero (si se corta, se pierde lo más antiguo).
+    supabase
+      .from("log_exercises")
+      .select("log_id, position, exercise, session_logs!inner(date, sport_id)")
+      .eq("session_logs.sport_id", "gym")
+      .lte("session_logs.date", today)
+      .order("session_logs(date)", { ascending: false })
+      .limit(GYM_LIMIT),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -215,6 +237,40 @@ export default async function Home({ searchParams }: Props) {
   const routeNameBySession = new Map(
     routeRows.filter((l) => l.planned_session_id && l.source === "tap").map((l) => [l.planned_session_id as string, l.route_name as string]),
   );
+  // Filas de gimnasio en orden (fecha, registro, posición): así "el escrito después" es siempre el mismo (core: gym.ts).
+  type GymJoin = { date: string; planned_session_id?: string | null; source?: string };
+  const joined = (r: { session_logs: unknown }) => (Array.isArray(r.session_logs) ? r.session_logs[0] : r.session_logs) as GymJoin | undefined;
+  const byDateLogPos = (a: { date: string; logId: string; position: number }, b: { date: string; logId: string; position: number }) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : a.logId < b.logId ? -1 : a.logId > b.logId ? 1 : a.position - b.position;
+  // a) Esta semana (core del flujo de corregir; ver gymWeekBySession).
+  const gymWeek = gymWeekBySession(
+    (gymWeekRes.data ?? []).map((r) => {
+      const l = joined(r);
+      return {
+        logId: r.log_id as string,
+        position: r.position as number,
+        date: l?.date ?? "",
+        sessionId: l?.planned_session_id ?? null,
+        source: l?.source ?? "",
+        exercise: r.exercise as string,
+        sets: r.sets as number,
+        reps: r.reps as number,
+        kg: r.kg as number | string | null,
+      };
+    }),
+    gymWeekRes.error,
+    GYM_WEEK_LIMIT,
+  );
+  if (gymWeek.state === "off") console.warn("[home] falta la migración 0021: sin formulario de ejercicios");
+  else if (gymWeek.state === "unavailable") console.error("[home] ejercicios de la semana", gymWeekRes.error ?? "lista en el límite");
+  // b) Sugerencias: no crítico.
+  if (gymRes.error && gymWeek.state !== "off") console.error("[home] ejercicios", gymRes.error);
+  if ((gymRes.data ?? []).length >= GYM_LIMIT) console.warn("[home] ejercicios truncados: se sugieren los más recientes");
+  const gymNames = (gymRes.error ? [] : (gymRes.data ?? []))
+    .map((r) => ({ date: joined(r)?.date ?? "", logId: r.log_id as string, position: r.position as number, exercise: r.exercise as string }))
+    .filter((x) => x.date !== "")
+    .sort(byDateLogPos)
+    .map((x) => ({ date: x.date, exercise: x.exercise }));
   const loggedBySession = Object.fromEntries(
     (logsRes.data ?? [])
       .filter((l) => l.planned_session_id && l.source === "tap")
@@ -229,6 +285,10 @@ export default async function Home({ searchParams }: Props) {
           // Del registro con nombre (consulta aparte, tolerante a fallos): Hoy no depende de la columna nueva.
           routeName: routeNameBySession.get(l.planned_session_id as string) ?? null,
           intensity: l.intensity,
+          ...(l.sport_id === "gym" && gymWeek.state === "unavailable" ? { exercisesUnavailable: true } : {}),
+          ...(l.sport_id === "gym" && gymWeek.state === "ok"
+            ? { exercises: gymWeek.bySession.get(l.planned_session_id as string) ?? [] }
+            : {}),
         },
       ]),
   );
@@ -266,6 +326,8 @@ export default async function Home({ searchParams }: Props) {
   }));
   const model = buildTodayModel({
     weekStart, today, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
+    gymNames,
+    gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
     history,
     todayOutsidePlan,
