@@ -1,0 +1,52 @@
+// Tarjetas de propuestas en el chat (3b-2): estado local y cómo se le cuentan al modelo. Sin I/O.
+import type { CoachTurn } from "@/lib/coach/messages";
+import { isIsoDate } from "@coach/core";
+import type { CoachProposal } from "@/lib/coach/proposals";
+import { isDayChoice, isFacility } from "@/lib/plan/day-adjust";
+
+const STATES = ["open", "applying", "applied", "discarded"] as const;
+
+/** Una propuesta y lo que hiciste con ella (solo vive en esta pestaña, como la conversación). */
+export type Card = { p: CoachProposal; state: "open" | "applying" | "applied" | "discarded"; error?: string };
+export type Turn = CoachTurn & { cards?: Card[] };
+
+/** Lo leído de sessionStorage puede venir de otra versión o estar alterado: se revisa todo lo que se usa. */
+export const isCard = (c: unknown): c is Card => {
+  if (!c || typeof c !== "object") return false;
+  const { p, state } = c as Card;
+  return (
+    STATES.includes(state) &&
+    !!p &&
+    p.kind === "day_context" &&
+    isIsoDate(p.date) &&
+    isDayChoice(p.choice) &&
+    Array.isArray(p.facilities) &&
+    p.facilities.every(isFacility) &&
+    typeof p.includePrevDay === "boolean" &&
+    typeof p.title === "string" &&
+    typeof p.detail === "string"
+  );
+};
+
+/** Una tarjeta guardada: si quedó "aplicando" (se recargó a medias), vuelve a abrirse; aplicarla de nuevo da lo mismo. */
+export const restoreCard = (c: Card): Card => ({ p: c.p, state: c.state === "applying" ? "open" : c.state });
+
+/**
+ * Lo que se le manda al modelo: el texto, más una nota de qué pasó con cada tarjeta (así sabe si ya la aplicaste).
+ * No da ningún permiso: aplicar es siempre una acción aparte que vuelve a validar todo.
+ */
+export function toModelTurn(t: Turn): CoachTurn {
+  if (!t.cards?.length) return { role: t.role, content: t.content };
+  const notes = t.cards.map((c) =>
+    c.state === "applied"
+      ? `[La persona aplicó: ${c.p.title}]`
+      : c.state === "discarded"
+        ? `[La persona descartó: ${c.p.title}]`
+        : c.state === "applying"
+          ? `[Aplicando: ${c.p.title}]`
+          : `[Propuesta sin aplicar: ${c.p.title}]`,
+  );
+  // Las notas van primero: el servidor recorta cada turno largo por el final.
+  return { role: t.role, content: [...notes, t.content].join("\n") };
+}
+

@@ -59,9 +59,26 @@ modelos de Groq aceptan tools con el formato de OpenAI.
 - **Configuración:** `GROQ_API_KEY` y `SUPABASE_SECRET_KEY` en Vercel y en `.env.local`. Si falta alguna, el chat lo
   dice y la app funciona igual.
 
+## Propuestas (3b-2, 14 dic 2026)
+- **El modelo no gana poderes nuevos.** Una tool de propuesta (`propose_*`) no escribe: revisa lo pedido con las
+  mismas reglas que la pantalla correspondiente y devuelve una tarjeta. "Aplicar" llama a **la misma acción de
+  servidor** que usan los botones de Inicio, que vuelve a validar todo con la sesión y RLS del usuario.
+- **Por eso no importa que el historial venga del navegador:** una tarjeta inventada o manipulada no puede hacer nada
+  que la persona no pudiera hacer a mano.
+- **La fecha va en palabras en la tarjeta** ("Mañana, martes 15 de diciembre"): los modelos se equivocan con fechas y
+  así se nota antes de aplicar. El contexto lleva los días de la semana con su nombre.
+- **Advertencias del motor (decisión del dueño):** si un cambio pedido tiene advertencias, el coach no muestra
+  "Aplicar": explica el riesgo y la alternativa, y si igual lo quiere, la persona lo acepta en Editar, sesión por
+  sesión (ADR 0018). Aplica a 3b-2b; los ajustes de día no tienen advertencias.
+- **Qué sabe el modelo después:** el navegador agrega al turno del coach una nota de qué pasó con cada tarjeta
+  ("aplicó", "descartó", "sin aplicar"). Es solo información.
+- **3b-2a:** `propose_day_context` → `saveDayAdjustment` (desde hoy hasta el domingo; replan al aplicar). Lógica en
+  `lib/coach/proposals.ts` y `lib/coach/cards.ts`, con tests. Máximo 3 tarjetas por respuesta, una por día.
+- **3b-2b:** registrar sesiones (`completeSession`) y cambios al plan (`editPlan`).
+
 ## Plan
-1. **3b-1 (este):** adaptador, ciclo, pestaña "Coach" y solo lectura.
-2. **3b-2:** propuestas con "Aplicar": contexto del día (más rearmar la semana), registrar sesiones y cambios al
+1. **3b-1:** adaptador, ciclo, pestaña "Coach" y solo lectura.
+2. **3b-2 (3b-2a y 3b-2b):** propuestas con "Aplicar": contexto del día (más rearmar la semana), registrar sesiones y cambios al
    plan, siempre validados por el motor.
 3. **3b-3:** evaluaciones con casos fijos (`packages/agent/evals/`), que se corren antes de cambiar el prompt o el
    modelo.
