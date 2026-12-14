@@ -6,6 +6,8 @@ import {
   type CompletionResult,
   ProviderError,
   RateLimitError,
+  type RateLimitInfo,
+  type RateLimitKind,
   TruncatedError,
 } from "./provider";
 
@@ -71,7 +73,7 @@ export function groqProvider(apiKey: string, opts: { fetch?: typeof fetch; timeo
         throw new ProviderError(`network: ${(e as Error).message}`);
       }
       // Sin cupo (429), petición sobre el límite de tokens por minuto (413) o modelo sobrecargado (503): probar otro modelo.
-      if (res.status === 429 || res.status === 413 || res.status === 503) throw new RateLimitError(req.model);
+      if (res.status === 429 || res.status === 413 || res.status === 503) throw new RateLimitError(req.model, await rateLimitInfo(res));
       if (!res.ok) throw new ProviderError(`http ${res.status}`);
       const body = (await res.json().catch(() => null)) as {
         choices?: {
@@ -93,4 +95,34 @@ export function groqProvider(apiKey: string, opts: { fetch?: typeof fetch; timeo
       };
     },
   };
+}
+
+/**
+ * Lo que Groq dice de un 429/413/503: el tipo de límite, `retry-after` (segundos, documentado; si falta, el "try again
+ * in 39.2s" del mensaje) y el mensaje, que nombra el límite ("tokens per minute (TPM): Limit …"). Se quitan los ids
+ * de organización/proyecto/usuario y las URLs.
+ */
+export async function rateLimitInfo(res: Response): Promise<RateLimitInfo> {
+  const body = (await res.json().catch(() => null)) as { error?: { message?: unknown } } | null;
+  const raw = typeof body?.error?.message === "string" ? body.error.message : "";
+  const detail = raw
+    .replace(/organization `?[\w-]+`?/gi, "organization …")
+    .replace(/\b(org|proj|user)_[A-Za-z0-9]+/g, "…")
+    .replace(/https?:\/\/\S+/g, "")
+    .trim()
+    .slice(0, 300);
+  const header = Number(res.headers.get("retry-after"));
+  const inText = Number(/try again in ([\d.]+)s/i.exec(raw)?.[1]);
+  const retryAfterS = Number.isFinite(header) && header > 0 ? header : Number.isFinite(inText) && inText > 0 ? inText : undefined;
+  const kind: RateLimitKind =
+    res.status === 413
+      ? "too_large"
+      : res.status === 503
+        ? "overloaded"
+        : /per day|\((TPD|RPD)\)/i.test(raw)
+          ? "day"
+          : /per minute|\((TPM|RPM)\)/i.test(raw) || (retryAfterS !== undefined && retryAfterS <= 120)
+            ? "minute"
+            : "unknown";
+  return { kind, ...(retryAfterS !== undefined ? { retryAfterS } : {}), ...(detail ? { detail } : {}) };
 }

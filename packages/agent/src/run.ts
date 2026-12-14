@@ -1,6 +1,6 @@
 // Ciclo del agente (ADR 0023): el modelo pide tools, la app las ejecuta y le devuelve el resultado, hasta que responde.
 // El modelo nunca escribe en la base: las tools leen o proponen; aplicar es siempre un toque del usuario.
-import { type ChatMessage, type ChatProvider, RateLimitError, type ToolSpec, TruncatedError } from "./provider";
+import { type ChatMessage, type ChatProvider, RateLimitError, type RateLimitInfo, type ToolSpec, TruncatedError } from "./provider";
 
 export const MAX_ITERATIONS = 4;
 
@@ -33,7 +33,16 @@ export type AgentRunResult =
       outputTokens: number;
       requests: number;
     }
-  | { ok: false; reason: "unavailable" | "rate_limited" | "too_long"; requests: number; toolsCalled: string[]; inputTokens: number; outputTokens: number };
+  | {
+      ok: false;
+      reason: "unavailable" | "rate_limited" | "too_long";
+      requests: number;
+      toolsCalled: string[];
+      inputTokens: number;
+      outputTokens: number;
+      /** Con "rate_limited": lo que dijo el proveedor del último límite (cuánto esperar, cuál límite). */
+      rateLimit?: RateLimitInfo;
+    };
 
 const parseArgs = (raw: string): Record<string, unknown> | null => {
   try {
@@ -54,6 +63,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
   let m = 0;
   const deadline = Date.now() + (input.deadlineMs ?? 45_000);
   // Las fallas también informan los tokens gastados (para medir el cupo de verdad).
+  let rateLimit: RateLimitInfo | undefined;
   const fail = (reason: "unavailable" | "rate_limited" | "too_long"): AgentRunResult => ({
     ok: false,
     reason,
@@ -61,6 +71,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
     toolsCalled,
     inputTokens,
     outputTokens,
+    ...(reason === "rate_limited" && rateLimit ? { rateLimit } : {}),
   });
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
@@ -84,6 +95,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
         break;
       } catch (e) {
         if (e instanceof RateLimitError) {
+          rateLimit = moreUseful(rateLimit, e.info);
           m++;
           continue;
         }
@@ -127,4 +139,15 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
     }
   }
   return fail("unavailable");
+}
+
+/**
+ * Entre los límites de varios modelos, el que más le sirve a la persona: basta que se libere uno, así que gana un
+ * tope por minuto (y entre esos, la espera más corta) sobre un cupo diario o una saturación.
+ */
+export function moreUseful(a: RateLimitInfo | undefined, b: RateLimitInfo): RateLimitInfo {
+  if (!a) return b;
+  const rank = (x: RateLimitInfo) => (x.kind === "minute" ? 0 : x.kind === "overloaded" ? 1 : x.kind === "unknown" ? 2 : 3);
+  if (rank(a) !== rank(b)) return rank(a) < rank(b) ? a : b;
+  return (b.retryAfterS ?? Infinity) < (a.retryAfterS ?? Infinity) ? b : a;
 }

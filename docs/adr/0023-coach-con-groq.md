@@ -111,6 +111,18 @@ modelos de Groq aceptan tools con el formato de OpenAI.
   - Gastan cupo de Groq: unas 2 peticiones por caso.
   - La llave se lee de `GROQ_API_KEY` o de `apps/web/.env.local` y nunca se imprime.
   - Sin llave, se saltan.
+- **Límite por minuto (primera corrida real, 14 dic 2026):** cada petición manda unos 2.500 tokens de entrada (prompt,
+  tools y semana), y un caso con tool usa dos. Así, el segundo caso ya chocaba con el tope de tokens por minuto de
+  la capa gratuita, y 12 de 13 casos fallaron por `rate_limited` sin llegar a responder. Por eso:
+  - el adaptador de Groq clasifica el límite (`kind`: por minuto, diario, saturado, petición demasiado grande) con el
+    estado y el mensaje, y lee `retry-after`. Del mensaje quita ids y URLs, y ese mensaje nunca llega al navegador;
+  - con varios modelos gana el límite que se libera antes (`moreUseful`);
+  - el runner espera y reintenta el caso (hasta 4 veces) solo si el límite se libera solo;
+  - en la app (`lib/coach/failure.ts`):
+    - por minuto o saturado → "prueba de nuevo en N s" (`busy`);
+    - cupo diario o petición demasiado grande → "no disponible";
+    - si Groq lo rechazó sin procesar, el mensaje no cuenta para el tope diario.
+  - Mejora posible: recortar las descripciones de las tools para gastar menos tokens por mensaje.
 - **Límite:** un modelo de lenguaje no responde siempre igual. Un caso que falla una vez se vuelve a correr; si falla
   seguido, es una señal para ajustar el prompt o las tools.
 

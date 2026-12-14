@@ -33,9 +33,24 @@ export interface ChatProvider {
   complete(req: CompletionRequest): Promise<CompletionResult>;
 }
 
+/**
+ * Qué límite se alcanzó, según el proveedor:
+ * - minute: tope por minuto (se libera solo en segundos);
+ * - day: cupo diario;
+ * - overloaded: el modelo está saturado (503);
+ * - too_large: la petición sola pasa el tope por minuto (413): reintentar no sirve;
+ * - unknown: no se sabe.
+ * Más los segundos a esperar (`retry-after`) y su mensaje (sin datos de la cuenta).
+ */
+export type RateLimitKind = "minute" | "day" | "overloaded" | "too_large" | "unknown";
+export type RateLimitInfo = { kind: RateLimitKind; retryAfterS?: number; detail?: string };
+
 /** Se acabó el cupo (429) de ese modelo: probar otro o responder "no disponible". */
 export class RateLimitError extends Error {
-  constructor(public readonly model: string) {
+  constructor(
+    public readonly model: string,
+    public readonly info: RateLimitInfo = { kind: "unknown" },
+  ) {
     super(`rate limited: ${model}`);
   }
 }
