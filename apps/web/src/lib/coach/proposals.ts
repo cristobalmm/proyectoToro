@@ -3,6 +3,7 @@
 // Sin I/O: todo lo que necesita llega como argumento.
 import { addDays, isIsoDate, weekStartOf, type ISODate } from "@coach/core";
 import type { ToolOutcome } from "@coach/agent";
+import type { EditRequest } from "@/lib/plan/edit-request";
 import { longDateEs } from "@/lib/plan/dates";
 import { adjustmentLabel, CHOICES, isDayChoice, isFacility, type DayAdjustment, type Facility } from "@/lib/plan/day-adjust";
 
@@ -32,10 +33,26 @@ export interface LogSessionProposal {
   detail: string;
 }
 
-export type CoachProposal = DayContextProposal | LogSessionProposal;
+/** Un cambio al plan, ya probado con el flujo de Editar (lo que recibe `editPlan` al aplicarlo). */
+export interface PlanChangeProposal {
+  kind: "plan_change";
+  /** Día de la sesión que cambia (o de la que se agrega). */
+  date: ISODate;
+  /** El plan sobre el que se probó: si cambió, `editPlan` no aplica nada. */
+  planId: string;
+  req: EditRequest;
+  title: string;
+  detail: string;
+}
 
-/** Una tarjeta por cosa: por día (ajustes) o por sesión (registros). La última reemplaza a la anterior. */
-export const proposalKey = (p: CoachProposal) => (p.kind === "day_context" ? `day:${p.date}` : `log:${p.sessionId}`);
+export type CoachProposal = DayContextProposal | LogSessionProposal | PlanChangeProposal;
+
+/**
+ * Una tarjeta por cosa: por día (ajustes), por sesión (registros) y un solo cambio al plan por respuesta (cada uno
+ * rehace la semana: el segundo quedaría sobre un plan viejo). La última reemplaza a la anterior.
+ */
+export const proposalKey = (p: CoachProposal) =>
+  p.kind === "day_context" ? `day:${p.date}` : p.kind === "log_session" ? `log:${p.sessionId}` : "plan";
 
 /** Máximo de tarjetas por respuesta (si el modelo propone más, sobran). */
 export const MAX_PROPOSALS = 3;
@@ -151,6 +168,11 @@ export function proposalLimiter(): (o: ToolOutcome) => ToolOutcome {
     const key = proposalKey(p);
     if (keys.has(key)) {
       return { ...o, forModel: { ...(o.forModel as object), nota: "Reemplaza tu propuesta anterior para lo mismo: se muestra solo esta." } };
+    }
+    // Un cambio al plan va solo: un ajuste de día rehace el plan y un registro cambia sus estados, así que aplicar
+    // uno dejaría al otro sobre un plan viejo (y no se aplicaría).
+    if ((key === "plan" && [...keys].some((k) => k !== "plan")) || (key !== "plan" && keys.has("plan"))) {
+      return refuse("Un cambio al plan va solo en su respuesta (aplicar otra tarjeta lo dejaría sobre un plan viejo): propón uno y lo otro después.");
     }
     if (keys.size >= MAX_PROPOSALS) {
       return refuse(`Ya hay ${MAX_PROPOSALS} propuestas en esta respuesta: esta no se muestra. Pídele que revise esas primero.`);

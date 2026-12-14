@@ -6,6 +6,7 @@ import { dayLabel, finalProposals, type CoachProposal } from "@/lib/coach/propos
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn, weekdayNameEs } from "@/lib/plan/dates";
 import { addDays, weekStartOf } from "@coach/core";
+import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { createAdminClient, hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -84,6 +85,14 @@ export async function POST(req: Request) {
   if (count > COACH.DAILY_LIMIT) {
     await release();
     return json({ error: "daily_limit" }, 429);
+  }
+
+  // Igual que Inicio y editPlan: primero se pone el plan al día (adaptación diaria, calendario). Así el contexto y la
+  // prueba de un cambio al plan son sobre el plan que va a ver "Aplicar". Si falla, se sigue con el que hay.
+  // Sin la zona horaria no se adivina "hoy" (podría ser otra semana): se sigue con el plan que hay.
+  const { data: tzRow, error: tzError } = await supabase.from("profiles").select("timezone").eq("id", user.id).maybeSingle();
+  if (!tzError && tzRow) {
+    await ensureWeekPlan(user.id, todayIn(tzRow.timezone)).catch((e) => console.error("[coach] poner el plan al día", e instanceof Error ? e.message : e));
   }
 
   const data = await loadCoachData(supabase, user.id);

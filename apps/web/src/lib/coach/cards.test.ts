@@ -49,6 +49,20 @@ describe("isCard", () => {
     expect(isCard({ p: { ...log, form: { ...log.form, duration: 40 } }, state: "open" })).toBe(false);
     expect(isCard({ p: { ...log, form: null }, state: "open" })).toBe(false);
   });
+  it("tarjetas de cambio al plan: plan con id válido y pedido que pasa el validador de Editar", () => {
+    const plan = {
+      kind: "plan_change",
+      date: "2026-12-18",
+      planId: "0b6a1f7e-3c2d-4e5f-8a9b-1c2d3e4f5a60",
+      req: { kind: "update", sessionId: "0b6a1f7e-3c2d-4e5f-8a9b-1c2d3e4f5a61", changes: { date: "2026-12-19" } },
+      title: "t",
+      detail: "d",
+    };
+    expect(isCard({ p: plan, state: "open" })).toBe(true);
+    expect(isCard({ p: { ...plan, planId: "x" }, state: "open" })).toBe(false);
+    expect(isCard({ p: { ...plan, req: { kind: "update", sessionId: "x", changes: {} } }, state: "open" })).toBe(false);
+    expect(isCard({ p: { ...plan, req: { kind: "drop" } }, state: "open" })).toBe(false);
+  });
   it("una tarjeta que quedó aplicando se reabre; las demás conservan su estado (sin el error viejo)", () => {
     expect(restoreCard({ p, state: "applying" })).toEqual({ p, state: "open" });
     expect(restoreCard({ p, state: "applied" })).toEqual({ p, state: "applied" });

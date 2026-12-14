@@ -74,6 +74,31 @@ export const PROPOSE_TOOLS: ToolSpec[] = [
       required: ["date", "sport"],
     },
   },
+  {
+    name: "propose_plan_change",
+    description:
+      "Propone UN cambio al plan de esta semana; la app lo revisa con el motor antes de mostrarlo. " +
+      "action update: mover o cambiar una sesión (date y sport la identifican; newDate, newSport, durationMin, intensity lo que cambia). " +
+      "action remove: quitar una sesión (date y sport); mode fewer = entrenar un día menos esta semana, relocate = que el motor la pase " +
+      "a otro día; si no dijo cuál, pregunta. action add: agregar una sesión (date, sport, durationMin, intensity, todos obligatorios; " +
+      "en un día pasado queda registrada como hecha). plannedMin: solo si hay dos sesiones del mismo deporte ese día. " +
+      "Un cambio por respuesta. Nunca inventes minutos ni intensidad.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["update", "remove", "add"] },
+        date: { type: "string", description: "Fecha YYYY-MM-DD de la sesión (o del día donde agregarla), de esta semana" },
+        sport: { type: "string" },
+        plannedMin: { type: "integer" },
+        newDate: { type: "string" },
+        newSport: { type: "string" },
+        durationMin: { type: "integer", minimum: 1 },
+        intensity: { type: "string", enum: ["easy", "moderate", "hard"] },
+        mode: { type: "string", enum: ["fewer", "relocate"] },
+      },
+      required: ["action", "date", "sport"],
+    },
+  },
 ];
 
 export const COACH_TOOLS: ToolSpec[] = [...READ_TOOLS, ...PROPOSE_TOOLS];
@@ -100,8 +125,9 @@ export function coachSystemPrompt(p: { name: string | null; today: string; weekd
     "  minutos, distancia ni intensidad: si falta lo necesario (minutos; intensidad, o metros si es natación), pregunta primero.",
     "- Solo hay tarjeta si llamaste una tool propose_* EN ESTA respuesta y no devolvió error; si no, no menciones Aplicar.",
     "  Las notas entre corchetes del historial ([La persona aplicó: …]) dicen qué pasó con tarjetas anteriores.",
-    "- Todavía no puedes cambiar sesiones del plan (moverlas, quitarlas o agregarlas): si te lo piden, explica que pronto",
-    "  podrás y mientras tanto indica cómo hacerlo en la app (Inicio → la sesión → Editar).",
+    "- Si pide mover, cambiar, quitar o agregar una sesión de esta semana, PROPÓN el cambio con propose_plan_change (uno por",
+    "  respuesta). Si la tool dice que tiene advertencias del motor, explica el riesgo con honestidad y la alternativa si la hay;",
+    "  no hay tarjeta: si igual lo quiere, lo acepta él en Inicio → la sesión → Editar. Nunca lo presiones a aceptar un riesgo.",
     "- No des consejos médicos; ante dolor o lesión, recomienda consultar a un profesional.",
     "Contexto de la semana (JSON):",
     JSON.stringify(p.context),

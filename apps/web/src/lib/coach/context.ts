@@ -14,6 +14,11 @@ import type { ToolHandler } from "@coach/agent";
 import { achievementsView } from "@/lib/achievements-text";
 import { ACHIEVEMENT_COLUMNS, toFullLog, type LogRow } from "@/lib/plan/achievements-input";
 import { proposeLogSession } from "@/lib/coach/log-proposal";
+import { proposePlanChange, type PlanEvaluation } from "@/lib/coach/plan-proposal";
+import { planEdit } from "@/lib/plan/edit-flow";
+import type { EditRequest } from "@/lib/plan/edit-request";
+import { loadWeek } from "@/lib/plan/plan-service";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { proposalLimiter, proposeDayContext } from "@/lib/coach/proposals";
 import { todayIn, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel, adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
@@ -147,6 +152,16 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
   };
 
   const limit = proposalLimiter();
+  // Prueba de un cambio al plan con el mismo flujo que Editar (solo lectura: no guarda). loadWeek lee con el cliente
+  // admin (service role: salta RLS), igual que editPlan, filtrando por el userId del usuario autenticado en la ruta.
+  // El plan ya se puso al día en la ruta (ensureWeekPlan), así que la prueba es sobre el mismo plan que verá editPlan.
+  let editWeek: ReturnType<typeof loadWeek> | null = null;
+  const evaluate = async (req: EditRequest): Promise<PlanEvaluation> => {
+    editWeek ??= loadWeek(createAdminClient(), userId, today);
+    const w = await editWeek;
+    const planId = w.plan?.id ?? null;
+    return { planId, result: planEdit({ ...w, planId }, req, [], planId) };
+  };
   const handlers: Record<string, ToolHandler> = {
     get_day: async (args) => {
       const date = typeof args.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : "";
@@ -169,6 +184,7 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
         ? { forModel: { error: "No pude leer los ajustes de días: no puedo proponer cambios ahora. Que lo haga en Inicio tocando el día." } }
         : limit(proposeDayContext(args, { today, current, derivedFrom })),
     propose_log_session: async (args) => limit(proposeLogSession(args, { today, sessions, names })),
+    propose_plan_change: async (args) => limit(await proposePlanChange(args, { today, sessions, names, evaluate })),
     get_progress: async () => {
       const h = await loadHistory();
       const a = achievements({ logs: h.logs, today, targetDays: base, weekTargets, historyComplete: h.complete });
