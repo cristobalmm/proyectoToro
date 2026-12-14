@@ -6,6 +6,7 @@ import {
   recentMaxBySport,
   weekStartOf,
   weighReminder,
+  type GymRow,
   type ProgressionSuggestion,
   type SessionLog,
 } from "@coach/core";
@@ -16,7 +17,7 @@ const HISTORY_LIMIT = 2000;
 /** Trekkings con nombre que se leen (comparación y sugerencias). Es global, no por cerro: con más de 500, "tu mejor vez"
  * ignora las más antiguas (lejano: revisar si algún día se acerca). */
 const ROUTE_LIMIT = 500;
-/** Filas de gimnasio para sugerir nombres (las más recientes). Las de esta semana se leen aparte y completas. */
+/** Filas de gimnasio del historial, las más recientes (sugerencias, mejores pesos, volumen). Las de esta semana se leen aparte y completas para corregir. */
 const GYM_LIMIT = 3000;
 /** Una semana tiene a lo más ~7 sesiones × 30 filas; con esto nunca se corta. */
 const GYM_WEEK_LIMIT = 1000;
@@ -175,13 +176,15 @@ export default async function Home({ searchParams }: Props) {
       .gte("session_logs.date", weekStart)
       .lte("session_logs.date", today)
       .limit(GYM_WEEK_LIMIT),
-    // b) Para sugerir nombres: los más recientes primero (si se corta, se pierde lo más antiguo).
+    // b) Historial: los más recientes primero (si se corta, se pierde lo más antiguo y no se afirman récords).
     supabase
       .from("log_exercises")
-      .select("log_id, position, exercise, session_logs!inner(date, sport_id)")
+      .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, sport_id, planned_session_id, source)")
       .eq("session_logs.sport_id", "gym")
       .lte("session_logs.date", today)
       .order("session_logs(date)", { ascending: false })
+      // Desempate estable: si se corta, se corta entre registros del mismo día de forma repetible.
+      .order("log_id")
       .limit(GYM_LIMIT),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
@@ -265,12 +268,31 @@ export default async function Home({ searchParams }: Props) {
   else if (gymWeek.state === "unavailable") console.error("[home] ejercicios de la semana", gymWeekRes.error ?? "lista en el límite");
   // b) Sugerencias: no crítico.
   if (gymRes.error && gymWeek.state !== "off") console.error("[home] ejercicios", gymRes.error);
-  if ((gymRes.data ?? []).length >= GYM_LIMIT) console.warn("[home] ejercicios truncados: se sugieren los más recientes");
-  const gymNames = (gymRes.error ? [] : (gymRes.data ?? []))
-    .map((r) => ({ date: joined(r)?.date ?? "", logId: r.log_id as string, position: r.position as number, exercise: r.exercise as string }))
+  const gymHistoryComplete = !gymRes.error && (gymRes.data ?? []).length < GYM_LIMIT;
+  if (!gymRes.error && !gymHistoryComplete) console.warn("[home] ejercicios truncados: sin récords; se sugieren los más recientes");
+  const gymFlat = (gymRes.error ? [] : (gymRes.data ?? []))
+    .map((r) => {
+      const l = joined(r);
+      return {
+        date: l?.date ?? "",
+        logId: r.log_id as string,
+        sessionId: l?.source === "tap" ? (l.planned_session_id ?? null) : null,
+        tap: l?.source === "tap",
+        position: r.position as number,
+        row: { exercise: r.exercise as string, sets: r.sets as number, reps: r.reps as number, kg: r.kg === null ? null : Number(r.kg) },
+      };
+    })
     .filter((x) => x.date !== "")
-    .sort(byDateLogPos)
-    .map((x) => ({ date: x.date, exercise: x.exercise }));
+    .sort(byDateLogPos);
+  const gymNames = gymFlat.map((x) => ({ date: x.date, exercise: x.row.exercise }));
+  // Sesiones de gimnasio con ejercicios (para la tarjeta y la lámina), una por registro.
+  const gymSessionsMap = new Map<string, { logId: string; sessionId: string | null; tap: boolean; date: string; rows: GymRow[] }>();
+  for (const x of gymFlat) {
+    const s = gymSessionsMap.get(x.logId) ?? { logId: x.logId, sessionId: x.sessionId, tap: x.tap, date: x.date, rows: [] };
+    s.rows.push(x.row);
+    gymSessionsMap.set(x.logId, s);
+  }
+  const gymHistory = [...gymSessionsMap.values()];
   const loggedBySession = Object.fromEntries(
     (logsRes.data ?? [])
       .filter((l) => l.planned_session_id && l.source === "tap")
@@ -327,6 +349,8 @@ export default async function Home({ searchParams }: Props) {
   const model = buildTodayModel({
     weekStart, today, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
     gymNames,
+    gymHistory,
+    gymHistoryComplete,
     gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
     history,

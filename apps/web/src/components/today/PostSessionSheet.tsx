@@ -73,6 +73,30 @@ export function PostSessionSheet({ card, weekText, next, justSaved, onClose }: P
           </section>
         )}
 
+        {card.gym?.volume && (
+          <section aria-labelledby="card-gym-volume" className={section}>
+            <h3 id="card-gym-volume" className={heading}>
+              Volumen de esta sesión
+            </h3>
+            <p className="mt-1 text-xl font-bold">{card.gym.volume.text}</p>
+            {card.gym.volume.compare && <p className="mt-0.5 text-[15px] leading-[1.45]">{card.gym.volume.compare}</p>}
+            <p className="mt-1 text-[13px] text-muted">{card.gym.volume.note}</p>
+          </section>
+        )}
+
+        {card.gym && card.gym.bests.length > 0 && (
+          <section aria-labelledby="card-gym-bests" className={section}>
+            <h3 id="card-gym-bests" className={heading}>
+              Tus pesos
+            </h3>
+            <ul className="mt-1 flex flex-col gap-1 text-[15px] leading-[1.45]">
+              {card.gym.bests.map((b) => (
+                <li key={b}>{b}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {card.route && (
           <section aria-labelledby="card-route" className={section}>
             <h3 id="card-route" className={heading}>

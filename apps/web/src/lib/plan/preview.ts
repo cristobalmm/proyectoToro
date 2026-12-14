@@ -108,10 +108,21 @@ export function previewModel(demo: PreviewDemo): { model: TodayModel; today: str
     { exercise: "Dominadas", sets: 3, reps: 8, kg: null },
     { exercise: "Remo con mancuerna", sets: 3, reps: 12, kg: 16 },
   ];
+  // Historial de ejemplo: dos semanas antes, más liviano (para ver récords y la comparación de volumen).
+  const gymBefore = [
+    { exercise: "Press de banca", sets: 3, reps: 10, kg: 37.5 },
+    { exercise: "Press de banca", sets: 2, reps: 6, kg: 45 },
+    { exercise: "Dominadas", sets: 3, reps: 6, kg: null },
+  ];
   const gymExtra =
     demo === "gym"
       ? {
           loggedBySession: { o1: { durationMin: 60, intensity: "hard" as const, exercises: gymMonday } },
+          gymHistory: [
+            { logId: "lg0", sessionId: null, date: "2026-11-20", rows: [{ exercise: "Curl martillo", sets: 3, reps: 12, kg: 10 }] },
+            { logId: "lg1", sessionId: null, date: "2026-11-23", rows: gymBefore },
+            { logId: "lg2", sessionId: "o1", date: "2026-11-30", rows: gymMonday },
+          ],
           gymNames: [
             { date: "2026-11-20", exercise: "Curl martillo", sets: 3, reps: 12, kg: 10 },
             ...gymMonday.map((r) => ({ date: "2026-11-30", exercise: r.exercise })),

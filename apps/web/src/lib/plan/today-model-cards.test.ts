@@ -162,3 +162,33 @@ describe("gimnasio en el modelo de Hoy (ADR 0019, paso 5)", () => {
     expect(s?.logged?.exercises).toEqual(exercises);
   });
 });
+
+describe("tarjeta del gimnasio en el modelo (ADR 0019, paso 5b)", () => {
+  const base = {
+    weekStart: "2026-12-07",
+    today: "2026-12-10",
+    sessions: [row("g", "2026-12-09", "done", { sportId: "gym", durationMin: 60 })],
+    logs: [] as SessionLog[],
+    sportNames: { gym: "Gimnasio" },
+    targetDays: 3,
+    loggedBySession: { g: { durationMin: 60, exercises: [{ exercise: "Sentadilla", sets: 5, reps: 5, kg: 82.5 }] } },
+  };
+  it("compara con el historial sin contarse a sí misma (se reconoce por la sesión del plan)", () => {
+    const m = buildTodayModel({
+      ...base,
+      gymHistory: [
+        { logId: "L0", sessionId: null, date: "2026-12-02", rows: [{ exercise: "Sentadilla", sets: 5, reps: 5, kg: 80 }] },
+        { logId: "L1", sessionId: "g", date: "2026-12-09", rows: [{ exercise: "Sentadilla", sets: 5, reps: 5, kg: 82.5 }] },
+      ],
+      gymHistoryComplete: true,
+    });
+    expect(m.cards.g?.gym?.bests).toEqual(["Nuevo mejor peso en sentadilla: 82,5 kg (antes 80 kg)."]);
+    expect(m.cards.g?.gym?.volume?.compare).toBe("63 kg más que tu última sesión con kg (el miércoles 2 de diciembre: 2.000 kg).");
+    expect(m.cards.g?.worked?.groups.map((x) => x.label)).toEqual(["Sentadilla"]);
+  });
+  it("sin historial cargado no afirma récords ni primeras veces", () => {
+    const m = buildTodayModel(base);
+    expect(m.cards.g?.gym?.bests).toEqual([]);
+    expect(m.cards.g?.gym?.volume?.text).toBe("2.063 kg movidos");
+  });
+});

@@ -2,6 +2,7 @@ import type { DayAdjustment } from "./day-adjust";
 import { metricSlides, type MetricSlide } from "./metric-slides";
 import { whyLines } from "./reason-text";
 import { sessionTitleOf } from "./session-title";
+import { gymCardView } from "./gym-card-text";
 import { cardView, type CardView } from "./post-session-text";
 import {
   cleanRouteName,
@@ -20,7 +21,11 @@ import {
   postSessionCard,
   weekMinutes,
   exerciseSuggestions,
+  gymSessionFact,
+  gymWeekCounts,
+  gymWeekVolume,
   type GymRow,
+  type GymSession,
   type PlannedSession,
   type SessionLog,
   sportWeekComparison,
@@ -144,6 +149,10 @@ export function buildTodayModel(input: {
   loggedBySession?: Record<string, LoggedDetails>;
   /** Nombres de ejercicios anotados, en orden (fecha, registro, posición), para sugerirlos. */
   gymNames?: { date: string; exercise: string }[];
+  /** Sesiones de gimnasio con ejercicios (historial, más recientes; `sessionId` si es de una sesión del plan). */
+  gymHistory?: (GymSession & { sessionId: string | null; tap?: boolean })[];
+  /** false si el historial se cortó: la tarjeta no afirma récords. */
+  gymHistoryComplete?: boolean;
   /** false si falta la migración 0021: la hoja no muestra el formulario de ejercicios. */
   gymEnabled?: boolean;
   /** Historial de registros (hasta ~1 año) para la racha y las comparaciones. Sin él se usan los de la semana. */
@@ -242,6 +251,19 @@ export function buildTodayModel(input: {
     sportName: name(theme),
     minutes: sportIntensitySummary(history, theme, weekStart, today),
     minutesCmp: sportWeekComparison(history, theme, "minutes", weekStart, today),
+    // Gimnasio (paso 5b): volumen de la semana y cuántas sesiones de la semana no tienen ejercicios con kg.
+    // Si la lectura del historial falla, gymHistory llega vacío y la lámina sigue en minutos (no inventa un 0).
+    gym: {
+      volume: gymWeekVolume(input.gymHistory ?? [], weekStart, today, {
+        historyComplete: input.gymHistoryComplete ?? input.gymHistory !== undefined,
+      }),
+      counts: gymWeekCounts(
+        history,
+        (input.gymHistory ?? []).map((h) => ({ date: h.date, rows: h.rows, tap: h.tap ?? h.sessionId !== null })),
+        weekStart,
+        today,
+      ),
+    },
   });
 
   // Tarjeta de cada sesión hecha (fase 3a-6): con lo que registraste (tiempo, distancia, intensidad) o lo planificado.
@@ -266,7 +288,19 @@ export function buildTodayModel(input: {
           weightKg: input.weightKg ?? null,
           routeLogs: input.routeLogs ?? [],
         });
-        return [s.id, cardView(card, name(doneSport))];
+        const view = cardView(card, name(doneSport));
+        // Gimnasio con ejercicios (ADR 0019, paso 5b): volumen, mejores pesos y qué trabajaste (solo con fuente).
+        const rows = doneSport === "gym" ? (logged?.exercises ?? []) : [];
+        if (rows.length > 0) {
+          const own = (input.gymHistory ?? []).find((h) => h.sessionId === s.id);
+          // Fecha del registro (la del historial), no la del plan; sin historial cargado no se afirman récords.
+          const fact = gymSessionFact({ logId: own?.logId ?? `session:${s.id}`, date: own?.date ?? s.date, rows }, input.gymHistory ?? [], {
+            historyComplete: input.gymHistoryComplete ?? input.gymHistory !== undefined,
+          });
+          const gym = gymCardView(fact, new Set(rows.map((r) => routeKey(r.exercise))).size);
+          return [s.id, { ...view, gym, worked: gym.worked ?? view.worked }];
+        }
+        return [s.id, view];
       }),
   );
 

@@ -1,3 +1,4 @@
+import type { GymCardView } from "./gym-card-text";
 // Textos de la tarjeta después de cada sesión (fase 3a-6). El core decide los datos (postSessionCard);
 // aquí solo se dicen en español de Chile, sin inventar nada que no esté en la tarjeta.
 import type { PostSessionCard } from "@coach/core";
@@ -13,6 +14,8 @@ export type CardView = {
   progress: string[];
   /** Trekking con nombre: tu tiempo en ese cerro vs. tus salidas anteriores parecidas (ADR 0020). */
   route: { title: string; text: string; note: string | null } | null;
+  /** Gimnasio con ejercicios: volumen y mejores pesos (ADR 0019, paso 5b). */
+  gym?: GymCardView;
 };
 
 const nf = new Intl.NumberFormat("es-CL");
