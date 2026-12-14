@@ -2,6 +2,7 @@ import type { DayAdjustment } from "./day-adjust";
 import { metricSlides, type MetricSlide } from "./metric-slides";
 import { whyLines } from "./reason-text";
 import { sessionTitleOf } from "./session-title";
+import { cardAchievementsView } from "../achievements-text";
 import { gymCardView } from "./gym-card-text";
 import { cardView, type CardView } from "./post-session-text";
 import {
@@ -26,6 +27,8 @@ import {
   gymWeekVolume,
   type GymRow,
   type GymSession,
+  type Milestone,
+  type PersonalRecord,
   type PlannedSession,
   type SessionLog,
   sportWeekComparison,
@@ -151,6 +154,8 @@ export function buildTodayModel(input: {
   gymNames?: { date: string; exercise: string }[];
   /** Sesiones de gimnasio con ejercicios (historial, más recientes; `sessionId` si es de una sesión del plan). */
   gymHistory?: (GymSession & { sessionId: string | null; tap?: boolean })[];
+  /** Lo que logró cada sesión hecha (id de sesión del plan → hitos y récords; ADR 0022). */
+  logAchievements?: Record<string, { milestones: Milestone[]; records: PersonalRecord[] }>;
   /** false si el historial se cortó: la tarjeta no afirma récords. */
   gymHistoryComplete?: boolean;
   /** false si falta la migración 0021: la hoja no muestra el formulario de ejercicios. */
@@ -288,7 +293,9 @@ export function buildTodayModel(input: {
           weightKg: input.weightKg ?? null,
           routeLogs: input.routeLogs ?? [],
         });
-        const view = cardView(card, name(doneSport));
+        const highlight = input.logAchievements?.[s.id];
+        const ach = highlight ? cardAchievementsView(highlight) : null;
+        const view = { ...cardView(card, name(doneSport)), ...(ach ? { achievements: ach } : {}) };
         // Gimnasio con ejercicios (ADR 0019, paso 5b): volumen, mejores pesos y qué trabajaste (solo con fuente).
         const rows = doneSport === "gym" ? (logged?.exercises ?? []) : [];
         if (rows.length > 0) {

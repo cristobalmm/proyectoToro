@@ -142,6 +142,8 @@ export function previewModel(demo: PreviewDemo): { model: TodayModel; today: str
       weekStart: WEEK,
       today: TODAY,
       sportNames: NAMES,
+      // Logros de ejemplo en la sesión del lunes (ADR 0022, 3a-2), para ver el destacado de la tarjeta.
+      logAchievements: { o1: { milestones: [{ kind: "hours", hours: 10 }, { kind: "streak", weeks: 4 }], records: [] } },
       ...d,
       history: [...HISTORY, ...(demo === "hiking" ? ROUTES : []), ...("past" in d ? d.past : []), ...d.logs],
       targetDays: 3,

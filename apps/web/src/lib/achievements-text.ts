@@ -117,3 +117,46 @@ export function achievementsView(a: Achievements, partial: boolean, gymMissing =
     gymMissing,
   };
 }
+
+export type CardAchievements = { title: string; lines: string[] };
+
+/** Destacado de la tarjeta tras la sesión (3a-2): lo que logró este registro. null si nada. */
+export function cardAchievementsView(x: { milestones: Milestone[]; records: PersonalRecord[] }): CardAchievements | null {
+  const lines = [
+    // Frases que dejan claro que es un total, no lo de esta sesión.
+    ...x.milestones.map((m) => {
+      switch (m.kind) {
+        case "streak":
+          return `Lograste ${plural(m.weeks, "semana", "semanas")} seguidas cumpliendo tu meta.`;
+        case "hours":
+          return `Llegaste a ${plural(m.hours, "hora", "horas")} entrenando en total.`;
+        case "distance":
+          return `Ya sumas ${n(m.km)} km ${m.sportId === "swimming" ? "nadados" : "trotados"} en total.`;
+        case "elevation":
+          return `Ya sumas ${n(m.meters)} m de desnivel subidos en total.`;
+      }
+    }),
+    ...x.records.flatMap((r) => {
+      switch (r.kind) {
+        case "swim_pace":
+          return r.previousSecPer100m === null
+            ? []
+            : [`Nuevo récord: tu mejor ritmo nadando, ${formatPace(r.secPer100m)} /100 m (antes ${formatPace(r.previousSecPer100m)}).`];
+        case "run_pace":
+          return r.previousSecPerKm === null
+            ? []
+            : [`Nuevo récord: tu mejor ritmo trotando, ${formatPace(r.secPerKm)} /km (antes ${formatPace(r.previousSecPerKm)}).`];
+        case "route_time":
+          return [
+            `Nuevo récord en ${r.route}: ${formatDuration(r.durationMin)} (antes ${formatDuration(r.previousMin)})${
+              r.assumed ? ", frente a una salida con el mismo nombre que no pudimos confirmar como la misma ruta" : ""
+            }.`,
+          ];
+        case "gym_weight":
+          return [];
+      }
+    }),
+  ];
+  if (lines.length === 0) return null;
+  return { title: lines.length === 1 ? "¡Un logro!" : `¡${lines.length} logros!`, lines };
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Achievements } from "@coach/core";
-import { achievementsView, milestoneTitle, shortDate } from "./achievements-text";
+import { achievementsView, cardAchievementsView, milestoneTitle, shortDate } from "./achievements-text";
 
 const empty: Achievements = { earned: [], next: [], records: [], currentStreak: 0 };
 
@@ -102,5 +102,38 @@ describe("achievementsView — revisión", () => {
   it("menos de una hora para el hito: en minutos", () => {
     const v = achievementsView({ ...empty, next: [{ milestone: { kind: "hours", hours: 25 }, current: 24.9, target: 25, remaining: 0.1 }] }, false);
     expect(v.next[0]!.progress).toBe("Llevas 24,9 h; te faltan 6 min.");
+  });
+});
+
+describe("cardAchievementsView (destacado en la tarjeta)", () => {
+  it("nada que destacar: null", () => {
+    expect(cardAchievementsView({ milestones: [], records: [] })).toBeNull();
+  });
+  it("hitos y récords con su antes", () => {
+    expect(
+      cardAchievementsView({
+        milestones: [{ kind: "hours", hours: 10 }, { kind: "streak", weeks: 4 }],
+        records: [
+          { kind: "swim_pace", secPer100m: 123, distanceM: 1500, date: "2026-12-03", previousSecPer100m: 126, count: 4 },
+          { kind: "route_time", route: "Manquehue", durationMin: 200, date: "2026-12-03", previousMin: 240, times: 2, assumed: true },
+        ],
+      }),
+    ).toEqual({
+      title: "¡4 logros!",
+      lines: [
+        "Llegaste a 10 horas entrenando en total.",
+        "Lograste 4 semanas seguidas cumpliendo tu meta.",
+        "Nuevo récord: tu mejor ritmo nadando, 2:03 /100 m (antes 2:06).",
+        "Nuevo récord en Manquehue: 3 h 20 min (antes 4 h), frente a una salida con el mismo nombre que no pudimos confirmar como la misma ruta.",
+      ],
+    });
+  });
+  it("un solo logro; un ritmo sin anterior no se celebra como récord", () => {
+    expect(
+      cardAchievementsView({
+        milestones: [{ kind: "distance", sportId: "running", km: 50 }],
+        records: [{ kind: "run_pace", secPerKm: 300, distanceM: 5000, date: "2026-12-03", previousSecPerKm: null, count: 1 }],
+      }),
+    ).toEqual({ title: "¡Un logro!", lines: ["Ya sumas 50 km trotados en total."] });
   });
 });

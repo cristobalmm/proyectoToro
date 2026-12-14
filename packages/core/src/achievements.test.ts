@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ACHIEVEMENTS,
   achievements,
+  achievementsOfLog,
   type Achievements,
   type EarnedMilestone,
   type Milestone,
@@ -630,5 +631,158 @@ describe("revisión: récords y constancia", () => {
     const a = calc([tennis("1990-01-03"), tennis(day(0, 0)), tennis(day(0, 1)), tennis(day(0, 2))]);
     expect(Date.now() - t).toBeLessThan(500);
     expect(a.currentStreak).toBe(1);
+  });
+});
+
+describe("achievementsOfLog: lo que logró un registro (tarjeta tras la sesión)", () => {
+  const empty: Achievements = { earned: [], next: [], records: [], currentStreak: 0 };
+  const withAll = (earned: EarnedMilestone[], records: PersonalRecord[]): Achievements => ({ ...empty, earned, records });
+
+  it("se exporta también desde el índice del paquete", () => {
+    expect(typeof (core as Record<string, unknown>).achievementsOfLog).toBe("function");
+  });
+
+  it("un registro que cruza la racha de 2 semanas y las 10 horas destaca ambos hitos, en el orden de earned", () => {
+    const a = calc([tennis(day(1, 0), 300, { id: "a" }), tennis(day(0, 0), 300, { id: "b" })]);
+    expect(achievementsOfLog(a, "b")).toEqual({
+      milestones: [
+        { kind: "streak", weeks: 2 },
+        { kind: "hours", hours: 10 },
+      ],
+      records: [],
+    });
+  });
+
+  it("un registro que no gatilló nada no destaca nada", () => {
+    const a = calc([tennis(day(1, 0), 300, { id: "a" }), tennis(day(0, 0), 300, { id: "b" })]);
+    expect(achievementsOfLog(a, "a")).toEqual({ milestones: [], records: [] });
+  });
+
+  it("un logId que no existe no destaca nada", () => {
+    const a = calc([tennis(day(1, 0), 300, { id: "a" }), tennis(day(0, 0), 300, { id: "b" })]);
+    expect(achievementsOfLog(a, "zzz")).toEqual({ milestones: [], records: [] });
+  });
+
+  it("logros vacíos: no destaca nada", () => {
+    expect(achievementsOfLog(empty, "a")).toEqual({ milestones: [], records: [] });
+  });
+
+  it("logId vacío no destaca nada, aunque haya entradas con logId vacío", () => {
+    const a = withAll(
+      [{ milestone: { kind: "hours", hours: 10 }, date: day(0, 0), logId: "" }, { milestone: { kind: "streak", weeks: 2 }, date: day(0, 0) }],
+      [{ kind: "route_time", route: "Manquehue", durationMin: 200, date: day(0, 0), logId: "", previousMin: 240, times: 2, assumed: false }],
+    );
+    expect(achievementsOfLog(a, "")).toEqual({ milestones: [], records: [] });
+  });
+
+  it("conserva el orden de earned y de records tal como vienen", () => {
+    const a = withAll(
+      [
+        { milestone: { kind: "elevation", meters: 1000 }, date: day(0, 0), logId: "x" },
+        { milestone: { kind: "streak", weeks: 4 }, date: day(0, 0), logId: "otro" },
+        { milestone: { kind: "hours", hours: 25 }, date: day(0, 0), logId: "x" },
+      ],
+      [
+        { kind: "route_time", route: "Manquehue", durationMin: 200, date: day(0, 0), logId: "x", previousMin: 240, times: 3, assumed: false },
+        { kind: "run_pace", secPerKm: 300, distanceM: 5000, date: day(0, 0), logId: "x", previousSecPerKm: 330, count: 4 },
+        { kind: "swim_pace", secPer100m: 110, distanceM: 1500, date: day(0, 0), logId: "x", previousSecPer100m: 120, count: 5 },
+      ],
+    );
+    const r = achievementsOfLog(a, "x");
+    expect(r.milestones).toEqual([
+      { kind: "elevation", meters: 1000 },
+      { kind: "hours", hours: 25 },
+    ]);
+    expect(r.records.map((x) => x.kind)).toEqual(["route_time", "run_pace", "swim_pace"]);
+  });
+
+  it("récord de ritmo nadando que mejora uno anterior sí se destaca en ese registro", () => {
+    const a = calc([swim(day(3, 0), 1000, 25, { id: "s1" }), swim(day(1, 0), 1000, 20, { id: "s2" })]);
+    const r = achievementsOfLog(a, "s2");
+    expect(r.records).toEqual([
+      { kind: "swim_pace", secPer100m: 120, distanceM: 1000, date: day(1, 0), logId: "s2", previousSecPer100m: 150, count: 2 },
+    ]);
+    expect(achievementsOfLog(a, "s1").records).toEqual([]);
+  });
+
+  it("récord de ritmo trotando que mejora uno anterior sí se destaca en ese registro", () => {
+    const a = calc([run(day(3, 0), 5000, 30, { id: "r1" }), run(day(1, 0), 5000, 25, { id: "r2" })]);
+    expect(achievementsOfLog(a, "r2").records).toEqual([
+      { kind: "run_pace", secPerKm: 300, distanceM: 5000, date: day(1, 0), logId: "r2", previousSecPerKm: 360, count: 2 },
+    ]);
+  });
+
+  it("primera sesión comparable de natación (count 1, sin anterior) no se destaca como récord", () => {
+    const a = calc([swim(day(1, 0), 1000, 20, { id: "s" })]);
+    expect(a.records).toEqual([expect.objectContaining({ kind: "swim_pace", logId: "s", previousSecPer100m: null, count: 1 })]);
+    expect(achievementsOfLog(a, "s").records).toEqual([]);
+  });
+
+  it("primera salida comparable trotando (sin anterior) no se destaca, aunque ninguna posterior la supere", () => {
+    const a = calc([run(day(3, 0), 5000, 25, { id: "r1" }), run(day(1, 0), 5000, 30, { id: "r2" })]);
+    expect(a.records).toEqual([expect.objectContaining({ kind: "run_pace", logId: "r1", previousSecPerKm: null, count: 2 })]);
+    expect(achievementsOfLog(a, "r1").records).toEqual([]);
+    expect(achievementsOfLog(a, "r2").records).toEqual([]);
+  });
+
+  it("el récord vigente de otra sesión no aparece en la tarjeta del registro nuevo", () => {
+    const a = calc([
+      swim(day(4, 0), 1000, 25, { id: "s1" }),
+      swim(day(3, 0), 1000, 20, { id: "s2" }),
+      swim(day(0, 0), 1000, 24, { id: "s3" }),
+    ]);
+    expect(a.records).toEqual([expect.objectContaining({ kind: "swim_pace", logId: "s2" })]);
+    expect(achievementsOfLog(a, "s3")).toEqual({ milestones: [], records: [] });
+  });
+
+  it("mejor tiempo en un cerro se destaca en el registro que lo logró", () => {
+    const a = calc([
+      hike(day(3, 5), 240, { id: "h1", routeName: "Manquehue", distanceM: 9000, elevationGainM: 900 }),
+      hike(day(1, 5), 200, { id: "h2", routeName: "Manquehue", distanceM: 9000, elevationGainM: 900 }),
+    ]);
+    expect(achievementsOfLog(a, "h2").records).toEqual([
+      expect.objectContaining({ kind: "route_time", logId: "h2", previousMin: 240, assumed: false }),
+    ]);
+    expect(achievementsOfLog(a, "h1").records).toEqual([]);
+  });
+
+  it("mejor tiempo en un cerro con comparación supuesta (assumed) igual se destaca: la UI lo aclara", () => {
+    const a = calc([
+      hike(day(3, 5), 240, { id: "h1", routeName: "Manquehue" }),
+      hike(day(1, 5), 200, { id: "h2", routeName: "Manquehue", distanceM: 9000, elevationGainM: 900 }),
+    ]);
+    expect(achievementsOfLog(a, "h2").records).toEqual([
+      expect.objectContaining({ kind: "route_time", logId: "h2", previousMin: 240, assumed: true }),
+    ]);
+  });
+
+  it("los récords de peso del gimnasio nunca se destacan (la tarjeta del gimnasio ya muestra los pesos)", () => {
+    const a = calc([log(day(1, 0), "gym", 60, { id: "g" })], {
+      gymRows: [{ exercise: "Sentadilla", sets: 3, reps: 5, kg: 70, date: day(1, 0) }],
+    });
+    expect(a.records).toEqual([expect.objectContaining({ kind: "gym_weight" })]);
+    expect(achievementsOfLog(a, "g").records).toEqual([]);
+  });
+
+  it("un récord de gimnasio nunca se destaca aunque traiga un logId que coincida", () => {
+    const gymWithId = { kind: "gym_weight", exercise: "Sentadilla", kg: 70, date: day(1, 0), days: 1, logId: "g" } as unknown as PersonalRecord;
+    expect(achievementsOfLog(withAll([], [gymWithId]), "g").records).toEqual([]);
+  });
+
+  it("hitos y récord en el mismo registro se destacan juntos", () => {
+    const a = calc([swim(day(1, 0), 5000, 150, { id: "s1" }), swim(day(0, 0), 5000, 120, { id: "s2" })]);
+    const r = achievementsOfLog(a, "s2");
+    expect(r.milestones).toEqual(expect.arrayContaining([
+      { kind: "streak", weeks: 2 },
+      { kind: "distance", sportId: "swimming", km: 10 },
+    ]));
+    expect(r.records).toEqual([expect.objectContaining({ kind: "swim_pace", logId: "s2", previousSecPer100m: 180 })]);
+  });
+
+  it("no modifica los logros recibidos", () => {
+    const a = calc([tennis(day(1, 0), 300, { id: "a" }), tennis(day(0, 0), 300, { id: "b" })]);
+    const copy = structuredClone(a);
+    achievementsOfLog(a, "b");
+    expect(a).toEqual(copy);
   });
 });

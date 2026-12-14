@@ -1,3 +1,4 @@
+import type { CardAchievements } from "../achievements-text";
 import type { GymCardView } from "./gym-card-text";
 // Textos de la tarjeta después de cada sesión (fase 3a-6). El core decide los datos (postSessionCard);
 // aquí solo se dicen en español de Chile, sin inventar nada que no esté en la tarjeta.
@@ -16,6 +17,8 @@ export type CardView = {
   route: { title: string; text: string; note: string | null } | null;
   /** Gimnasio con ejercicios: volumen y mejores pesos (ADR 0019, paso 5b). */
   gym?: GymCardView;
+  /** Logros de esta sesión (ADR 0022, 3a-2). */
+  achievements?: CardAchievements;
 };
 
 const nf = new Intl.NumberFormat("es-CL");

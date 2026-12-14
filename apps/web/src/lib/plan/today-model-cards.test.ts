@@ -192,3 +192,30 @@ describe("tarjeta del gimnasio en el modelo (ADR 0019, paso 5b)", () => {
     expect(m.cards.g?.gym?.volume?.text).toBe("2.063 kg movidos");
   });
 });
+
+describe("destacado de logros en la tarjeta (ADR 0022, 3a-2)", () => {
+  const base = {
+    weekStart: "2026-12-07",
+    today: "2026-12-10",
+    sessions: [row("a", "2026-12-08", "done", { sportId: "tennis", durationMin: 60 }), row("b", "2026-12-09", "done", { sportId: "tennis", durationMin: 60 })],
+    logs: [] as SessionLog[],
+    sportNames: { tennis: "Tenis" },
+    targetDays: 3,
+  };
+  it("solo la sesión con logros lleva el destacado", () => {
+    const m = buildTodayModel({ ...base, logAchievements: { a: { milestones: [{ kind: "hours", hours: 10 }], records: [] } } });
+    expect(m.cards.a?.achievements).toEqual({ title: "¡Un logro!", lines: ["Llegaste a 10 horas entrenando en total."] });
+    expect(m.cards.b?.achievements).toBeUndefined();
+  });
+  it("sin nada que destacar (o solo un ritmo sin marca anterior): sin destacado", () => {
+    const m = buildTodayModel({
+      ...base,
+      logAchievements: {
+        a: { milestones: [], records: [] },
+        b: { milestones: [], records: [{ kind: "run_pace", secPerKm: 300, distanceM: 5000, date: "2026-12-09", previousSecPerKm: null, count: 1 }] },
+      },
+    });
+    expect(m.cards.a?.achievements).toBeUndefined();
+    expect(m.cards.b?.achievements).toBeUndefined();
+  });
+});

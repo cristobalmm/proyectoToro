@@ -55,6 +55,20 @@ export function PostSessionSheet({ card, weekText, next, justSaved, onClose }: P
         </h2>
         {card.pace && <p className="mt-1 text-[15px]">{card.pace}</p>}
 
+        {card.achievements && (
+          <section aria-labelledby="card-achievements" className="mt-4 rounded-[18px] border-2 border-[#c98f12] bg-achievement px-4 py-3 text-ink">
+            <h3 id="card-achievements" className="flex items-center gap-2 font-display text-xl font-bold">
+              <span aria-hidden="true">★</span>
+              {card.achievements.title}
+            </h3>
+            <ul className="mt-1 flex flex-col gap-1 text-[15px] leading-[1.45]">
+              {card.achievements.lines.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         {card.energy && (
           <section aria-labelledby="card-energy" className={section}>
             <h3 id="card-energy" className={heading}>
