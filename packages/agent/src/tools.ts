@@ -1,5 +1,5 @@
-// Tools del coach (ADR 0023). En 3b-1 solo leen; las que proponen cambios llegan en 3b-2.
-// Las implementa apps/web (lib/coach/context.ts) con el cliente del usuario (RLS) y los cálculos de @coach/core.
+// Tools del coach (ADR 0023). Las de lectura consultan; las de propuesta NO escriben: arman una tarjeta que la persona
+// aplica (o no) con un botón. Las implementa apps/web (lib/coach) con el cliente del usuario (RLS) y @coach/core.
 import type { ToolSpec } from "./provider";
 
 export const READ_TOOLS: ToolSpec[] = [
@@ -29,6 +29,31 @@ export const READ_TOOLS: ToolSpec[] = [
   },
 ];
 
+/** Tools que proponen cambios (3b-2). Nunca aplican nada: la app muestra una tarjeta con "Aplicar". */
+export const PROPOSE_TOOLS: ToolSpec[] = [
+  {
+    name: "propose_day_context",
+    description:
+      "Propone ajustar UN día de esta semana (desde hoy hasta el domingo) según lo que cuenta la persona. " +
+      "away: fuera de casa (indica en facilities qué hay disponible: pool piscina, court cancha de tenis, field cancha de fútbol, gym gimnasio; " +
+      "si no dijo qué hay, usa []); home: en casa aunque el calendario diga viaje; heavy: día pesado, nada intenso; " +
+      "light: carga normal aunque haya evaluación (includePrevDay true para incluir la víspera); rest: no puede entrenar ese día; " +
+      "none: quitar el ajuste del día. Una llamada por día.",
+    parameters: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "Fecha YYYY-MM-DD, desde hoy hasta el domingo de esta semana" },
+        choice: { type: "string", enum: ["away", "home", "heavy", "light", "rest", "none"] },
+        facilities: { type: "array", items: { type: "string", enum: ["pool", "court", "field", "gym"] } },
+        includePrevDay: { type: "boolean" },
+      },
+      required: ["date", "choice"],
+    },
+  },
+];
+
+export const COACH_TOOLS: ToolSpec[] = [...READ_TOOLS, ...PROPOSE_TOOLS];
+
 /**
  * Prompt de sistema (ADR 0004, 0023). `context` es un resumen de la semana armado por la app con datos del motor
  * (sin peso ni títulos del calendario), para que el modelo no gaste peticiones pidiéndolo.
@@ -43,8 +68,14 @@ export function coachSystemPrompt(p: { name: string | null; today: string; weekd
     "- Si un dato no está, dilo y sugiere dónde verlo en la app (pestañas Inicio o Progreso). No adivines.",
     "- Honesto primero, motivador después: sin elogios vacíos; si no cumplió, no culpes; ajusta con realismo.",
     "- Para explicar por qué hay una sesión un día, usa get_day (las razones del motor).",
-    "- Todavía no puedes cambiar el plan, registrar sesiones ni ajustar días: si te lo piden, explica que pronto podrás",
-    "  y mientras tanto indica cómo hacerlo en la app (Inicio → la sesión → Editar, o Ajustes).",
+    "- Si cuenta algo de un día de esta semana (viaje, día pesado, prueba, que no puede entrenar), PROPÓN el ajuste con",
+    "  propose_day_context. Usa las fechas de semana.dias; si no queda claro qué día es, pregunta antes de proponer.",
+    "  La app muestra una tarjeta y la persona decide con \"Aplicar\": nunca digas que ya está hecho; di que lo revise y lo aplique.",
+    "  Si la tool responde con un error, explícalo con tus palabras y no lo intentes con otra fecha por tu cuenta.",
+    "  Solo hay tarjeta si llamaste propose_day_context EN ESTA respuesta y no devolvió error; si no, no menciones Aplicar.",
+    "  Las notas entre corchetes del historial ([La persona aplicó: …]) dicen qué pasó con tarjetas anteriores.",
+    "- Todavía no puedes registrar sesiones ni cambiar sesiones del plan: si te lo piden, explica que pronto podrás",
+    "  y mientras tanto indica cómo hacerlo en la app (Inicio → la sesión → Registrar o Editar).",
     "- No des consejos médicos; ante dolor o lesión, recomienda consultar a un profesional.",
     "Contexto de la semana (JSON):",
     JSON.stringify(p.context),

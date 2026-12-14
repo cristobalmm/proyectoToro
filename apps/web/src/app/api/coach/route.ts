@@ -1,9 +1,11 @@
-import { coachSystemPrompt, groqProvider, READ_TOOLS, runAgent } from "@coach/agent";
+import { COACH_TOOLS, coachSystemPrompt, groqProvider, runAgent } from "@coach/agent";
 import { NextResponse } from "next/server";
 import { loadCoachData } from "@/lib/coach/context";
 import { COACH, parseCoachTurns } from "@/lib/coach/messages";
+import { dayLabel, finalProposals, type CoachProposal } from "@/lib/coach/proposals";
 import { isSupabaseConfigured } from "@/lib/env";
-import { weekdayNameEs } from "@/lib/plan/dates";
+import { todayIn, weekdayNameEs } from "@/lib/plan/dates";
+import { addDays, weekStartOf } from "@coach/core";
 import { createAdminClient, hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -11,14 +13,17 @@ export type CoachError = "invalid" | "unauthorized" | "not_configured" | "daily_
 
 /** Tope de la función en Vercel: el ciclo del agente tiene su propio plazo (45 s), así la reserva nunca queda colgada. */
 export const maxDuration = 60;
-export type CoachResponse = { reply: string } | { error: CoachError };
+export type CoachResponse = { reply: string; proposals?: CoachProposal[] } | { error: CoachError };
 
 /** Tamaño máximo del cuerpo (10 turnos de hasta 2.000 caracteres sobran con esto). */
 const MAX_BODY = 64 * 1024;
 
 const json = (body: CoachResponse, status = 200) => NextResponse.json(body, { status });
 
-/** Chat del coach (ADR 0023): responde preguntas con los datos de tu semana. Nunca escribe en la base. */
+/**
+ * Chat del coach (ADR 0023): responde con los datos de tu semana y puede PROPONER cambios (tarjetas). Nunca escribe
+ * en la base: aplicar una propuesta es otra llamada, a la misma acción que usan los botones de Inicio.
+ */
 export async function POST(req: Request) {
   // Solo JSON (un POST "text/plain" desde otro sitio no pasa) y de tamaño acotado.
   if (!req.headers.get("content-type")?.includes("application/json")) return json({ error: "invalid" }, 415);
@@ -34,7 +39,7 @@ export async function POST(req: Request) {
 
   // Vista previa (sin Supabase): una respuesta fija, sin llamar a ningún modelo.
   if (!isSupabaseConfigured()) {
-    return json({ reply: "Vista previa: aquí respondería el coach con los datos de tu semana. Conecta Supabase y la llave de Groq para probarlo de verdad." });
+    return json({ reply: "Vista previa: aquí respondería el coach con los datos de tu semana. Así se ve una propuesta:", proposals: [previewProposal()] });
   }
   const apiKey = process.env.GROQ_API_KEY;
   // Sin la secret key no se puede registrar cada mensaje y el tope diario no funcionaría: el chat no se ofrece.
@@ -93,7 +98,7 @@ export async function POST(req: Request) {
     models: [...COACH.MODELS],
     system: coachSystemPrompt({ name: data.name, today: data.today, weekday: weekdayNameEs(data.today), context: data.context }),
     messages: turns,
-    tools: READ_TOOLS,
+    tools: COACH_TOOLS,
     handlers: data.handlers,
     deadlineMs: 45_000,
   });
@@ -112,6 +117,26 @@ export async function POST(req: Request) {
     .eq("id", reserved.id);
   if (error) console.error("[coach] registrar ejecución", error);
 
-  if (result.ok) return json({ reply: result.reply });
+  if (result.ok) {
+    const proposals = finalProposals(result.proposals);
+    return json(proposals.length ? { reply: result.reply, proposals } : { reply: result.reply });
+  }
   return result.reason === "too_long" ? json({ error: "too_long" }, 503) : json({ error: "unavailable" }, 503);
+}
+
+/** Tarjeta de ejemplo para la vista previa (aplicarla responde que falta conectar Supabase). */
+function previewProposal(): CoachProposal {
+  const today = todayIn(null);
+  const tomorrow = addDays(today, 1);
+  // El domingo, "mañana" ya es otra semana: se usa hoy.
+  const date = tomorrow > addDays(weekStartOf(today), 6) ? today : tomorrow;
+  return {
+    kind: "day_context",
+    date,
+    choice: "away",
+    facilities: ["pool"],
+    includePrevDay: false,
+    title: `${dayLabel(date, today)}: Fuera de casa, hay piscina`,
+    detail: "Solo deportes que se puedan hacer donde estés. Al aplicarlo, tu plan se ajusta desde hoy.",
+  };
 }

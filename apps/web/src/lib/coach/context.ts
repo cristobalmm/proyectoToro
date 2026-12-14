@@ -13,7 +13,9 @@ import {
 import type { ToolHandler } from "@coach/agent";
 import { achievementsView } from "@/lib/achievements-text";
 import { ACHIEVEMENT_COLUMNS, toFullLog, type LogRow } from "@/lib/plan/achievements-input";
-import { todayIn } from "@/lib/plan/dates";
+import { proposalLimiter, proposeDayContext } from "@/lib/coach/proposals";
+import { todayIn, weekdayNameEs } from "@/lib/plan/dates";
+import { adjustmentLabel, adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { parseReasons, whyLines } from "@/lib/plan/reason-text";
 import type { createClient } from "@/lib/supabase/server";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
@@ -42,7 +44,7 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
   const today = todayIn(profile.timezone);
   const weekStart = weekStartOf(today);
 
-  const [planRes, logsRes, sportsRes, adjustRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, overridesRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
@@ -58,8 +60,20 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
       .eq("user_id", userId)
       .eq("is_current", true)
       .neq("target_days_adjust", 0),
+    // Ajustes de días de esta semana (ADR 0014), igual que Inicio: el coach los ve y propone sobre ellos.
+    supabase
+      .from("context_overrides")
+      .select("date_from, date_to, anchor_date, away, available_facilities, load, no_training")
+      .eq("user_id", userId)
+      .eq("source", "tap")
+      .gte("date_to", weekStart)
+      .lte("date_to", addDays(weekStart, 6))
+      .order("created_at")
+      .order("id"),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error) return null;
+  // Sin los ajustes actuales, una propuesta podría decir mal qué reemplaza: el chat sigue, pero sin proponer.
+  if (overridesRes.error) console.error("[coach] ajustes de días", overridesRes.error);
   if (adjustRes.error) console.error("[coach] metas por semana", adjustRes.error);
 
   const names = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id as string, s.name as string]));
@@ -79,9 +93,23 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
     (logsRes.data ?? []).filter((l) => isValidLog({ durationMin: l.duration_min as number })).map((l) => l.date as string),
   );
 
+  const { byDay: current, derivedFrom } = adjustmentsOfWeek((overridesRes.data ?? []) as StoredRow[]);
+  const dayAdjustment = (d: string) =>
+    current[d] ? adjustmentLabel(current[d]) : derivedFrom[d] ? `Carga normal (víspera del ${weekdayNameEs(derivedFrom[d])})` : null;
+  const week = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
   const context = {
     hoy: today,
-    semana: { desde: weekStart, hasta: addDays(weekStart, 6), metaDias: target, diasEntrenados: days.size },
+    semana: {
+      desde: weekStart,
+      hasta: addDays(weekStart, 6),
+      metaDias: target,
+      diasEntrenados: days.size,
+      // Para que el modelo no se equivoque al pasar de "el jueves" a una fecha.
+      dias: week.map((d) => {
+        const ajuste = dayAdjustment(d);
+        return { fecha: d, dia: weekdayNameEs(d), ...(ajuste ? { ajuste } : {}) };
+      }),
+    },
     plan: sessions.length
       ? sessions.map((s) => ({
           fecha: s.date,
@@ -117,6 +145,7 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
     return history;
   };
 
+  const limit = proposalLimiter();
   const handlers: Record<string, ToolHandler> = {
     get_day: async (args) => {
       const date = typeof args.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : "";
@@ -134,6 +163,10 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
           : { sesiones: "ninguna ese día (descanso o sin plan)" },
       };
     },
+    propose_day_context: async (args) =>
+      overridesRes.error
+        ? { forModel: { error: "No pude leer los ajustes de días: no puedo proponer cambios ahora. Que lo haga en Inicio tocando el día." } }
+        : limit(proposeDayContext(args, { today, current, derivedFrom })),
     get_progress: async () => {
       const h = await loadHistory();
       const a = achievements({ logs: h.logs, today, targetDays: base, weekTargets, historyComplete: h.complete });

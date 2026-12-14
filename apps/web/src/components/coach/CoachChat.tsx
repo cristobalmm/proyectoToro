@@ -1,11 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useEffect, useId, useRef, useState } from "react";
 import type { CoachError, CoachResponse } from "@/app/api/coach/route";
-import { COACH, type CoachTurn } from "@/lib/coach/messages";
+import { saveDayAdjustment } from "@/app/actions/day-adjust";
+import { COACH } from "@/lib/coach/messages";
+import { isCard, restoreCard, toModelTurn, type Card, type Turn } from "@/lib/coach/cards";
+import type { CoachProposal } from "@/lib/coach/proposals";
+
+/** Aplica la propuesta con la misma acción que la hoja del día (valida fecha, ajuste e instalaciones de nuevo). */
+async function applyProposal(p: CoachProposal): Promise<string | null> {
+  const fd = new FormData();
+  fd.set("date", p.date);
+  fd.set("choice", p.choice);
+  for (const f of p.facilities) fd.append("facility", f);
+  if (p.includePrevDay) fd.set("prevDay", "on");
+  const r = await saveDayAdjustment({}, fd);
+  return r.ok ? null : (r.error ?? "No se pudo aplicar. Inténtalo de nuevo.");
+}
 
 const STORE = "coach-chat";
-const SUGGESTIONS = ["¿Cómo voy esta semana?", "¿Por qué tengo esta sesión hoy?", "¿Qué logro tengo más cerca?"];
+const SUGGESTIONS = ["¿Cómo voy esta semana?", "¿Por qué tengo esta sesión hoy?", "¿Qué logro tengo más cerca?", "Mañana estoy fuera de casa"];
 
 const ERRORS: Record<CoachError, string> = {
   invalid: "No pude enviar ese mensaje. Revisa que no esté vacío ni sea muy largo.",
@@ -21,7 +36,9 @@ const ERRORS: Record<CoachError, string> = {
  * Chat del coach (ADR 0023). La conversación vive solo en esta pestaña (sessionStorage): no se guarda en la base.
  */
 export function CoachChat({ name }: { name: string | null }) {
-  const [turns, setTurns] = useState<CoachTurn[]>([]);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  // Guarda contra el doble toque en "Aplicar" (por tarjeta).
+  const applying = useRef(new Set<string>());
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   // Guarda contra el doble toque (el estado `busy` llega tarde al closure).
@@ -33,7 +50,17 @@ export function CoachChat({ name }: { name: string | null }) {
   useEffect(() => {
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "[]");
-      if (Array.isArray(saved)) setTurns(saved.filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string"));
+      if (Array.isArray(saved)) {
+        setTurns(
+          saved
+            .filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string")
+            .map((t) => ({
+              role: t.role,
+              content: t.content,
+              ...(Array.isArray(t.cards) ? { cards: t.cards.filter(isCard).map(restoreCard) } : {}),
+            })),
+        );
+      }
     } catch {
       // Sin almacenamiento: la conversación vive mientras la página esté abierta.
     }
@@ -42,14 +69,17 @@ export function CoachChat({ name }: { name: string | null }) {
     try {
       sessionStorage.setItem(STORE, JSON.stringify(turns.slice(-30)));
     } catch {}
-    endRef.current?.scrollIntoView({ block: "end" });
   }, [turns]);
+  // Solo al llegar un mensaje nuevo: aplicar o descartar una tarjeta no debe mover la vista.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [turns.length]);
 
   const send = async (message: string) => {
     const content = message.trim();
     if (!content || sending.current) return;
     sending.current = true;
-    const next: CoachTurn[] = [...turns, { role: "user", content }];
+    const next: Turn[] = [...turns, { role: "user", content }];
     setTurns(next);
     setText("");
     setError(null);
@@ -59,10 +89,14 @@ export function CoachChat({ name }: { name: string | null }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         // Solo los turnos recientes (el servidor también recorta).
-        body: JSON.stringify({ messages: next.slice(-COACH.MAX_TURNS) }),
+        body: JSON.stringify({ messages: next.slice(-COACH.MAX_TURNS).map(toModelTurn) }),
       });
       const body = (await res.json().catch(() => null)) as CoachResponse | null;
-      if (body && "reply" in body) setTurns([...next, { role: "assistant", content: body.reply }]);
+      if (body && "reply" in body) {
+        const cards = (body.proposals ?? []).map((p): Card => ({ p, state: "open" }));
+        // Forma funcional: mientras el coach pensaba pudiste aplicar o descartar una tarjeta anterior.
+        setTurns((all) => [...all, { role: "assistant", content: body.reply, ...(cards.length ? { cards } : {}) }]);
+      }
       else setError((body && "error" in body && ERRORS[body.error]) || ERRORS.unavailable);
     } catch {
       setError("No hay conexión. Tu mensaje quedó arriba; vuelve a intentarlo.");
@@ -73,12 +107,31 @@ export function CoachChat({ name }: { name: string | null }) {
     }
   };
 
+  const setCard = (ti: number, ci: number, patch: Partial<Card>) =>
+    setTurns((all) => all.map((t, i) => (i !== ti ? t : { ...t, cards: t.cards?.map((c, j) => (j === ci ? { ...c, ...patch } : c)) })));
+
+  const apply = async (ti: number, ci: number, p: CoachProposal) => {
+    const key = `${ti}:${ci}`;
+    if (applying.current.has(key)) return;
+    applying.current.add(key);
+    setCard(ti, ci, { state: "applying", error: undefined });
+    try {
+      const error = await applyProposal(p);
+      setCard(ti, ci, error ? { state: "open", error } : { state: "applied" });
+    } catch {
+      setCard(ti, ci, { state: "open", error: "No se pudo aplicar. Revisa tu conexión e inténtalo de nuevo." });
+    } finally {
+      applying.current.delete(key);
+    }
+  };
+
   return (
     <div className="flex flex-1 flex-col">
       <div role="log" aria-live="polite" aria-label="Conversación con el coach" className="flex flex-1 flex-col gap-2.5">
         {turns.length === 0 && (
           <div className="rounded-[18px] border-[1.5px] border-line bg-white px-4 py-3.5">
-            <p className="font-semibold">Hola{name ? `, ${name}` : ""}. Pregúntame por tu semana, tu progreso o por qué te toca cada sesión.</p>
+            <p className="font-semibold">Hola{name ? `, ${name}` : ""}. Pregúntame por tu semana, tu progreso o por qué te toca cada sesión. Si un día estás fuera o no puedes
+              entrenar, cuéntamelo y te propongo el ajuste.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {SUGGESTIONS.map((s) => (
                 <button
@@ -94,15 +147,19 @@ export function CoachChat({ name }: { name: string | null }) {
           </div>
         )}
         {turns.map((t, i) => (
-          <p
-            key={i}
-            className={`max-w-[85%] whitespace-pre-wrap break-words rounded-[18px] px-4 py-2.5 text-[15px] leading-[1.45] ${
-              t.role === "user" ? "self-end bg-card text-card-text" : "self-start border-[1.5px] border-line bg-white"
-            }`}
-          >
-            <span className="sr-only">{t.role === "user" ? "Tú: " : "Coach: "}</span>
-            {t.content}
-          </p>
+          <div key={i} className={`flex max-w-[85%] flex-col gap-2 ${t.role === "user" ? "self-end" : "self-start"}`}>
+            <p
+              className={`whitespace-pre-wrap break-words rounded-[18px] px-4 py-2.5 text-[15px] leading-[1.45] ${
+                t.role === "user" ? "bg-card text-card-text" : "border-[1.5px] border-line bg-white"
+              }`}
+            >
+              <span className="sr-only">{t.role === "user" ? "Tú: " : "Coach: "}</span>
+              {t.content}
+            </p>
+            {t.cards?.map((c, j) => (
+              <ProposalCard key={j} card={c} onApply={() => apply(i, j, c.p)} onDiscard={() => setCard(i, j, { state: "discarded", error: undefined })} />
+            ))}
+          </div>
         ))}
         {busy && (
           <p className="self-start rounded-[18px] border-[1.5px] border-line bg-white px-4 py-2.5 text-[15px] text-muted">Pensando…</p>
@@ -156,5 +213,64 @@ export function CoachChat({ name }: { name: string | null }) {
         ni los títulos de tu calendario. La app no guarda la conversación.
       </p>
     </div>
+  );
+}
+
+function ProposalCard({ card, onApply, onDiscard }: { card: Card; onApply: () => void; onDiscard: () => void }) {
+  const { p, state, error } = card;
+  const busy = state === "applying";
+  const id = useId();
+  const result = useRef<HTMLParagraphElement>(null);
+  const prev = useRef(state);
+  // Al aplicar o descartar desaparecen los botones: el foco pasa al resultado (no al inicio de la página).
+  useEffect(() => {
+    if (prev.current !== state && (state === "applied" || state === "discarded")) result.current?.focus();
+    prev.current = state;
+  }, [state]);
+  return (
+    <section aria-labelledby={`${id}-t`} className="break-words rounded-[18px] border-[1.5px] border-ink bg-white px-4 py-3">
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">Propuesta · ajuste del día</p>
+      <p id={`${id}-t`} className="mt-1 font-semibold leading-snug">
+        {p.title}
+      </p>
+      <p className="mt-1 text-sm text-muted">{p.detail}</p>
+      {state === "applied" ? (
+        <p ref={result} tabIndex={-1} className="mt-2.5 text-sm font-semibold rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+          Aplicado. Tu plan se actualiza con este ajuste:{" "}
+          <Link href="/" className="underline underline-offset-2">
+            míralo en Inicio
+          </Link>
+          .
+        </p>
+      ) : state === "discarded" ? (
+        <p ref={result} tabIndex={-1} className="mt-2.5 text-sm text-muted rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
+          Descartada: no se cambió nada.
+        </p>
+      ) : (
+        <>
+          {error && <p className="mt-2.5 text-sm font-semibold">{error}</p>}
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={onApply}
+              disabled={busy}
+              aria-describedby={`${id}-t`}
+              className="min-h-11 flex-1 rounded-full bg-btn px-4 text-sm font-semibold text-btn-text disabled:opacity-60"
+            >
+              {busy ? "Aplicando…" : "Aplicar"}
+            </button>
+            <button
+              type="button"
+              onClick={onDiscard}
+              disabled={busy}
+              aria-describedby={`${id}-t`}
+              className="min-h-11 rounded-full border-[1.5px] border-line px-4 text-sm font-semibold disabled:opacity-60"
+            >
+              Descartar
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
