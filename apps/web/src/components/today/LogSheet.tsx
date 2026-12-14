@@ -3,16 +3,22 @@
 import type { Intensity } from "@coach/core";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { completeSession, type CompleteState } from "@/app/actions/checkin";
+import { draftOf, parseGymDrafts, type GymDraft, type GymDraftErrors } from "@/lib/plan/gym-input";
 import { distanceField, formatPace, LEVELS, parseLogInput, swimPreview } from "@/lib/plan/log-input";
 import { runSpeed } from "@coach/core";
 import type { LoggedDetails, SessionView } from "@/lib/plan/today-model";
 import { saveFailure } from "@/lib/save-failure";
+import { GymRowsEditor } from "./GymRowsEditor";
 
 type Props = {
   session: SessionView;
   sportName: string;
   /** Cerros que ya usaste (trekking), para escribirlos igual. */
   routeSuggestions?: string[];
+  /** Ejercicios para escribir (gimnasio): los tuyos primero y después la lista común. */
+  gymSuggestions?: string[];
+  /** false si la base todavía no tiene la tabla de ejercicios (migración 0021 sin correr). */
+  gymEnabled?: boolean;
   preview: boolean;
   /** Vista previa: se guarda solo en la pantalla. */
   onPreviewSave: (logged: LoggedDetails) => void;
@@ -25,7 +31,7 @@ type Props = {
  * Hoja "Registrar sesión" (ADR 0016): tiempo real y, en natación, distancia (opcional) con el ritmo al tiro;
  * en los demás deportes, intensidad del 1 al 3. <dialog> nativo, como la hoja de ajustes del día.
  */
-export function LogSheet({ session, sportName, routeSuggestions = [], preview, onPreviewSave, onClose, onSaved }: Props) {
+export function LogSheet({ session, sportName, routeSuggestions = [], gymSuggestions = [], gymEnabled = true, preview, onPreviewSave, onClose, onSaved }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   // Si se cae la red, la acción del servidor lanza: se convierte en un mensaje en la hoja (no se pierde lo escrito).
   const [state, action, pending] = useActionState<CompleteState, FormData>(async (prev, fd) => {
@@ -37,6 +43,7 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
     }
   }, {});
   const [previewErrors, setPreviewErrors] = useState<CompleteState["errors"]>(undefined);
+  const [previewGym, setPreviewGym] = useState<{ errors: (GymDraftErrors | null)[]; formError?: string } | undefined>(undefined);
   // Fútbol con plan B (ADR 0021): eliges qué hiciste; los campos y la validación siguen a ese deporte.
   const options = session.alt
     ? [
@@ -64,11 +71,21 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
   const durRef = useRef<HTMLInputElement>(null);
   const distRef = useRef<HTMLInputElement>(null);
   const intensityRef = useRef<HTMLInputElement>(null);
+  // Gimnasio (ADR 0019, paso 5): filas opcionales. Al corregir, parten de lo que ya habías anotado.
+  const gym = doneSport === "gym" && gymEnabled;
+  const loggedGym = session.logged?.sportId === "gym" || (!session.logged?.sportId && session.sportId === "gym");
+  const savedExercises = loggedGym ? (session.logged?.exercises ?? []) : [];
+  // Si no se pudieron leer, no se muestran ni se envían: la base conserva lo que tenías (p_exercises null).
+  const exercisesUnavailable = loggedGym && Boolean(session.logged?.exercisesUnavailable);
+  const [drafts, setDrafts] = useState<GymDraft[]>(() => savedExercises.map(draftOf));
 
   useEffect(() => {
     if (!ref.current?.open) ref.current?.showModal();
   }, []);
   const err = previewErrors ?? state.errors ?? {};
+  // Los errores del servidor sobre las filas valen hasta que vuelves a tocarlas (las posiciones pueden cambiar).
+  const [dismissedAt, setDismissedAt] = useState<number | undefined>(undefined);
+  const gymErr = previewGym ?? (state.gym && state.at !== dismissedAt ? state.gym : undefined);
   // Guardado: se muestra la tarjeta de la sesión (fase 3a-6) si el padre la ofrece; si no, se cierra.
   useEffect(() => {
     if (state.ok) (onSaved ?? onClose)();
@@ -80,7 +97,13 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
     else if (err.distance) distRef.current?.focus();
     else if (err.elevation) elevRef.current?.focus();
     else if (err.intensity) intensityRef.current?.focus();
-  }, [err.route, err.duration, err.distance, err.elevation, err.intensity]);
+    else if (gymErr) {
+      // Primer campo con error de las filas del gimnasio.
+      const i = gymErr.errors.findIndex((e) => e !== null);
+      const f = i >= 0 ? (["exercise", "sets", "reps", "kg"] as const).find((k) => gymErr.errors[i]?.[k]) : undefined;
+      if (f) document.getElementById(`gym-${i}-${f}`)?.focus();
+    }
+  }, [err.route, err.duration, err.distance, err.elevation, err.intensity, gymErr]);
 
   const close = () => !pending && onClose();
   const distNum = Number(distance);
@@ -110,8 +133,13 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
           if (preview) {
             // Vista previa: misma validación, pero se guarda solo en la pantalla.
             const r = parseLogInput({ sportId: doneSport, duration, distance, elevation, route, intensity });
-            if (!r.ok) return setPreviewErrors(r.errors);
+            const g = gym && !exercisesUnavailable ? parseGymDrafts(drafts) : null;
+            setPreviewErrors(r.ok ? undefined : r.errors);
+            setPreviewGym(g && !g.ok ? g : undefined);
+            if (!r.ok || (g && !g.ok)) return;
             onPreviewSave({
+              // Siempre la clave: si quitaste las filas (o cambiaste de deporte), no quedan las de antes.
+              exercises: g?.ok && g.rows.length > 0 ? g.rows : undefined,
               sportId: doneSport,
               durationMin: r.value.durationMin,
               distanceM: r.value.distanceM,
@@ -123,10 +151,21 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
             return;
           }
           setPreviewErrors(undefined);
+          setPreviewGym(undefined);
+          // Las filas se revisan aquí también, para marcarlas sin esperar al servidor (que valida de nuevo). Si hay
+          // problemas en las filas, se muestran junto con los del resto del formulario (no de a uno).
+          if (gym && !exercisesUnavailable) {
+            const g = parseGymDrafts(drafts);
+            if (!g.ok) {
+              const r = parseLogInput({ sportId: doneSport, duration, distance, elevation, route, intensity });
+              setPreviewErrors(r.ok ? {} : r.errors);
+              return setPreviewGym(g);
+            }
+          }
           action(fd);
         }}
         aria-busy={pending}
-        className="mx-auto max-w-[430px] rounded-t-[28px] bg-page px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-ink"
+        className="mx-auto max-h-[92dvh] max-w-[430px] overflow-y-auto rounded-t-[28px] bg-page px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-ink"
         noValidate
       >
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-line" aria-hidden="true" />
@@ -135,6 +174,11 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
         </h2>
         <input type="hidden" name="sessionId" value={session.id} />
         {options && <input type="hidden" name="sport" value={doneSport} />}
+        {gym && !exercisesUnavailable && (
+          <input type="hidden" name="exercises" value={JSON.stringify(drafts.map((d) => ({ exercise: d.exercise, sets: d.sets, reps: d.reps, kg: d.kg })))} />
+        )}
+        {/* Si ya tenía ejercicios y los quitas todos, hay que avisarle a la base que los borre. */}
+        {gym && !exercisesUnavailable && savedExercises.length > 0 && <input type="hidden" name="hadExercises" value="1" />}
 
         <fieldset disabled={pending} className="mt-5 flex flex-col gap-4">
           {options && (
@@ -160,6 +204,9 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
                         setDistance("");
                         setElevation("");
                         setRoute("");
+                        setDrafts(o.sportId === "gym" ? savedExercises.map(draftOf) : []);
+                        setPreviewGym(undefined);
+                        setDismissedAt(state.at);
                       }}
                       className="size-4 accent-[var(--ink)]"
                     />
@@ -335,6 +382,26 @@ export function LogSheet({ session, sportName, routeSuggestions = [], preview, o
                 </p>
               )}
             </fieldset>
+          )}
+          {gym && exercisesUnavailable && (
+            <p role="status" className="rounded-[14px] border-[1.5px] border-line bg-white px-3 py-2.5 text-[13px]">
+              No pudimos cargar tus ejercicios. Puedes corregir el resto; tus ejercicios quedan como estaban. Vuelve a
+              intentarlo más tarde para editarlos.
+            </p>
+          )}
+          {gym && !exercisesUnavailable && (
+            <GymRowsEditor
+              drafts={drafts}
+              onChange={(d) => {
+                setDrafts(d);
+                // Al editar las filas, los errores viejos ya no calzan con las posiciones.
+                setPreviewGym(undefined);
+                setDismissedAt(state.at);
+              }}
+              errors={gymErr?.errors}
+              formError={gymErr?.formError}
+              suggestions={gymSuggestions}
+            />
           )}
         </fieldset>
 
