@@ -34,6 +34,21 @@ describe("isCard", () => {
     expect(isCard({ p: { ...p, date: "mañana" }, state: "open" })).toBe(false);
     expect(isCard({ p: { ...p, choice: "nada" }, state: "open" })).toBe(false);
   });
+  it("tarjetas de registro: sesión con id válido y campos de texto", () => {
+    const log = {
+      kind: "log_session",
+      date: "2026-12-16",
+      sessionId: "0b6a1f7e-3c2d-4e5f-8a9b-1c2d3e4f5a6b",
+      sportId: "swimming",
+      form: { duration: "40", distance: "1500", elevation: "", route: "", intensity: "" },
+      title: "t",
+      detail: "d",
+    };
+    expect(isCard({ p: log, state: "open" })).toBe(true);
+    expect(isCard({ p: { ...log, sessionId: "s3" }, state: "open" })).toBe(false);
+    expect(isCard({ p: { ...log, form: { ...log.form, duration: 40 } }, state: "open" })).toBe(false);
+    expect(isCard({ p: { ...log, form: null }, state: "open" })).toBe(false);
+  });
   it("una tarjeta que quedó aplicando se reabre; las demás conservan su estado (sin el error viejo)", () => {
     expect(restoreCard({ p, state: "applying" })).toEqual({ p, state: "open" });
     expect(restoreCard({ p, state: "applied" })).toEqual({ p, state: "applied" });

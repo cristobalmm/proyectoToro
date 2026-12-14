@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { exercisesToSend, type GymDraftErrors } from "@/lib/plan/gym-input";
 import { parseLogInput, doneSportOf } from "@/lib/plan/log-input";
+import { LOG_STALE } from "@/lib/plan/log-messages";
 import { createClient } from "@/lib/supabase/server";
 
 export type CheckinStatus = "done" | "skipped" | "pending";
@@ -106,5 +107,5 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
   return { ok: true, at };
 }
 
-const STALE = "Esta sesión ya no se puede registrar: cambió el plan o la semana. Cierra y revisa tu plan actualizado.";
+const STALE = LOG_STALE;
 

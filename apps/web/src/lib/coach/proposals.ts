@@ -19,7 +19,23 @@ export interface DayContextProposal {
   detail: string;
 }
 
-export type CoachProposal = DayContextProposal;
+/** Registrar una sesión del plan como hecha (lo que recibe `completeSession` al aplicarlo). */
+export interface LogSessionProposal {
+  kind: "log_session";
+  date: ISODate;
+  sessionId: string;
+  /** Lo que hiciste: el deporte de la sesión o su plan B. */
+  sportId: string;
+  /** Los campos tal como los manda el formulario de Registrar. */
+  form: { duration: string; distance: string; elevation: string; route: string; intensity: string };
+  title: string;
+  detail: string;
+}
+
+export type CoachProposal = DayContextProposal | LogSessionProposal;
+
+/** Una tarjeta por cosa: por día (ajustes) o por sesión (registros). La última reemplaza a la anterior. */
+export const proposalKey = (p: CoachProposal) => (p.kind === "day_context" ? `day:${p.date}` : `log:${p.sessionId}`);
 
 /** Máximo de tarjetas por respuesta (si el modelo propone más, sobran). */
 export const MAX_PROPOSALS = 3;
@@ -48,7 +64,7 @@ const inSentence = (date: ISODate, today: ISODate) => {
   return longDateEs(date).toLowerCase();
 };
 
-const refuse = (error: string): ToolOutcome => ({ forModel: { error } });
+export const refuse = (error: string): ToolOutcome => ({ forModel: { error } });
 
 /**
  * `propose_day_context`: revisa lo que pidió el modelo con las mismas reglas que la hoja del día (desde hoy hasta
@@ -125,30 +141,31 @@ export function proposeDayContext(
 
 /**
  * Tope por respuesta, dentro de la tool (una instancia por mensaje): así el modelo sabe al tiro qué tarjetas
- * existen. Repetir un día reemplaza la tarjeta de ese día; desde la cuarta, se rechaza.
+ * existen. Repetir lo mismo (el mismo día o la misma sesión) reemplaza su tarjeta; desde la cuarta, se rechaza.
  */
 export function proposalLimiter(): (o: ToolOutcome) => ToolOutcome {
-  const dates = new Set<string>();
+  const keys = new Set<string>();
   return (o) => {
     const p = o.proposal as CoachProposal | undefined;
     if (!p) return o;
-    if (dates.has(p.date)) {
-      return { ...o, forModel: { ...(o.forModel as object), nota: "Reemplaza tu propuesta anterior para ese día: se muestra solo esta." } };
+    const key = proposalKey(p);
+    if (keys.has(key)) {
+      return { ...o, forModel: { ...(o.forModel as object), nota: "Reemplaza tu propuesta anterior para lo mismo: se muestra solo esta." } };
     }
-    if (dates.size >= MAX_PROPOSALS) {
+    if (keys.size >= MAX_PROPOSALS) {
       return refuse(`Ya hay ${MAX_PROPOSALS} propuestas en esta respuesta: esta no se muestra. Pídele que revise esas primero.`);
     }
-    dates.add(p.date);
+    keys.add(key);
     return o;
   };
 }
 
-/** Las propuestas de una respuesta: una por día (gana la última) y como máximo MAX_PROPOSALS. */
+/** Las propuestas de una respuesta: una por cosa (gana la última) y como máximo MAX_PROPOSALS. */
 export function finalProposals(list: unknown[]): CoachProposal[] {
-  const byDate = new Map<string, CoachProposal>();
+  const byKey = new Map<string, CoachProposal>();
   for (const p of list as CoachProposal[]) {
-    byDate.delete(p.date);
-    byDate.set(p.date, p);
+    byKey.delete(proposalKey(p));
+    byKey.set(proposalKey(p), p);
   }
-  return [...byDate.values()].slice(-MAX_PROPOSALS);
+  return [...byKey.values()].slice(-MAX_PROPOSALS);
 }

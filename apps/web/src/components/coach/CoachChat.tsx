@@ -3,14 +3,30 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import type { CoachError, CoachResponse } from "@/app/api/coach/route";
+import { completeSession } from "@/app/actions/checkin";
 import { saveDayAdjustment } from "@/app/actions/day-adjust";
 import { COACH } from "@/lib/coach/messages";
-import { isCard, restoreCard, toModelTurn, type Card, type Turn } from "@/lib/coach/cards";
+import { FORM_FIELDS, isCard, restoreCard, toModelTurn, type Card, type Turn } from "@/lib/coach/cards";
 import type { CoachProposal } from "@/lib/coach/proposals";
+import { LOG_STALE, LOG_STALE_CHAT } from "@/lib/plan/log-messages";
 
-/** Aplica la propuesta con la misma acción que la hoja del día (valida fecha, ajuste e instalaciones de nuevo). */
+/**
+ * Aplica la propuesta con la misma acción que usan las hojas de Inicio, que vuelve a validar todo:
+ * la del día (`saveDayAdjustment`) o la de Registrar (`completeSession`).
+ */
 async function applyProposal(p: CoachProposal): Promise<string | null> {
   const fd = new FormData();
+  if (p.kind === "log_session") {
+    // Solo los campos conocidos (lo guardado en la pestaña puede venir alterado).
+    for (const k of FORM_FIELDS) fd.set(k, p.form[k]);
+    fd.set("sessionId", p.sessionId);
+    fd.set("sport", p.sportId);
+    const r = await completeSession({}, fd);
+    if (r.ok) return null;
+    // El texto de la hoja dice "Cierra…": aquí no hay nada que cerrar.
+    if (r.formError === LOG_STALE) return LOG_STALE_CHAT;
+    return r.formError ?? (Object.values(r.errors ?? {}).join(" ") || "No se pudo registrar. Inténtalo de nuevo.");
+  }
   fd.set("date", p.date);
   fd.set("choice", p.choice);
   for (const f of p.facilities) fd.append("facility", f);
@@ -229,16 +245,18 @@ function ProposalCard({ card, onApply, onDiscard }: { card: Card; onApply: () =>
   }, [state]);
   return (
     <section aria-labelledby={`${id}-t`} className="break-words rounded-[18px] border-[1.5px] border-ink bg-white px-4 py-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted">Propuesta · ajuste del día</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted">
+        Propuesta · {p.kind === "log_session" ? "registrar sesión" : "ajuste del día"}
+      </p>
       <p id={`${id}-t`} className="mt-1 font-semibold leading-snug">
         {p.title}
       </p>
       <p className="mt-1 text-sm text-muted">{p.detail}</p>
       {state === "applied" ? (
         <p ref={result} tabIndex={-1} className="mt-2.5 text-sm font-semibold rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink">
-          Aplicado. Tu plan se actualiza con este ajuste:{" "}
+          {p.kind === "log_session" ? "Registrada:" : "Aplicado. Tu plan se actualiza con este ajuste:"}{" "}
           <Link href="/" className="underline underline-offset-2">
-            míralo en Inicio
+            {p.kind === "log_session" ? "mírala en Inicio" : "míralo en Inicio"}
           </Link>
           .
         </p>
