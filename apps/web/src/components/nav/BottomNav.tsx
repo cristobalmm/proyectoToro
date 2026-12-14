@@ -7,6 +7,7 @@ import { BullLogo } from "@/components/brand/BullLogo";
 const ITEMS = [
   { href: "/", label: "Inicio" },
   { href: "/progreso", label: "Progreso" },
+  { href: "/coach", label: "Coach" },
   { href: "/configuracion", label: "Ajustes" },
 ] as const;
 
@@ -14,6 +15,7 @@ function Icon({ href, active }: { href: (typeof ITEMS)[number]["href"]; active: 
   if (href === "/") return <BullLogo size={30} hole="#ffffff" lens={active ? "var(--btn)" : "#ffffff"} />;
   const common = { width: 26, height: 26, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: active ? 2.1 : 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
   if (href === "/progreso") return <svg {...common}><path d="M3 20h18M6 16l4-5 3 3 5-7" /></svg>;
+  if (href === "/coach") return <svg {...common}><path d="M4 5h16v11H9l-5 4z" /><path d="M8 9.5h8M8 12.5h5" /></svg>;
   return (
     <svg {...common}>
       <path d="M4 7h10M18 7h2M4 17h4M12 17h8" />
@@ -28,7 +30,7 @@ export function BottomNav() {
   const pathname = usePathname();
   return (
     <nav aria-label="Principal" className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-white pb-[env(safe-area-inset-bottom)]">
-      <ul className="mx-auto grid h-[68px] max-w-[430px] grid-cols-3">
+      <ul className="mx-auto grid h-[68px] max-w-[430px] grid-cols-4">
         {ITEMS.map((item) => {
           const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
           return (
