@@ -1,5 +1,6 @@
 "use client";
 
+import { RememberTheme } from "@/components/brand/RememberTheme";
 import type { PersonalRecords, ProgressOverview, WeekProgress } from "@coach/core";
 import { useState } from "react";
 import { BottomNav } from "@/components/nav/BottomNav";
@@ -49,6 +50,7 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
 
   return (
     <div data-sport={theme} className="min-h-dvh bg-page text-ink">
+      {!preview && <RememberTheme theme={theme} />}
       <main className="mx-auto max-w-[430px] pb-28">
         <header className="px-6 pt-12">
           <h1 className="font-display text-[34px] font-extrabold leading-none">Progreso</h1>

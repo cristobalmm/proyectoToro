@@ -1,5 +1,5 @@
-import { PageSkeleton } from "@/components/nav/PageSkeleton";
+import { LoadingScreen } from "@/components/nav/LoadingScreen";
 
 export default function Loading() {
-  return <PageSkeleton nav={false} />;
+  return <LoadingScreen nav={false} theme="swimming" />;
 }
