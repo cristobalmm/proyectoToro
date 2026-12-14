@@ -74,7 +74,15 @@ modelos de Groq aceptan tools con el formato de OpenAI.
   ("aplicó", "descartó", "sin aplicar"). Es solo información.
 - **3b-2a:** `propose_day_context` → `saveDayAdjustment` (desde hoy hasta el domingo; replan al aplicar). Lógica en
   `lib/coach/proposals.ts` y `lib/coach/cards.ts`, con tests. Máximo 3 tarjetas por respuesta, una por día.
-- **3b-2b:** registrar sesiones (`completeSession`) y cambios al plan (`editPlan`).
+- **3b-2b:** `propose_log_session` → `completeSession`. Solo sesiones del plan de esta semana hasta hoy (no movidas),
+  reconocidas por fecha y deporte (o plan B), sin exponer ids al modelo. Mismas reglas que el formulario de Registrar
+  (`parseLogInput`); el modelo nunca completa datos: si falta algo, el error le pide preguntar. Una sesión fuera del
+  plan se registra en Inicio. Gimnasio: solo tiempo e intensidad (los ejercicios que ya tenía se conservan).
+  Lógica en `lib/coach/log-proposal.ts`, con tests. Resguardos: dos sesiones del mismo deporte ese día → pregunta
+  (`plannedMin`); una distancia ínfima (menos de 25 m nadando o 100 m trotando) se toma como confusión de unidades;
+  minutos iguales a lo planificado → la tarjeta pide revisarlos.
+  Límite conocido: una tarjeta vieja (de antes de registrar a mano) reemplaza ese registro si se aplica después.
+- **3b-2c:** cambios al plan (`editPlan`), con prueba previa del motor; si hay advertencias, sin "Aplicar".
 
 ## Plan
 1. **3b-1:** adaptador, ciclo, pestaña "Coach" y solo lectura.

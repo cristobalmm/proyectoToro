@@ -142,6 +142,16 @@ describe("proposalLimiter", () => {
   });
 });
 
+describe("proposalKey", () => {
+  it("un ajuste y un registro del mismo día no se pisan", async () => {
+    const { proposalKey } = await import("./proposals");
+    const day = { kind: "day_context", date: "2026-12-15" } as unknown as CoachProposal;
+    const log = { kind: "log_session", date: "2026-12-15", sessionId: "x" } as unknown as CoachProposal;
+    expect(proposalKey(day)).not.toBe(proposalKey(log));
+    expect(finalProposals([day, log])).toHaveLength(2);
+  });
+});
+
 describe("finalProposals", () => {
   const p = (date: string, choice: string) => ({ kind: "day_context", date, choice }) as unknown as CoachProposal;
   it("una por día (gana la última) y como máximo MAX_PROPOSALS", () => {

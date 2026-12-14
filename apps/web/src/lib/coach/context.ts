@@ -13,6 +13,7 @@ import {
 import type { ToolHandler } from "@coach/agent";
 import { achievementsView } from "@/lib/achievements-text";
 import { ACHIEVEMENT_COLUMNS, toFullLog, type LogRow } from "@/lib/plan/achievements-input";
+import { proposeLogSession } from "@/lib/coach/log-proposal";
 import { proposalLimiter, proposeDayContext } from "@/lib/coach/proposals";
 import { todayIn, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel, adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
@@ -167,6 +168,7 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
       overridesRes.error
         ? { forModel: { error: "No pude leer los ajustes de días: no puedo proponer cambios ahora. Que lo haga en Inicio tocando el día." } }
         : limit(proposeDayContext(args, { today, current, derivedFrom })),
+    propose_log_session: async (args) => limit(proposeLogSession(args, { today, sessions, names })),
     get_progress: async () => {
       const h = await loadHistory();
       const a = achievements({ logs: h.logs, today, targetDays: base, weekTargets, historyComplete: h.complete });

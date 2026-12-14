@@ -50,6 +50,30 @@ export const PROPOSE_TOOLS: ToolSpec[] = [
       required: ["date", "choice"],
     },
   },
+  {
+    name: "propose_log_session",
+    description:
+      "Propone registrar como hecha una sesión del plan de esta semana (hasta hoy), con lo que la persona contó. " +
+      "sport: solo el nombre del deporte que hizo (como en el plan o su plan B, sin minutos). durationMin: minutos reales que dijo " +
+      "(no copies los planificados). plannedMin: solo si hay dos sesiones del mismo deporte ese día, los minutos planificados de la que hizo. " +
+      "distanceM: distancia en METROS (5 km = 5000), solo natación, trote o trekking, y solo si la dijo. " +
+      "intensity: easy (suave), moderate (moderada) o hard (intensa), solo si la dijo; en natación con metros no hace falta. " +
+      "elevationM y route: desnivel y nombre del cerro, solo trekking. Nunca inventes datos: si falta algo, pregunta.",
+    parameters: {
+      type: "object",
+      properties: {
+        date: { type: "string", description: "Fecha YYYY-MM-DD de esta semana, hasta hoy" },
+        sport: { type: "string" },
+        durationMin: { type: "integer", minimum: 1, maximum: 600 },
+        plannedMin: { type: "integer" },
+        distanceM: { type: "number" },
+        intensity: { type: "string", enum: ["easy", "moderate", "hard"] },
+        elevationM: { type: "integer" },
+        route: { type: "string" },
+      },
+      required: ["date", "sport"],
+    },
+  },
 ];
 
 export const COACH_TOOLS: ToolSpec[] = [...READ_TOOLS, ...PROPOSE_TOOLS];
@@ -72,10 +96,12 @@ export function coachSystemPrompt(p: { name: string | null; today: string; weekd
     "  propose_day_context. Usa las fechas de semana.dias; si no queda claro qué día es, pregunta antes de proponer.",
     "  La app muestra una tarjeta y la persona decide con \"Aplicar\": nunca digas que ya está hecho; di que lo revise y lo aplique.",
     "  Si la tool responde con un error, explícalo con tus palabras y no lo intentes con otra fecha por tu cuenta.",
-    "  Solo hay tarjeta si llamaste propose_day_context EN ESTA respuesta y no devolvió error; si no, no menciones Aplicar.",
+    "- Si cuenta que hizo una sesión de su plan de esta semana, PROPÓN registrarla con propose_log_session. Nunca inventes",
+    "  minutos, distancia ni intensidad: si falta lo necesario (minutos; intensidad, o metros si es natación), pregunta primero.",
+    "- Solo hay tarjeta si llamaste una tool propose_* EN ESTA respuesta y no devolvió error; si no, no menciones Aplicar.",
     "  Las notas entre corchetes del historial ([La persona aplicó: …]) dicen qué pasó con tarjetas anteriores.",
-    "- Todavía no puedes registrar sesiones ni cambiar sesiones del plan: si te lo piden, explica que pronto podrás",
-    "  y mientras tanto indica cómo hacerlo en la app (Inicio → la sesión → Registrar o Editar).",
+    "- Todavía no puedes cambiar sesiones del plan (moverlas, quitarlas o agregarlas): si te lo piden, explica que pronto",
+    "  podrás y mientras tanto indica cómo hacerlo en la app (Inicio → la sesión → Editar).",
     "- No des consejos médicos; ante dolor o lesión, recomienda consultar a un profesional.",
     "Contexto de la semana (JSON):",
     JSON.stringify(p.context),

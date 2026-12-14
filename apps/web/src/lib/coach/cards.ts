@@ -11,21 +11,30 @@ export type Card = { p: CoachProposal; state: "open" | "applying" | "applied" | 
 export type Turn = CoachTurn & { cards?: Card[] };
 
 /** Lo leído de sessionStorage puede venir de otra versión o estar alterado: se revisa todo lo que se usa. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const FORM_FIELDS = ["duration", "distance", "elevation", "route", "intensity"] as const;
+
 export const isCard = (c: unknown): c is Card => {
   if (!c || typeof c !== "object") return false;
   const { p, state } = c as Card;
-  return (
-    STATES.includes(state) &&
-    !!p &&
-    p.kind === "day_context" &&
-    isIsoDate(p.date) &&
-    isDayChoice(p.choice) &&
-    Array.isArray(p.facilities) &&
-    p.facilities.every(isFacility) &&
-    typeof p.includePrevDay === "boolean" &&
-    typeof p.title === "string" &&
-    typeof p.detail === "string"
-  );
+  if (!STATES.includes(state) || !p || typeof p !== "object" || typeof p.title !== "string" || typeof p.detail !== "string") return false;
+  if (!isIsoDate(p.date)) return false;
+  if (p.kind === "day_context") {
+    return isDayChoice(p.choice) && Array.isArray(p.facilities) && p.facilities.every(isFacility) && typeof p.includePrevDay === "boolean";
+  }
+  if (p.kind === "log_session") {
+    const form = p.form as Record<string, unknown> | null;
+    return (
+      typeof p.sessionId === "string" &&
+      UUID.test(p.sessionId) &&
+      typeof p.sportId === "string" &&
+      p.sportId.length <= 40 &&
+      !!form &&
+      typeof form === "object" &&
+      FORM_FIELDS.every((k) => typeof form[k] === "string" && (form[k] as string).length <= 200)
+    );
+  }
+  return false;
 };
 
 /** Una tarjeta guardada: si quedó "aplicando" (se recargó a medias), vuelve a abrirse; aplicarla de nuevo da lo mismo. */
