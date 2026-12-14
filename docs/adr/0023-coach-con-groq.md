@@ -82,7 +82,19 @@ modelos de Groq aceptan tools con el formato de OpenAI.
   (`plannedMin`); una distancia ínfima (menos de 25 m nadando o 100 m trotando) se toma como confusión de unidades;
   minutos iguales a lo planificado → la tarjeta pide revisarlos.
   Límite conocido: una tarjeta vieja (de antes de registrar a mano) reemplaza ese registro si se aplica después.
-- **3b-2c:** cambios al plan (`editPlan`), con prueba previa del motor; si hay advertencias, sin "Aplicar".
+- **3b-2c:** `propose_plan_change` (update, remove con fewer/relocate, add) → `editPlan(req, planId, [])`.
+  - **Prueba previa:** antes de mostrar la tarjeta, el pedido (validado con `parseEditRequest`) se prueba con `planEdit`
+    (puro, el mismo de Editar) sobre `loadWeek`, que lee con el cliente de servidor filtrando por el usuario. La prueba
+    no guarda nada; el modelo no ve ids ni la llave. Para que sea fiel a "Aplicar", la ruta del chat primero pone el
+    plan al día (`ensureWeekPlan`, como Inicio y `editPlan`); si eso falla, sigue con el plan que hay.
+  - **Advertencias:** si `planEdit` pide confirmar, no hay tarjeta. El modelo recibe el riesgo y la alternativa del
+    motor y manda a Editar. "Aplicar" siempre llama sin reglas aceptadas: si al aplicar aparece una advertencia (el
+    plan cambió), no se guarda y la tarjeta lo dice.
+  - **Un cambio al plan va solo en su respuesta** (sin ajustes de día ni registros): aplicar otra tarjeta lo dejaría
+    sobre un plan viejo (`editPlan` lo rechazaría por `planId` o por los estados esperados).
+  - Si la persona nombra el plan B, se le explica que el cambio es sobre la sesión principal.
+  - La sesión se reconoce igual que al registrar (`lib/coach/find-session.ts`). Lógica en `lib/coach/plan-proposal.ts`,
+    con tests, también contra el flujo real de Editar.
 
 ## Plan
 1. **3b-1:** adaptador, ciclo, pestaña "Coach" y solo lectura.

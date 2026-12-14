@@ -152,6 +152,35 @@ describe("proposalKey", () => {
   });
 });
 
+describe("proposalLimiter con cambios al plan", () => {
+  const plan = (date: string) => ({ forModel: {}, proposal: { kind: "plan_change", date, planId: "p", req: {}, title: "t", detail: "d" } });
+  it("un solo cambio al plan por respuesta (el segundo reemplaza al primero)", () => {
+    const limit = proposalLimiter();
+    expect(limit(plan("2026-12-18")).proposal).toBeDefined();
+    const again = limit(plan("2026-12-19"));
+    expect(again.proposal).toBeDefined();
+    expect(JSON.stringify(again.forModel)).toContain("Reemplaza");
+    expect(finalProposals([plan("2026-12-18").proposal, plan("2026-12-19").proposal])).toHaveLength(1);
+  });
+  it("un cambio al plan va solo: ni con ajustes de día ni con registros (en ningún orden)", () => {
+    const limit = proposalLimiter();
+    expect(limit(proposeDayContext({ date: "2026-12-15", choice: "rest" }, w)).proposal).toBeDefined();
+    const r = limit(plan("2026-12-18"));
+    expect(r.proposal).toBeUndefined();
+    expect(JSON.stringify(r.forModel)).toContain("plan viejo");
+    const other = proposalLimiter();
+    expect(other(plan("2026-12-18")).proposal).toBeDefined();
+    expect(other(proposeDayContext({ date: "2026-12-15", choice: "rest" }, w)).proposal).toBeUndefined();
+    const log = { forModel: {}, proposal: { kind: "log_session", date: "2026-12-14", sessionId: "s" } };
+    expect(other(log).proposal).toBeUndefined();
+    const third = proposalLimiter();
+    expect(third(log).proposal).toBeDefined();
+    expect(third(plan("2026-12-18")).proposal).toBeUndefined();
+    // Ajustes de día y registros sí conviven.
+    expect(third(proposeDayContext({ date: "2026-12-15", choice: "rest" }, w)).proposal).toBeDefined();
+  });
+});
+
 describe("finalProposals", () => {
   const p = (date: string, choice: string) => ({ kind: "day_context", date, choice }) as unknown as CoachProposal;
   it("una por día (gana la última) y como máximo MAX_PROPOSALS", () => {

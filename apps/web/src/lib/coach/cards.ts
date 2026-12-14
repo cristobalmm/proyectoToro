@@ -3,6 +3,7 @@ import type { CoachTurn } from "@/lib/coach/messages";
 import { isIsoDate } from "@coach/core";
 import type { CoachProposal } from "@/lib/coach/proposals";
 import { isDayChoice, isFacility } from "@/lib/plan/day-adjust";
+import { parseEditRequest } from "@/lib/plan/edit-request";
 
 const STATES = ["open", "applying", "applied", "discarded"] as const;
 
@@ -33,6 +34,10 @@ export const isCard = (c: unknown): c is Card => {
       typeof form === "object" &&
       FORM_FIELDS.every((k) => typeof form[k] === "string" && (form[k] as string).length <= 200)
     );
+  }
+  if (p.kind === "plan_change") {
+    // El pedido se revisa con el mismo validador que la hoja de Editar (y `editPlan` lo vuelve a revisar al aplicar).
+    return typeof p.planId === "string" && UUID.test(p.planId) && parseEditRequest(p.req).ok;
   }
   return false;
 };

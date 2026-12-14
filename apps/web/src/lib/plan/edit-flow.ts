@@ -20,6 +20,7 @@ import {
   type SessionLog,
   type SportId,
 } from "@coach/core";
+import { REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
 import { editErrorMessage, logDirective, needsRegenerate, type EditRequest, type LogDirective } from "@/lib/plan/edit-request";
 
 /** Sesión del plan vigente, con el id de su fila (para re-enlazar sus registros en la versión nueva). */
@@ -44,6 +45,8 @@ export type EditFlowState = {
   logs: StoredLog[];
   prevWeekSessions: PlannedSession[];
 };
+
+export { REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
 
 export type EditWarning = { rule: string; message: string; alternative: SessionChanges | null };
 export type SessionPayload = {
@@ -75,11 +78,6 @@ export type EditFlowResult =
         acceptedRules: string[];
       };
     };
-
-export const STALE = "Tu plan cambió mientras lo editabas. Cierra y revisa tu plan actualizado.";
-
-/** Primera oración de un plan que reacomodó lo del motor al editar (la que muestra Hoy). */
-export const REARRANGED_ON_EDIT = "Editaste tu semana y reacomodé lo que queda desde hoy.";
 
 /** Primera oración cuando una sesión tuya quedó con un bloqueo y el motor la reemplazó (ADR 0018 §3). */
 export function releasedNote(n: number): string | null {

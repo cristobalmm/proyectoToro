@@ -8,6 +8,7 @@ describe("tools del coach", () => {
     expect(names).toEqual([...READ_TOOLS, ...PROPOSE_TOOLS].map((t) => t.name));
     expect(names).toContain("propose_day_context");
     expect(names).toContain("propose_log_session");
+    expect(names).toContain("propose_plan_change");
   });
   it("el prompt dice que las propuestas no están aplicadas hasta que la persona toque Aplicar", () => {
     const s = coachSystemPrompt({ name: "Cris", today: "2026-12-14", weekday: "lunes", context: {} });
