@@ -1,5 +1,6 @@
 "use client";
 
+import { RememberTheme } from "@/components/brand/RememberTheme";
 import { useCallback, useEffect, useOptimistic, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
 import { BottomNav } from "@/components/nav/BottomNav";
@@ -142,6 +143,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
 
   return (
     <div data-sport={m.theme} className="min-h-dvh bg-page text-ink transition-colors duration-[400ms]">
+      {/* La vista previa (datos de ejemplo) no cambia el color de tu pantalla de carga. */}
+      {!preview && <RememberTheme theme={m.theme} />}
       <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col pb-24">
         <header className="flex items-end justify-between gap-3 px-6 pt-12">
           <div className="min-w-0 flex-1">

@@ -35,3 +35,14 @@ El diseño aprobado está en el lienzo "proyectoToro — dirección visual".
   y su entrada en `sport-theme.ts`.
 - Las pantallas de la fase 1 deben usar solo clases de tema (`bg-page`, `text-ink`…),
   nunca colores fijos, salvo los de significado fijo.
+
+## Pantalla de carga (14 dic 2026)
+Decisión del dueño: mientras carga una página se ve el toro centrado, llenándose **faceta por faceta** (cuernos, frente,
+hocico y antiparras) con los colores del **tema activo**, en vez del esqueleto gris.
+- Es una animación en ciclo, no un porcentaje: Next no sabe cuánto falta.
+- El tema sale de la cookie `toro-theme`, que Hoy y Progreso guardan con el nombre del deporte que muestran (la vista
+  previa no la toca). Se lee en el navegador al mostrar la carga, porque Next guarda en caché ese fallback. Sin cookie,
+  natación. Ajustes y el login, que siempre van en natación, cargan en natación. La cookie solo dice el deporte que
+  estabas viendo y se borra al cerrar sesión.
+- Con "reducir movimiento", el toro aparece lleno y sin animación.
+- Código: `components/brand/LoadingBull.tsx`, `components/nav/LoadingScreen.tsx` y las clases `.facet-*` de `globals.css`.

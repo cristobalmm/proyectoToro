@@ -209,9 +209,28 @@ body {
 .animate-wave { animation: drift 7s linear infinite; }
 .animate-wave-slow { animation: drift 11s linear infinite reverse; }
 
+/* Carga: las facetas del toro se encienden una a una, quedan llenas y vuelven a empezar (LoadingBull). */
+.facet { opacity: 0; animation-duration: 2.6s; animation-iteration-count: infinite; animation-timing-function: ease-out; }
+@keyframes facet-0 { 0%, 6% { opacity: 0; } 12%, 82% { opacity: 1; } 92%, 100% { opacity: 0; } }
+.facet-0 { animation-name: facet-0; }
+@keyframes facet-1 { 0%, 15% { opacity: 0; } 21%, 82% { opacity: 1; } 92%, 100% { opacity: 0; } }
+.facet-1 { animation-name: facet-1; }
+@keyframes facet-2 { 0%, 24% { opacity: 0; } 30%, 82% { opacity: 1; } 92%, 100% { opacity: 0; } }
+.facet-2 { animation-name: facet-2; }
+@keyframes facet-3 { 0%, 33% { opacity: 0; } 39%, 82% { opacity: 1; } 92%, 100% { opacity: 0; } }
+.facet-3 { animation-name: facet-3; }
+@keyframes facet-4 { 0%, 42% { opacity: 0; } 48%, 82% { opacity: 1; } 92%, 100% { opacity: 0; } }
+.facet-4 { animation-name: facet-4; }
+@keyframes facet-5 { 0%, 51% { opacity: 0; } 57%, 82% { opacity: 1; } 92%, 100% { opacity: 0; } }
+.facet-5 { animation-name: facet-5; }
+@keyframes facet-6 { 0%, 60% { opacity: 0; } 66%, 82% { opacity: 1; } 92%, 100% { opacity: 0; } }
+.facet-6 { animation-name: facet-6; }
+
 @media (prefers-reduced-motion: reduce) {
   .animate-wave,
   .animate-wave-slow { animation: none; }
+  /* Sin movimiento: el toro aparece lleno. */
+  .facet { animation: none; opacity: 1; }
   *,
   *::before,
   *::after { transition-duration: 0ms !important; }
