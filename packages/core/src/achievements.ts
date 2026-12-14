@@ -242,3 +242,20 @@ export function achievements(input: {
 
   return { earned, next, records, currentStreak };
 }
+
+/**
+ * Lo que logró un registro, para destacarlo en su tarjeta: los hitos que cruzó y los récords vigentes en que mejoró
+ * (un ritmo sin marca anterior no es récord; los pesos del gimnasio ya salen en su tarjeta).
+ */
+export function achievementsOfLog(a: Achievements, logId: string): { milestones: Milestone[]; records: PersonalRecord[] } {
+  if (logId === "") return { milestones: [], records: [] };
+  return {
+    milestones: a.earned.filter((e) => e.logId === logId).map((e) => e.milestone),
+    records: a.records.filter((r) => {
+      if (r.kind === "gym_weight" || r.logId !== logId) return false;
+      if (r.kind === "swim_pace") return r.previousSecPer100m !== null;
+      if (r.kind === "run_pace") return r.previousSecPerKm !== null;
+      return true;
+    }),
+  };
+}

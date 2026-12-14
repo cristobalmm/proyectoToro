@@ -21,6 +21,8 @@ const ROUTE_LIMIT = 500;
 const GYM_LIMIT = 3000;
 /** Una semana tiene a lo más ~7 sesiones × 30 filas; con esto nunca se corta. */
 const GYM_WEEK_LIMIT = 1000;
+/** Registros leídos para los logros (como en Progreso). Si se llega al límite, no se destacan logros. */
+const ACHIEVEMENT_LOGS = 5000;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { ProgressionCard } from "@/components/today/ProgressionCard";
@@ -34,7 +36,9 @@ import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
+import { ACHIEVEMENT_COLUMNS, logAchievementsOf, type LogAchievements, type LogRow } from "@/lib/plan/achievements-input";
 import { gymWeekBySession } from "@/lib/plan/gym-input";
+import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { parseLastProgression, progressionView } from "@/lib/plan/progression-text";
 import { parseReasons } from "@/lib/plan/reason-text";
 import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
@@ -154,7 +158,7 @@ export default async function Home({ searchParams }: Props) {
       .select("week_start, target_days_adjust")
       .eq("is_current", true)
       .neq("target_days_adjust", 0)
-      .gte("week_start", addDays(weekStart, -7 * 53))
+      // Todas las semanas (no solo el último año): los logros de racha recorren todo el historial, como en Progreso.
       .lte("week_start", weekStart),
     // Tus trekkings con nombre (ADR 0020): comparar el mismo cerro y sugerir nombres. Sin límite de fecha.
     supabase
@@ -177,15 +181,22 @@ export default async function Home({ searchParams }: Props) {
       .lte("session_logs.date", today)
       .limit(GYM_WEEK_LIMIT),
     // b) Historial: los más recientes primero (si se corta, se pierde lo más antiguo y no se afirman récords).
-    supabase
-      .from("log_exercises")
-      .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, sport_id, planned_session_id, source)")
-      .eq("session_logs.sport_id", "gym")
-      .lte("session_logs.date", today)
-      .order("session_logs(date)", { ascending: false })
-      // Desempate estable: si se corta, se corta entre registros del mismo día de forma repetible.
-      .order("log_id")
-      .limit(GYM_LIMIT),
+    // Por páginas (fetchAll): PostgREST corta cada respuesta en su "Max rows" y "completo" debe ser verdad.
+    fetchAll(
+      (from, to, withCount) =>
+        supabase
+          .from("log_exercises")
+          .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, sport_id, planned_session_id, source)", withCount ? { count: "exact" } : undefined)
+          .eq("session_logs.sport_id", "gym")
+          .lte("session_logs.date", today)
+          .order("session_logs(date)", { ascending: false })
+          // Desempate estable, necesario para leer por páginas sin saltar ni repetir filas.
+          .order("log_id")
+          .order("position")
+          .range(from, to),
+      GYM_LIMIT,
+      { key: (r) => `${r.log_id}:${r.position}` },
+    ),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -268,9 +279,9 @@ export default async function Home({ searchParams }: Props) {
   else if (gymWeek.state === "unavailable") console.error("[home] ejercicios de la semana", gymWeekRes.error ?? "lista en el límite");
   // b) Sugerencias: no crítico.
   if (gymRes.error && gymWeek.state !== "off") console.error("[home] ejercicios", gymRes.error);
-  const gymHistoryComplete = !gymRes.error && (gymRes.data ?? []).length < GYM_LIMIT;
+  const gymHistoryComplete = !gymRes.error && gymRes.complete;
   if (!gymRes.error && !gymHistoryComplete) console.warn("[home] ejercicios truncados: sin récords; se sugieren los más recientes");
-  const gymFlat = (gymRes.error ? [] : (gymRes.data ?? []))
+  const gymFlat = (gymRes.error ? [] : gymRes.rows)
     .map((r) => {
       const l = joined(r);
       return {
@@ -337,6 +348,28 @@ export default async function Home({ searchParams }: Props) {
   const weekTargets = Object.fromEntries(
     (weekAdjustRes.data ?? []).map((w) => [w.week_start as string, effectiveTargetDays(baseTarget, w.target_days_adjust as number)]),
   );
+  // Logros de cada sesión de esta semana (ADR 0022, 3a-2). Solo si hay alguna sesión registrada por toque esta semana
+  // (si no, no hay tarjeta que destacar). Con historial fallido o incompleto no se destaca nada (sería afirmar algo falso).
+  let logAchievements: LogAchievements = {};
+  if ((logsRes.data ?? []).some((l) => l.source === "tap" && l.planned_session_id)) {
+    const all = await fetchAll<LogRow>(
+      (from, to, withCount) =>
+        supabase
+          .from("session_logs")
+          .select(ACHIEVEMENT_COLUMNS, withCount ? { count: "exact" } : undefined)
+          .lte("date", today)
+          .order("date", { ascending: false })
+          .order("id")
+          .range(from, to) as unknown as PromiseLike<FetchPage<LogRow>>,
+      ACHIEVEMENT_LOGS,
+      // Con más registros que el máximo no se destaca nada: no vale la pena leer todas las páginas.
+      { key: (r) => r.id, stopIfOver: true },
+    );
+    if (all.error) console.error("[home] historial para logros", all.error);
+    else if (!all.complete) console.warn("[home] historial largo: sin destacar logros");
+    logAchievements = logAchievementsOf(all.rows, all.complete && !all.error, { today, weekStart, targetDays: baseTarget, weekTargets });
+  }
+
   const routeLogs: SessionLog[] = routeRows.map((l) => ({
     date: l.date,
     sportId: l.sport_id,
@@ -351,6 +384,7 @@ export default async function Home({ searchParams }: Props) {
     gymNames,
     gymHistory,
     gymHistoryComplete,
+    logAchievements,
     gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
     history,

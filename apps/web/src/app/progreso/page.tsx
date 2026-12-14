@@ -15,6 +15,8 @@ import {
 } from "@coach/core";
 import { redirect } from "next/navigation";
 import { achievementsView } from "@/lib/achievements-text";
+import { ACHIEVEMENT_COLUMNS, toFullLog, type LogRow } from "@/lib/plan/achievements-input";
+import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn } from "@/lib/plan/dates";
 import { progressHeadline } from "@/lib/progress-text";
@@ -117,25 +119,21 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
     const toLog = (l: { date: string; sport_id: string; duration_min: number }): SessionLog => ({
       date: l.date, sportId: l.sport_id, durationMin: l.duration_min, source: "tap",
     });
-    // Para los logros: también id, distancia, desnivel y cerro (ADR 0022).
-    const toFullLog = (l: {
-      id: string; date: string; sport_id: string; duration_min: number;
-      distance_m: number | null; elevation_gain_m: number | null; route_name: string | null;
-    }): SessionLog => ({
-      ...toLog(l),
-      id: l.id,
-      ...(l.distance_m !== null ? { distanceM: Number(l.distance_m) } : {}),
-      ...(l.elevation_gain_m !== null ? { elevationGainM: Number(l.elevation_gain_m) } : {}),
-      ...(l.route_name ? { routeName: l.route_name } : {}),
-    });
     const [recentRes, firstRes, allRes, sportsRes, gymRes, weekAdjustRes] = await Promise.all([
-      supabase
-        .from("session_logs")
-        .select("date, sport_id, duration_min")
-        .gte("date", addDays(weekStartOf(today), -7 * 53))
-        .lte("date", today)
-        .order("date", { ascending: false })
-        .limit(ROWS),
+      // Por páginas (fetchAll): PostgREST corta cada respuesta en su "Max rows" (1.000 por defecto).
+      fetchAll(
+        (from, to, withCount) =>
+          supabase
+            .from("session_logs")
+            .select("id, date, sport_id, duration_min", withCount ? { count: "exact" } : undefined)
+            .gte("date", addDays(weekStartOf(today), -7 * 53))
+            .lte("date", today)
+            .order("date", { ascending: false })
+            .order("id")
+            .range(from, to),
+        ROWS,
+        { key: (r) => r.id as string },
+      ),
       supabase
         .from("session_logs")
         .select("date")
@@ -145,22 +143,34 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
         .order("date")
         .limit(1)
         .maybeSingle(),
-      supabase
-        .from("session_logs")
-        .select("id, date, sport_id, duration_min, distance_m, elevation_gain_m, route_name")
-        .lte("date", today)
-        .order("date", { ascending: false })
-        .limit(ROWS),
+      fetchAll<LogRow>(
+        (from, to, withCount) =>
+          supabase
+            .from("session_logs")
+            .select(ACHIEVEMENT_COLUMNS, withCount ? { count: "exact" } : undefined)
+            .lte("date", today)
+            .order("date", { ascending: false })
+            .order("id")
+            .range(from, to) as unknown as PromiseLike<FetchPage<LogRow>>,
+        ROWS,
+        { key: (r) => r.id },
+      ),
       supabase.from("sports").select("id, name"),
       // Pesos del gimnasio (récords). No crítico: si falla o falta la migración 0021, no hay récords de gimnasio.
-      supabase
-        .from("log_exercises")
-        .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, sport_id)")
-        .eq("session_logs.sport_id", "gym")
-        .lte("session_logs.date", today)
-        .order("session_logs(date)", { ascending: false })
-        .order("log_id")
-        .limit(ROWS),
+      fetchAll(
+        (from, to, withCount) =>
+          supabase
+            .from("log_exercises")
+            .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, sport_id)", withCount ? { count: "exact" } : undefined)
+            .eq("session_logs.sport_id", "gym")
+            .lte("session_logs.date", today)
+            .order("session_logs(date)", { ascending: false })
+            .order("log_id")
+            .order("position")
+            .range(from, to),
+        ROWS,
+        { key: (r) => `${r.log_id}:${r.position}` },
+      ),
       // Semanas con meta propia (ADR 0018 §4), como en Hoy: la misma racha en las dos pantallas. No crítico.
       supabase.from("weekly_plans").select("week_start, target_days_adjust").eq("is_current", true).neq("target_days_adjust", 0),
     ]);
@@ -168,22 +178,22 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
       console.error("[progreso]", recentRes.error ?? firstRes.error ?? allRes.error ?? sportsRes.error);
       return <LoadError />;
     }
-    if ((recentRes.data?.length ?? 0) >= ROWS || (allRes.data?.length ?? 0) >= ROWS) {
+    if (!recentRes.complete || !allRes.complete) {
       console.warn("[progreso] historial truncado: las marcas o la racha pueden quedar incompletas");
     }
-    logs = (recentRes.data ?? []).map(toLog);
-    recordLogs = (allRes.data ?? []).map(toFullLog);
-    historyComplete = (allRes.data?.length ?? 0) < ROWS;
+    logs = recentRes.rows.map(toLog);
+    recordLogs = allRes.rows.map(toFullLog);
+    historyComplete = allRes.complete;
     // Gimnasio: solo si la lista vino completa (una cortada podría dar un "mejor peso" que no lo es).
     if (gymRes.error) {
       console.error("[progreso] ejercicios", gymRes.error);
       gymMissing = true;
-    } else if ((gymRes.data?.length ?? 0) >= ROWS) {
+    } else if (!gymRes.complete) {
       console.warn("[progreso] ejercicios truncados: sin récords de gimnasio");
       gymMissing = true;
     } else {
       // Orden (fecha, registro, posición), el que espera bestWeights.
-      gymRows = (gymRes.data ?? [])
+      gymRows = gymRes.rows
         .flatMap((r) => {
           const l = (Array.isArray(r.session_logs) ? r.session_logs[0] : r.session_logs) as { date: string } | undefined;
           return l ? [{ r, date: l.date, logId: r.log_id as string, position: r.position as number }] : [];

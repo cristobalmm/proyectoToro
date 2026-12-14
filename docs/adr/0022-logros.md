@@ -60,4 +60,10 @@ Hoy.
   una racha vieja puede aparecer cumplida.
 - **Por qué los umbrales están en core:** cambiarlos cambia los logros de todos hacia atrás. Es aceptable porque no se
   guardan.
-- **Tarjeta (PR siguiente):** la sesión recién registrada sabe qué logros gatilló, por el `logId` o la fecha del registro.
+- **Tarjeta (3a-2):**
+  - `achievementsOfLog(a, logId)` da los hitos que cruzó ese registro y los récords vigentes en que mejoró. Un ritmo sin
+    marca anterior no se celebra como récord. Los pesos del gimnasio ya salen en "Tus pesos".
+  - Hoy lee todo el historial (hasta 5.000 registros) en una consulta no crítica. Si falla o se corta, no se destaca
+    nada.
+  - El destacado se calcula con el historial de hoy: si una sesión posterior superó un récord, la anterior ya no lo
+    muestra, porque deja de ser vigente. Los hitos sí quedan, porque se cruzaron en ese registro.
