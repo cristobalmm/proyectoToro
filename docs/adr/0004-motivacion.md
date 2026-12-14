@@ -55,6 +55,7 @@ La UI dibuja la tarjeta; el texto libre se limita a pocas frases por campo.
 ### Logros
 Los logros son **determinísticos**, calculados en `core` (primer 2.000 m, 4 semanas seguidas
 cumpliendo, nuevo récord de ritmo, 1.000 minutos acumulados). El agente solo los celebra.
+> Actualizado por el ADR 0022: los logros se calculan siempre desde el historial y no se guardan en `achievements`.
 
 ## Consecuencias
 - Hay que escribir y revisar los archivos de conocimiento (se hace una vez por deporte).

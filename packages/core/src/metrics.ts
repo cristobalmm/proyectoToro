@@ -376,7 +376,8 @@ export function sportWeekComparison(
  * Distancia que cuenta: natación con ritmo creíble (`swimPace`, como siempre); trote y trekking con velocidad creíble
  * (`distancePlausible`); otros deportes no tienen distancia. 0 si no cuenta.
  */
-function validDistance(l: SessionLog): number {
+/** Distancia creíble del registro (m), 0 si no tiene o no es creíble. */
+export function validDistance(l: SessionLog): number {
   if (l.distanceM === undefined) return 0;
   if (l.sportId === "swimming") return swimPace(l.distanceM, l.durationMin) ? l.distanceM : 0;
   if (l.sportId === "running" || l.sportId === "hiking") return distancePlausible(l.sportId, l.distanceM, l.durationMin) ? l.distanceM : 0;
@@ -384,7 +385,8 @@ function validDistance(l: SessionLog): number {
 }
 
 /** Desnivel anotado que cuenta (solo trekking): creíble y, si hay distancia, con distancia creíble. null si no hay. */
-function elevationOf(l: SessionLog): number | null {
+/** Desnivel creíble de una salida de trekking (m), null si no tiene o no es creíble. */
+export function elevationOf(l: SessionLog): number | null {
   if (l.sportId !== "hiking" || l.elevationGainM === undefined) return null;
   if (l.distanceM !== undefined && !distancePlausible("hiking", l.distanceM, l.durationMin)) return null;
   return elevationPlausible(l.elevationGainM, l.distanceM ?? null) ? l.elevationGainM : null;

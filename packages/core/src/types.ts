@@ -31,6 +31,8 @@ export type Purpose = "base" | "long" | "quality" | "recovery";
 export type DataSource = "manual" | "tap" | "chat" | "import" | "strava" | "garmin" | "apple_health" | "health_connect";
 
 export interface SessionLog {
+  /** Id del registro (si viene de la base); permite enlazar un logro con el registro que lo consiguió. */
+  id?: string;
   date: ISODate;
   sportId: SportId;
   durationMin: number;
