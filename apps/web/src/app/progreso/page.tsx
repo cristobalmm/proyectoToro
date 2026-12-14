@@ -1,6 +1,8 @@
 import {
+  achievements,
   addDays,
   consistencyStreak,
+  effectiveTargetDays,
   isValidLog,
   dominantSportInRange,
   MAX_STREAK_WEEKS,
@@ -8,9 +10,11 @@ import {
   progressSummary,
   weekStartOf,
   weeklyProgress,
+  type GymRow,
   type SessionLog,
 } from "@coach/core";
 import { redirect } from "next/navigation";
+import { achievementsView } from "@/lib/achievements-text";
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn } from "@/lib/plan/dates";
 import { progressHeadline } from "@/lib/progress-text";
@@ -43,14 +47,40 @@ function previewLogs(demo: string | undefined): SessionLog[] {
     ["2026-11-24", "swimming", 50], ["2026-11-26", "tennis", 60], ["2026-11-28", "swimming", 45],
     ["2026-11-30", "swimming", 42], ["2026-12-03", "swimming", 42],
   ];
-  return raw.map(([date, sportId, durationMin]) => ({ date, sportId: sportId === "swimming" ? main : sportId, durationMin, source: "tap" }));
+  // Datos de ejemplo del deporte principal, para ver acumulados y récords (logros, ADR 0022).
+  const extra = (durationMin: number, i: number): Partial<SessionLog> =>
+    main === "swimming"
+      ? { distanceM: Math.round((durationMin * (36 + i)) / 50) * 50 }
+      : main === "running"
+        ? { distanceM: Math.round(durationMin * (150 + i * 2)) }
+        : main === "hiking"
+          ? { routeName: "Cerro Manquehue", distanceM: 6000, elevationGainM: 600 }
+          : {};
+  return raw.map(([date, sportId, durationMin], i) =>
+    sportId === "swimming"
+      ? { date, sportId: main, durationMin: main === "hiking" ? durationMin * 3 - i * 2 : durationMin, source: "tap", ...extra(durationMin, i) }
+      : { date, sportId, durationMin, source: "tap" },
+  );
 }
+
+/** Pesos de ejemplo para la vista previa del gimnasio. */
+const PREVIEW_GYM: (GymRow & { date: string })[] = [
+  { date: "2026-11-12", exercise: "Sentadilla", sets: 5, reps: 5, kg: 70 },
+  { date: "2026-11-28", exercise: "Sentadilla", sets: 5, reps: 5, kg: 80 },
+  { date: "2026-12-03", exercise: "Press de banca", sets: 3, reps: 8, kg: 47.5 },
+];
 
 export default async function ProgressPage({ searchParams }: { searchParams: Promise<{ demo?: string | string[] }> }) {
   let today = "2026-12-04";
   let logs: SessionLog[];
   let targetDays = 3;
   let recordLogs: SessionLog[] | null = null;
+  /** El historial completo cupo en ROWS (si no, los logros no afirman acumulados ni récords). */
+  let historyComplete = true;
+  let gymRows: (GymRow & { date: string })[] = [];
+  let gymMissing = false;
+  /** Metas propias por semana (como en Hoy). */
+  let weekTargets: Record<string, number> = {};
   let firstActivity: string | undefined;
   let sportNames: Record<string, string> = NAMES;
   const preview = !isSupabaseConfigured();
@@ -58,6 +88,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   if (preview) {
     const { demo } = await searchParams;
     logs = previewLogs(Array.isArray(demo) ? demo[0] : demo);
+    if ((Array.isArray(demo) ? demo[0] : demo) === "gym") gymRows = PREVIEW_GYM;
   } else {
     const supabase = await createClient();
     const {
@@ -86,7 +117,18 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
     const toLog = (l: { date: string; sport_id: string; duration_min: number }): SessionLog => ({
       date: l.date, sportId: l.sport_id, durationMin: l.duration_min, source: "tap",
     });
-    const [recentRes, firstRes, allRes, sportsRes] = await Promise.all([
+    // Para los logros: también id, distancia, desnivel y cerro (ADR 0022).
+    const toFullLog = (l: {
+      id: string; date: string; sport_id: string; duration_min: number;
+      distance_m: number | null; elevation_gain_m: number | null; route_name: string | null;
+    }): SessionLog => ({
+      ...toLog(l),
+      id: l.id,
+      ...(l.distance_m !== null ? { distanceM: Number(l.distance_m) } : {}),
+      ...(l.elevation_gain_m !== null ? { elevationGainM: Number(l.elevation_gain_m) } : {}),
+      ...(l.route_name ? { routeName: l.route_name } : {}),
+    });
+    const [recentRes, firstRes, allRes, sportsRes, gymRes, weekAdjustRes] = await Promise.all([
       supabase
         .from("session_logs")
         .select("date, sport_id, duration_min")
@@ -103,8 +145,24 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
         .order("date")
         .limit(1)
         .maybeSingle(),
-      supabase.from("session_logs").select("date, sport_id, duration_min").lte("date", today).order("date", { ascending: false }).limit(ROWS),
+      supabase
+        .from("session_logs")
+        .select("id, date, sport_id, duration_min, distance_m, elevation_gain_m, route_name")
+        .lte("date", today)
+        .order("date", { ascending: false })
+        .limit(ROWS),
       supabase.from("sports").select("id, name"),
+      // Pesos del gimnasio (récords). No crítico: si falla o falta la migración 0021, no hay récords de gimnasio.
+      supabase
+        .from("log_exercises")
+        .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, sport_id)")
+        .eq("session_logs.sport_id", "gym")
+        .lte("session_logs.date", today)
+        .order("session_logs(date)", { ascending: false })
+        .order("log_id")
+        .limit(ROWS),
+      // Semanas con meta propia (ADR 0018 §4), como en Hoy: la misma racha en las dos pantallas. No crítico.
+      supabase.from("weekly_plans").select("week_start, target_days_adjust").eq("is_current", true).neq("target_days_adjust", 0),
     ]);
     if (recentRes.error || firstRes.error || allRes.error || sportsRes.error) {
       console.error("[progreso]", recentRes.error ?? firstRes.error ?? allRes.error ?? sportsRes.error);
@@ -114,7 +172,29 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
       console.warn("[progreso] historial truncado: las marcas o la racha pueden quedar incompletas");
     }
     logs = (recentRes.data ?? []).map(toLog);
-    recordLogs = (allRes.data ?? []).map(toLog);
+    recordLogs = (allRes.data ?? []).map(toFullLog);
+    historyComplete = (allRes.data?.length ?? 0) < ROWS;
+    // Gimnasio: solo si la lista vino completa (una cortada podría dar un "mejor peso" que no lo es).
+    if (gymRes.error) {
+      console.error("[progreso] ejercicios", gymRes.error);
+      gymMissing = true;
+    } else if ((gymRes.data?.length ?? 0) >= ROWS) {
+      console.warn("[progreso] ejercicios truncados: sin récords de gimnasio");
+      gymMissing = true;
+    } else {
+      // Orden (fecha, registro, posición), el que espera bestWeights.
+      gymRows = (gymRes.data ?? [])
+        .flatMap((r) => {
+          const l = (Array.isArray(r.session_logs) ? r.session_logs[0] : r.session_logs) as { date: string } | undefined;
+          return l ? [{ r, date: l.date, logId: r.log_id as string, position: r.position as number }] : [];
+        })
+        .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.logId < b.logId ? -1 : a.logId > b.logId ? 1 : a.position - b.position))
+        .map(({ r, date }) => ({ date, exercise: r.exercise as string, sets: r.sets as number, reps: r.reps as number, kg: r.kg === null ? null : Number(r.kg) }));
+    }
+    if (weekAdjustRes.error) console.error("[progreso] metas por semana", weekAdjustRes.error);
+    weekTargets = Object.fromEntries(
+      (weekAdjustRes.data ?? []).map((w) => [w.week_start as string, effectiveTargetDays(targetDays, w.target_days_adjust as number)]),
+    );
     firstActivity = firstRes.data?.date ?? undefined;
     sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
   }
@@ -133,8 +213,13 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
       weeks={weeks}
       summary={summary}
       // La misma racha que la lámina de Constancia en Hoy (hasta 52 semanas, no solo las 8 que se muestran).
-      streak={consistencyStreak(logs, today, targetDays, MAX_STREAK_WEEKS)}
+      streak={consistencyStreak(logs, today, targetDays, MAX_STREAK_WEEKS, weekTargets)}
       records={personalRecords(all)}
+      achievements={achievementsView(
+        achievements({ logs: all, today, targetDays, weekTargets, gymRows, historyComplete }),
+        !historyComplete,
+        gymMissing,
+      )}
       targetDays={targetDays}
       sportNames={sportNames}
       preview={preview}

@@ -19,3 +19,4 @@ export * from "./routes";
 export * from "./progression";
 export * from "./gym";
 export * from "./gym-card";
+export * from "./achievements";

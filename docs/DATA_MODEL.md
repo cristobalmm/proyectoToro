@@ -29,7 +29,7 @@ erDiagram
 | `calendar_events` | `event_id`, inicio, fin, hash del título, categoría, confianza, `overridden` | Sin descripciones ni invitados |
 | `calendar_rules` | Patrón de título → categoría (correcciones del usuario) | Se aplica antes del LLM |
 | `context_overrides` | Ajustes del usuario por rango de fechas (away, instalaciones, carga, `no_training`, preferencia, nota). Los de origen `tap` son de un día y tienen `anchor_date` (el día tocado) | Máxima prioridad (ADR 0006, 0014) |
-| `achievements` | Logro, fecha, sesión que lo gatilló | Calculados en `core` |
+| `achievements` | Logro, fecha, sesión que lo gatilló | **Sin uso** desde el ADR 0022: los logros se calculan desde el historial. Se puede borrar en la limpieza |
 | `session_feedback` | Tarjeta post-sesión (jsonb) | Para no regenerar ni gastar tokens |
 | `push_subscriptions` | Endpoint y llaves de Web Push | |
 
