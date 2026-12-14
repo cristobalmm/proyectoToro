@@ -96,6 +96,24 @@ modelos de Groq aceptan tools con el formato de OpenAI.
   - La sesión se reconoce igual que al registrar (`lib/coach/find-session.ts`). Lógica en `lib/coach/plan-proposal.ts`,
     con tests, también contra el flujo real de Editar.
 
+## Evaluaciones (3b-3, 14 dic 2026)
+- **Qué son:** 13 casos fijos (`packages/agent/evals/cases.ts`) sobre una semana de ejemplo (`fixture.ts`), corridos
+  contra el **modelo real** con el prompt y las tools reales, pero con **tools simuladas** que responden como las de la
+  app (mismas reglas que importan: rango de fechas, datos que faltan, "todavía NO está aplicado"). Nada toca la base.
+- **Qué revisan:** qué tool llamó y con qué argumentos (fechas como "mañana" o "el viernes", km → metros, no inventar
+  minutos), que pregunte cuando falta algo, que explique las advertencias y mande a Editar, que no recete y, en
+  todos los casos, que **nunca afirme haber aplicado o registrado algo** (`CLAIMS`).
+- **Calificación pura** (`grade.ts`) con tests, y un test del circuito completo con un modelo de guion
+  (`plumbing.test.ts`): ambos corren en `pnpm test`, sin Groq.
+- **Cómo se corren:** `pnpm eval` (o `pnpm eval -t manana-fuera` para un caso), a mano, antes de cambiar el prompt, las tools o el modelo.
+  - Un solo modelo por corrida, sin respaldo (`EVAL_MODEL`, por defecto Qwen), para que el resultado sea de ese modelo.
+  - Pausa entre casos (`EVAL_PAUSE_MS`, 2,5 s).
+  - Gastan cupo de Groq: unas 2 peticiones por caso.
+  - La llave se lee de `GROQ_API_KEY` o de `apps/web/.env.local` y nunca se imprime.
+  - Sin llave, se saltan.
+- **Límite:** un modelo de lenguaje no responde siempre igual. Un caso que falla una vez se vuelve a correr; si falla
+  seguido, es una señal para ajustar el prompt o las tools.
+
 ## Plan
 1. **3b-1:** adaptador, ciclo, pestaña "Coach" y solo lectura.
 2. **3b-2 (3b-2a y 3b-2b):** propuestas con "Aplicar": contexto del día (más rearmar la semana), registrar sesiones y cambios al

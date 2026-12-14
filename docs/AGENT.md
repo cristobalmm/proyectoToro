@@ -2,6 +2,7 @@
 
 > Implementación actual: ver **ADR 0023** (Groq, tools de lectura, propuestas con "Aplicar", tope diario).
 > La tabla de tools de abajo es el diseño original; las tools reales están en `packages/agent/src/tools.ts`.
+> Evaluaciones: `pnpm eval` corre los casos de `packages/agent/evals/` contra el modelo real (ADR 0023, "Evaluaciones").
 
 ## Rol
 Coach deportivo que planifica y ajusta la semana del usuario **dentro de las restricciones
