@@ -33,6 +33,11 @@ export interface MetricsInput {
   /** Trekking: desnivel y km (lámina propia). */
   hike: HikePerformance;
   hikeElevation: SportWeekComparison;
+  /**
+   * Gimnasio (ADR 0019, paso 5b): volumen de la semana (kg) y cuántas sesiones tienen ejercicios con kg.
+   * Sin volumen anotado nunca (ni esta semana ni antes), la lámina sigue en minutos.
+   */
+  gym?: { volume: SportWeekComparison; counts: { weekSessions: number; withVolume: number; bodyweightOnly: number; notLogged: number } };
 }
 
 const n = (x: number) => x.toLocaleString("es-CL");
@@ -214,8 +219,51 @@ export function metricSlides(m: MetricsInput): MetricSlide[] {
         ],
       },
     };
+  } else if (m.theme === "gym" && m.gym && (m.gym.volume.current > 0 || m.gym.volume.avgPrev4 !== null || m.gym.counts.withVolume > 0)) {
+    const g = m.gym;
+    const c = g.counts;
+    const cur = Math.round(g.volume.current);
+    // Un promedio en 0 (hubo volumen hace más de 4 semanas y nada después) no sirve de referencia.
+    const avg = g.volume.avgPrev4 === 0 ? null : g.volume.avgPrev4;
+    const noVolume = c.weekSessions > 0 && c.withVolume === 0;
+    const onlyBodyweight = noVolume && c.bodyweightOnly > 0 && c.notLogged === 0;
+    const notes = [
+      c.notLogged === 0 ? null : c.notLogged === 1 ? "1 sin ejercicios anotados" : `${c.notLogged} sin ejercicios anotados`,
+      c.bodyweightOnly === 0 || onlyBodyweight ? null : c.bodyweightOnly === 1 ? "1 solo con peso corporal" : `${c.bodyweightOnly} solo con peso corporal`,
+    ].filter(Boolean);
+    performance = {
+      key: "performance",
+      name: "Rendimiento",
+      ratio: fillRatio(cur, avg),
+      value: noVolume ? "—" : n(cur),
+      label: onlyBodyweight ? "esta semana, solo ejercicios con tu peso corporal" : noVolume ? "anota tus ejercicios para ver tu volumen" : "kg de volumen esta semana",
+      mark: `${c.weekSessions === 1 ? "1 sesión" : `${c.weekSessions} sesiones`} esta semana${notes.length ? ` · ${notes.join(" · ")}` : ""}${
+        avg === null ? " · sin semanas recientes con volumen" : ""
+      }`,
+      description: onlyBodyweight
+        ? "Rendimiento en gimnasio: esta semana solo ejercicios con tu peso corporal, que no suman volumen."
+        : noVolume
+          ? "Rendimiento en gimnasio: sin ejercicios con kg anotados esta semana."
+          : `Rendimiento en gimnasio: ${n(cur)} kg de volumen esta semana${avg === null ? "" : `; tu promedio a esta altura es ${n(avg)} kg`}${
+              notes.length ? `; de ${c.weekSessions} sesiones, ${notes.join(" y ")}` : ""
+            }.`,
+      info: {
+        what: "Cuánta carga moviste esta semana: series por repeticiones por kg de cada ejercicio, sumados.",
+        how: [
+          `Suma el volumen de tus ejercicios de lunes a hoy: ${n(cur)} kg.`,
+          avg === null
+            ? "Cuando tengas semanas recientes con volumen, la barra quedará cargada al alcanzar tu promedio a esta altura de la semana."
+            : `${fills} al alcanzar tu promedio a esta altura de la semana: ${n(avg)} kg.`,
+        ],
+        limits: [
+          "Es carga de entrenamiento, no fuerza: más volumen no significa que levantes más en una repetición.",
+          "Los ejercicios con tu peso corporal (sin kg) no suman, para no inventar tu peso.",
+          "En tu promedio, las sesiones sin ejercicios anotados cuentan como cero: anótalos siempre para que la comparación sea justa.",
+        ],
+      },
+    };
   } else {
-    // Cualquier otro deporte: minutos por intensidad (ADR 0019 §5; el gimnasio pasará a volumen en el paso 5).
+    // Cualquier otro deporte (y el gimnasio sin ejercicios anotados): minutos por intensidad.
     const sport = m.sportName.toLocaleLowerCase("es-CL");
     const mins = m.minutes.minutesByIntensity;
     performance = {

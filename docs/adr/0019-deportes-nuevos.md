@@ -99,5 +99,14 @@ Decisiones del dueño (10 dic 2026):
    Qué se manda en `p_exercises` lo decide `exercisesToSend` (`apps/web/src/lib/plan/gym-input.ts`): otro deporte o
    filas no cargadas → nada (la base conserva); con filas → las filas; sin filas → `[]` solo si antes había. Al
    corregir, las filas de la semana se leen completas (`gymWeekBySession`): si la lectura falla o llega al límite, la
-   hoja no deja tocarlas; si falta la tabla (0021 sin correr), no hay formulario. **5b:** tarjeta (mejores pesos,
-   volumen frente a la sesión anterior, músculos con fuente) y lámina de volumen.
+   hoja no deja tocarlas; si falta la tabla (0021 sin correr), no hay formulario.
+   **5b (14 dic 2026):** core `gym-card.ts`:
+   - `gymSessionFact`: volumen; tu última sesión con kg (fecha anterior; si ese día hubo varias, se suman y se dice);
+     nuevos mejores pesos solo contra días anteriores. Una sesión del mismo día con igual o más kg bloquea el récord,
+     pero nunca es el "antes", porque dentro de un día no sabemos el orden. Con el historial cortado no se afirman
+     récords.
+   - `gymWeekVolume`: como `sportWeekComparison`, sin promedio si el historial cortado no cubre las 4 semanas.
+   - `gymWeekCounts`: sesiones, con volumen, solo peso corporal y sin ejercicios anotados.
+   Tarjeta: "Volumen de esta sesión", "Tus pesos" y "Qué trabajaste" (solo ejercicios con fuente). Lámina: kg de
+   volumen de la semana frente a tu promedio. Si nunca anotaste ejercicios con kg, sigue en minutos. Un promedio en 0
+   no sirve de referencia.

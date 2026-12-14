@@ -144,3 +144,50 @@ describe("láminas — bordes de texto", () => {
     expect(p.mark).toBe("12,4 km esta semana · mismo ritmo que el mes anterior");
   });
 });
+
+describe("gimnasio: lámina de volumen (ADR 0019, paso 5b)", () => {
+  const gymBase = { ...base, theme: "gym" as const, sportName: "Gimnasio" };
+  it("con volumen: kg de la semana contra tu promedio a esta altura", () => {
+    const [, , p] = metricSlides({
+      ...gymBase,
+      gym: { volume: { current: 5200.5, avgPrev4: 4000, weeksCounted: 4 }, counts: { weekSessions: 3, withVolume: 2, bodyweightOnly: 0, notLogged: 1 } },
+    });
+    expect(p).toMatchObject({
+      value: "5.201",
+      label: "kg de volumen esta semana",
+      ratio: 1,
+      mark: "3 sesiones esta semana · 1 sin ejercicios anotados",
+    });
+    expect(p!.description).toBe("Rendimiento en gimnasio: 5.201 kg de volumen esta semana; tu promedio a esta altura es 4.000 kg; de 3 sesiones, 1 sin ejercicios anotados.");
+    expect(p!.info.how[1]).toBe("La barra queda cargada al alcanzar tu promedio a esta altura de la semana: 4.000 kg.");
+  });
+  it("esta semana sin ejercicios anotados, pero con volumen antes: lo dice", () => {
+    const [, , p] = metricSlides({
+      ...gymBase,
+      gym: { volume: { current: 0, avgPrev4: 3000, weeksCounted: 2 }, counts: { weekSessions: 1, withVolume: 0, bodyweightOnly: 0, notLogged: 1 } },
+    });
+    expect(p).toMatchObject({ value: "—", label: "anota tus ejercicios para ver tu volumen", ratio: 0 });
+  });
+  it("esta semana solo peso corporal: no pide anotar, dice que no suman", () => {
+    const [, , p] = metricSlides({
+      ...gymBase,
+      gym: { volume: { current: 0, avgPrev4: 3000, weeksCounted: 2 }, counts: { weekSessions: 1, withVolume: 0, bodyweightOnly: 1, notLogged: 0 } },
+    });
+    expect(p).toMatchObject({ value: "—", label: "esta semana, solo ejercicios con tu peso corporal" });
+  });
+  it("un promedio en 0 no se usa como referencia", () => {
+    const [, , p] = metricSlides({
+      ...gymBase,
+      gym: { volume: { current: 900, avgPrev4: 0, weeksCounted: 4 }, counts: { weekSessions: 1, withVolume: 1, bodyweightOnly: 0, notLogged: 0 } },
+    });
+    expect(p!.ratio).toBe(0);
+    expect(p!.mark).toBe("1 sesión esta semana · sin semanas recientes con volumen");
+  });
+  it("nunca anotaste ejercicios con kg: sigue la lámina de minutos", () => {
+    const [, , p] = metricSlides({
+      ...gymBase,
+      gym: { volume: { current: 0, avgPrev4: null, weeksCounted: 0 }, counts: { weekSessions: 2, withVolume: 0, bodyweightOnly: 0, notLogged: 2 } },
+    });
+    expect(p!.label).toBe("min de gimnasio esta semana");
+  });
+});
