@@ -1,6 +1,7 @@
 import { COACH_TOOLS, coachSystemPrompt, groqProvider, runAgent } from "@coach/agent";
 import { NextResponse } from "next/server";
 import { loadCoachData } from "@/lib/coach/context";
+import { coachFailure } from "@/lib/coach/failure";
 import { COACH, parseCoachTurns } from "@/lib/coach/messages";
 import { dayLabel, finalProposals, type CoachProposal } from "@/lib/coach/proposals";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -10,11 +11,14 @@ import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { createAdminClient, hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-export type CoachError = "invalid" | "unauthorized" | "not_configured" | "daily_limit" | "no_data" | "unavailable" | "too_long";
+export type CoachError = "invalid" | "unauthorized" | "not_configured" | "daily_limit" | "no_data" | "unavailable" | "too_long" | "busy" | "too_big";
 
 /** Tope de la función en Vercel: el ciclo del agente tiene su propio plazo (45 s), así la reserva nunca queda colgada. */
 export const maxDuration = 60;
-export type CoachResponse = { reply: string; proposals?: CoachProposal[] } | { error: CoachError };
+export type CoachResponse =
+  | { reply: string; proposals?: CoachProposal[] }
+  /** busy: Groq está al tope por minuto o saturado; `retryAfterS` según Groq, si lo dijo (lib/coach/failure.ts). */
+  | { error: CoachError; retryAfterS?: number };
 
 /** Tamaño máximo del cuerpo (10 turnos de hasta 2.000 caracteres sobran con esto). */
 const MAX_BODY = 64 * 1024;
@@ -112,6 +116,15 @@ export async function POST(req: Request) {
     deadlineMs: 45_000,
   });
 
+  const failure = result.ok ? null : coachFailure(result);
+  if (failure?.release) {
+    // Groq lo rechazó sin procesarlo: no cuenta para el tope diario (la persona va a reintentar). Queda en el log
+    // qué límite fue (sin el mensaje de Groq), para saber cuánto pasa.
+    if (!result.ok) console.warn("[coach] rate_limited", result.rateLimit?.kind ?? "sin tipo", result.rateLimit?.retryAfterS ?? "");
+    await release();
+    return json(failure.body, failure.status);
+  }
+
   // Registro de la ejecución en la fila reservada (sin el texto de la conversación). Lo escribe el servidor (ADR 0008).
   const { error } = await admin
     .from("agent_runs")
@@ -130,7 +143,7 @@ export async function POST(req: Request) {
     const proposals = finalProposals(result.proposals);
     return json(proposals.length ? { reply: result.reply, proposals } : { reply: result.reply });
   }
-  return result.reason === "too_long" ? json({ error: "too_long" }, 503) : json({ error: "unavailable" }, 503);
+  return json(failure!.body, failure!.status);
 }
 
 /** Tarjeta de ejemplo para la vista previa (aplicarla responde que falta conectar Supabase). */

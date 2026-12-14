@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groqProvider, stripThinking } from "./groq";
+import { groqProvider, rateLimitInfo, stripThinking } from "./groq";
 import { ProviderError, RateLimitError, TruncatedError } from "./provider";
 
 const res = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -103,5 +103,43 @@ describe("groqProvider — cortes", () => {
     });
     await p.complete({ model: "m", messages: [{ role: "user", content: "x" }], tools: [{ name: "t", description: "d", parameters: {} }], toolChoice: "none", maxTokens: 10 });
     expect(body.tool_choice).toBe("none");
+  });
+});
+
+describe("rateLimitInfo", () => {
+  const res = (status: number, message: string | null, headers: Record<string, string> = {}) =>
+    new Response(message === null ? "<html>busy</html>" : JSON.stringify({ error: { message } }), { status, headers });
+  it("tope por minuto: retry-after y el mensaje, sin ids ni URLs", async () => {
+    const info = await rateLimitInfo(
+      res(
+        429,
+        "Rate limit reached for model `qwen/qwen3.8-27b` in organization `org_01abc` service tier on_demand on tokens per minute (TPM): Limit 6000, Used 5100, Requested 4903. Please try again in 39.2s. Need more tokens? Upgrade to Dev Tier today at https://console.groq.com/settings/billing",
+        { "retry-after": "39" },
+      ),
+    );
+    expect(info).toMatchObject({ kind: "minute", retryAfterS: 39 });
+    expect(info.detail).toContain("tokens per minute (TPM): Limit 6000");
+    expect(info.detail).not.toMatch(/org_01abc|https?:/);
+  });
+  it("sin retry-after usa el 'try again in' del mensaje", async () => {
+    expect((await rateLimitInfo(res(429, "requests per minute (RPM): Limit 30. Please try again in 2.5s.")))).toMatchObject({ kind: "minute", retryAfterS: 2.5 });
+  });
+  it("cupo diario, saturación y petición demasiado grande", async () => {
+    expect((await rateLimitInfo(res(429, "on tokens per day (TPD): Limit 200000. Please try again in 7m12s.", { "retry-after": "432" }))).kind).toBe("day");
+    expect((await rateLimitInfo(res(503, null))).kind).toBe("overloaded");
+    expect((await rateLimitInfo(res(413, "Request too large for model: tokens per minute (TPM): Limit 6000, Requested 7000"))).kind).toBe("too_large");
+  });
+  it("sin cuerpo útil ni encabezado: desconocido; otros ids también se quitan", async () => {
+    expect(await rateLimitInfo(res(429, null))).toEqual({ kind: "unknown" });
+    expect((await rateLimitInfo(res(429, "limit for proj_9xYz and user_AB12 per minute"))).detail).toBe("limit for … and … per minute");
+  });
+  it("a través del proveedor: 429 con encabezado y 503 con HTML lanzan RateLimitError con su tipo", async () => {
+    const provider = (r: Response) => groqProvider("k", { fetch: async () => r });
+    const req = { model: "m", messages: [{ role: "user" as const, content: "x" }], tools: [], maxTokens: 10 };
+    const e429 = await provider(res(429, "tokens per minute (TPM)", { "retry-after": "5" })).complete(req).catch((e) => e);
+    expect(e429).toBeInstanceOf(RateLimitError);
+    expect(e429.info).toMatchObject({ kind: "minute", retryAfterS: 5 });
+    const e503 = await provider(res(503, null)).complete(req).catch((e) => e);
+    expect(e503.info.kind).toBe("overloaded");
   });
 });

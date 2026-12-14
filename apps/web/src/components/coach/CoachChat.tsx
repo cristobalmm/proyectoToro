@@ -6,6 +6,7 @@ import type { CoachError, CoachResponse } from "@/app/api/coach/route";
 import { completeSession } from "@/app/actions/checkin";
 import { saveDayAdjustment } from "@/app/actions/day-adjust";
 import { editPlan } from "@/app/actions/plan-edit";
+import { busyText } from "@/lib/coach/failure";
 import { COACH } from "@/lib/coach/messages";
 import { FORM_FIELDS, isCard, restoreCard, toModelTurn, type Card, type Turn } from "@/lib/coach/cards";
 import type { CoachProposal } from "@/lib/coach/proposals";
@@ -54,6 +55,8 @@ const ERRORS: Record<CoachError, string> = {
   unauthorized: "Tu sesión expiró. Vuelve a entrar para seguir conversando.",
   not_configured: "El coach todavía no está configurado en este servidor. El resto de la app funciona igual.",
   too_long: "La respuesta salió demasiado larga y no la muestro a medias. Prueba con una pregunta más acotada.",
+  busy: busyText(),
+  too_big: "La conversación quedó muy larga para el coach gratuito: reintentarla no va a funcionar. Para empezar una nueva, cierra esta pestaña y abre el coach de nuevo.",
   daily_limit: `Llegaste al máximo de ${COACH.DAILY_LIMIT} mensajes de las últimas 24 horas. El cupo se renueva solo.`,
   no_data: "No pude leer tu semana. Inténtalo de nuevo en un rato.",
   unavailable: "El coach no está disponible por ahora (se acabó el cupo gratuito o falló el servicio). El resto de la app funciona igual.",
@@ -124,6 +127,7 @@ export function CoachChat({ name }: { name: string | null }) {
         // Forma funcional: mientras el coach pensaba pudiste aplicar o descartar una tarjeta anterior.
         setTurns((all) => [...all, { role: "assistant", content: body.reply, ...(cards.length ? { cards } : {}) }]);
       }
+      else if (body && "error" in body && body.error === "busy") setError(busyText(body.retryAfterS));
       else setError((body && "error" in body && ERRORS[body.error]) || ERRORS.unavailable);
     } catch {
       setError("No hay conexión. Tu mensaje quedó arriba; vuelve a intentarlo.");

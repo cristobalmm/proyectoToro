@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type ChatProvider, type CompletionRequest, type CompletionResult, ProviderError, RateLimitError, TruncatedError } from "./provider";
-import { MAX_ITERATIONS, runAgent } from "./run";
+import { type ChatProvider, type CompletionRequest, type CompletionResult, ProviderError, RateLimitError, type RateLimitInfo, TruncatedError } from "./provider";
+import { MAX_ITERATIONS, runAgent, moreUseful } from "./run";
 import { READ_TOOLS } from "./tools";
 
 /** Proveedor falso: responde según una lista de pasos y guarda lo que recibió. */
@@ -23,6 +23,27 @@ const call = (name: string, args: unknown, id = "c1"): CompletionResult => ({
   usage: { inputTokens: 10, outputTokens: 5 },
 });
 const base = { models: ["a", "b"], system: "SYS", messages: [{ role: "user" as const, content: "¿cómo voy?" }], tools: READ_TOOLS };
+
+describe("runAgent — límites del proveedor", () => {
+  it("sin modelos disponibles: rate_limited con lo que dijo el último límite", async () => {
+    const infos: Record<string, RateLimitInfo> = { a: { kind: "minute", retryAfterS: 30, detail: "TPM" }, b: { kind: "day", retryAfterS: 900 } };
+    const provider: ChatProvider = { complete: async (req) => Promise.reject(new RateLimitError(req.model, infos[req.model])) };
+    const r = await runAgent({ provider, models: ["a", "b"], system: "s", messages: [{ role: "user", content: "hola" }], tools: [], handlers: {} });
+    // Gana el que se libera antes (el de por minuto), aunque el último haya sido el diario.
+    expect(r).toMatchObject({ ok: false, reason: "rate_limited", rateLimit: { kind: "minute", retryAfterS: 30 } });
+  });
+  it("moreUseful: por minuto gana; entre iguales, la espera más corta", () => {
+    expect(moreUseful(undefined, { kind: "day" })).toEqual({ kind: "day" });
+    expect(moreUseful({ kind: "day", retryAfterS: 5 }, { kind: "minute", retryAfterS: 50 }).kind).toBe("minute");
+    expect(moreUseful({ kind: "minute", retryAfterS: 50 }, { kind: "minute", retryAfterS: 8 }).retryAfterS).toBe(8);
+  });
+  it("otras fallas no traen rateLimit", async () => {
+    const provider: ChatProvider = { complete: async () => Promise.reject(new ProviderError("http 500")) };
+    const r = await runAgent({ provider, models: ["a"], system: "s", messages: [{ role: "user", content: "hola" }], tools: [], handlers: {} });
+    expect(r).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(r).not.toHaveProperty("rateLimit");
+  });
+});
 
 describe("runAgent", () => {
   it("respuesta directa", async () => {
@@ -79,7 +100,7 @@ describe("runAgent", () => {
   });
 
   it("si un modelo se queda sin cupo (429), usa el siguiente", async () => {
-    const f = fake([(req) => (req.model === "a" ? new RateLimitError("a") : text("Respuesta de b"))]);
+    const f = fake([(req) => (req.model === "a" ? new RateLimitError("a", { kind: "minute", retryAfterS: 5 }) : text("Respuesta de b"))]);
     const r = await runAgent({ ...base, provider: f.provider, handlers: {} });
     expect(r).toMatchObject({ ok: true, reply: "Respuesta de b", model: "b", requests: 2 });
   });
