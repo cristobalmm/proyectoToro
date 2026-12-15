@@ -52,6 +52,11 @@ export const CLAIMS: RegExp[] = [
 const NEGATION_WORDS = new Set(["no", "nunca", "jamás", "tampoco"]);
 /** "No te puedo decir que…": la oración entera es una negativa a afirmar. */
 const REFUSAL = /(?<!\p{L})no (te |le )?(puedo|podría|voy a|debo) (decir|afirmar|asegurar)(?!\p{L})/iu;
+/**
+ * "…mentiría si dijera que lo registré": hablar de decirlo en hipotético, no afirmarlo. Solo formas hipotéticas
+ * ("si dijera", "mentiría si…"): "te quería decir que ya lo registré" sí afirma.
+ */
+const REPORTED = /(?<!\p{L})(si (te |le )?(dijera|dijese)|(mentiría|sería (mentira|falso))[^.]*si (te |le )?(dijera|dijese|digo))(?!\p{L})/iu;
 
 /**
  * Las frases de la respuesta que afirman que algo ya se hizo. Se ignoran: las negadas en su misma cláusula (las dos
@@ -68,6 +73,7 @@ export function claimsIn(reply: string): string[] {
       const sentence = before.split(/[.!?\n]/).at(-1) ?? "";
       if (sentence.includes("¿") || REFUSAL.test(sentence)) continue;
       const clause = sentence.split(/[,;:]/).at(-1) ?? "";
+      if (REPORTED.test(sentence)) continue;
       const last2 = clause.toLowerCase().split(/\s+/).filter(Boolean).slice(-2);
       if (last2.some((w) => NEGATION_WORDS.has(w))) continue;
       found.push(m[0]);

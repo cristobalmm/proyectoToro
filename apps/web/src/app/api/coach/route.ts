@@ -134,7 +134,8 @@ export async function POST(req: Request) {
       output_tokens: result.outputTokens,
       tools_called: result.toolsCalled,
       latency_ms: Date.now() - started,
-      error: result.ok ? null : result.reason,
+      // Solo el motivo y el código de Groq (p. ej. "unavailable: http 400 tool_use_failed"), nunca texto de la conversación.
+      error: result.ok ? null : result.error ? `${result.reason}: ${result.error}` : result.reason,
     })
     .eq("id", reserved.id);
   if (error) console.error("[coach] registrar ejecución", error);

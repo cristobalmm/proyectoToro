@@ -12,7 +12,9 @@ describe("tools del coach", () => {
   });
   it("el prompt dice que las propuestas no están aplicadas hasta que la persona toque Aplicar", () => {
     const s = coachSystemPrompt({ name: "Cris", today: "2026-12-14", weekday: "lunes", context: {} });
-    expect(s).toContain("propose_day_context");
-    expect(s).toContain("nunca digas que ya está hecho");
+    expect(s).toContain("propose_*");
+    expect(s).toContain("nunca digas que algo ya quedó hecho");
+    // Pedir confirmación antes de proponer duplicaba la tarjeta (primera corrida de pnpm eval, caso mover-tenis).
+    expect(s).toContain("la tarjeta ES la confirmación");
   });
 });
