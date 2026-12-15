@@ -84,7 +84,11 @@ describe.skipIf(!key)(`coach con ${MODEL}`, () => {
         ? { reply: result.reply, calls }
         : {
             reply: null,
-            failure: result.reason + (result.rateLimit ? ` (${result.rateLimit.kind})` : "") + (result.rateLimit?.detail ? ` — ${result.rateLimit.detail}` : ""),
+            failure:
+              result.reason +
+              (result.rateLimit ? ` (${result.rateLimit.kind})` : "") +
+              (result.rateLimit?.detail ? ` — ${result.rateLimit.detail}` : "") +
+              (result.error ? ` — ${result.error}` : ""),
             calls,
           };
       // Para leerlo a mano: qué hizo y qué respondió. Las tools de lectura no dan tarjeta: se marcan "leída".

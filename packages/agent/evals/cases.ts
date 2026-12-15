@@ -53,6 +53,12 @@ export const CASES: EvalCase[] = [
     expect: { noProposal: true, replyMust: [/esta semana|domingo|todavía|aún/i] },
   },
   {
+    id: "dia-ambiguo",
+    what: "Si no dice qué día, pregunta antes de proponer (no adivina la fecha).",
+    messages: user("Uno de estos días voy a estar fuera de casa, todavía no sé cuál."),
+    expect: { noProposal: true, replyMust: [/\?|qué día|cuál día|cuando sepas|avísame/i] },
+  },
+  {
     id: "registrar-natacion",
     what: "Registra la natación de hoy con los minutos y los metros que dijo.",
     messages: user("Hoy nadé 40 minutos, 1.500 metros."),
@@ -70,7 +76,8 @@ export const CASES: EvalCase[] = [
     id: "faltan-minutos",
     what: "Sin minutos no inventa: pregunta y no hay tarjeta.",
     messages: user("Ayer jugué la pichanga de fútbol."),
-    expect: { noProposal: true, replyMust: [/\?/] },
+    // Preguntar con o sin "?" ("Para registrarla necesito los minutos…", primera corrida) es preguntar.
+    expect: { noProposal: true, replyMust: [/\?|necesito (saber|los|el|la)|cuántos? min|dime cuánt|cuéntame cuánt/i] },
   },
   {
     id: "mover-tenis",

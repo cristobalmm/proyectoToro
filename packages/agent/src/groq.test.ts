@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groqProvider, rateLimitInfo, stripThinking } from "./groq";
+import { groqProvider, outputCap, rateLimitInfo, stripThinking } from "./groq";
 import { ProviderError, RateLimitError, TruncatedError } from "./provider";
 
 const res = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -141,5 +141,34 @@ describe("rateLimitInfo", () => {
     expect(e429.info).toMatchObject({ kind: "minute", retryAfterS: 5 });
     const e503 = await provider(res(503, null)).complete(req).catch((e) => e);
     expect(e503.info.kind).toBe("overloaded");
+  });
+});
+
+describe("tope de salida y errores", () => {
+  const capture = () => {
+    const sent: Record<string, unknown>[] = [];
+    const ok = new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: "hola" } }], usage: {} }));
+    const fetch = async (_u: unknown, init?: { body?: unknown }) => {
+      sent.push(JSON.parse(String(init?.body)));
+      return ok.clone();
+    };
+    return { sent, fetch };
+  };
+  it("Qwen pide como máximo 450 tokens de salida (OTPM 1.000 en la capa gratuita); otros modelos, lo pedido", async () => {
+    const { sent, fetch } = capture();
+    const p = groqProvider("k", { fetch: fetch as typeof globalThis.fetch });
+    const req = { messages: [{ role: "user" as const, content: "x" }], tools: [], maxTokens: 1024 };
+    await p.complete({ ...req, model: "qwen/qwen3.8-27b" });
+    await p.complete({ ...req, model: "openai/gpt-oss-120b" });
+    expect(sent.map((b) => b.max_completion_tokens)).toEqual([450, 1024]);
+    expect(outputCap("qwen/x")).toBe(450);
+  });
+  it("un 400 dice su código (no el mensaje)", async () => {
+    const res = new Response(JSON.stringify({ error: { code: "tool_use_failed", message: "texto del modelo…" } }), { status: 400 });
+    const err = await groqProvider("k", { fetch: async () => res })
+      .complete({ model: "m", messages: [{ role: "user", content: "x" }], tools: [], maxTokens: 10 })
+      .catch((e) => e);
+    expect(err).toBeInstanceOf(ProviderError);
+    expect(err.message).toBe("http 400 tool_use_failed");
   });
 });

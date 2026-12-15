@@ -37,10 +37,22 @@ describe("runAgent — límites del proveedor", () => {
     expect(moreUseful({ kind: "day", retryAfterS: 5 }, { kind: "minute", retryAfterS: 50 }).kind).toBe("minute");
     expect(moreUseful({ kind: "minute", retryAfterS: 50 }, { kind: "minute", retryAfterS: 8 }).retryAfterS).toBe(8);
   });
+  it("una llamada mal armada (tool_use_failed) se repite una vez; la segunda falla informa el error", async () => {
+    let n = 0;
+    const flaky: ChatProvider = {
+      complete: async () => (++n === 1 ? Promise.reject(new ProviderError("http 400 tool_use_failed")) : { content: "Listo para ayudarte.", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 } }),
+    };
+    const ok = await runAgent({ provider: flaky, models: ["a"], system: "s", messages: [{ role: "user", content: "hola" }], tools: [], handlers: {} });
+    expect(ok).toMatchObject({ ok: true, requests: 2 });
+    const always: ChatProvider = { complete: async () => Promise.reject(new ProviderError("http 400 tool_use_failed")) };
+    const bad = await runAgent({ provider: always, models: ["a"], system: "s", messages: [{ role: "user", content: "hola" }], tools: [], handlers: {} });
+    expect(bad).toMatchObject({ ok: false, reason: "unavailable", requests: 2, error: "http 400 tool_use_failed" });
+  });
+
   it("otras fallas no traen rateLimit", async () => {
     const provider: ChatProvider = { complete: async () => Promise.reject(new ProviderError("http 500")) };
     const r = await runAgent({ provider, models: ["a"], system: "s", messages: [{ role: "user", content: "hola" }], tools: [], handlers: {} });
-    expect(r).toMatchObject({ ok: false, reason: "unavailable" });
+    expect(r).toMatchObject({ ok: false, reason: "unavailable", error: "http 500" });
     expect(r).not.toHaveProperty("rateLimit");
   });
 });

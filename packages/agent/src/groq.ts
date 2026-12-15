@@ -24,6 +24,14 @@ const reasoningOptions = (model: string): Record<string, unknown> =>
       ? { reasoning_effort: "none", reasoning_format: "hidden" }
       : {};
 
+/**
+ * Tope de tokens de respuesta por modelo. Groq reserva `max_completion_tokens` contra el límite de salida por minuto
+ * (OTPM): para Qwen en la capa gratuita es 1.000 (medido en la primera corrida de `pnpm eval`, 14 dic 2026), así que
+ * pedir 1.024 fallaba siempre con "Request too large". Con 450, un mensaje con tool (dos peticiones) cabe en el minuto,
+ * y sobra para 4 frases (las respuestas reales usaron menos de 160 tokens).
+ */
+export const outputCap = (model: string): number | undefined => (model.startsWith("qwen/") ? 450 : undefined);
+
 const toWire = (m: ChatMessage) => {
   switch (m.role) {
     case "assistant":
@@ -63,7 +71,7 @@ export function groqProvider(apiKey: string, opts: { fetch?: typeof fetch; timeo
             ...(req.tools.length
               ? { tools: req.tools.map((t) => ({ type: "function", function: t })), tool_choice: req.toolChoice ?? "auto" }
               : {}),
-            max_completion_tokens: req.maxTokens,
+            max_completion_tokens: Math.min(req.maxTokens, outputCap(req.model) ?? req.maxTokens),
             temperature: 0.3,
             ...reasoningOptions(req.model),
           }),
@@ -74,7 +82,13 @@ export function groqProvider(apiKey: string, opts: { fetch?: typeof fetch; timeo
       }
       // Sin cupo (429), petición sobre el límite de tokens por minuto (413) o modelo sobrecargado (503): probar otro modelo.
       if (res.status === 429 || res.status === 413 || res.status === 503) throw new RateLimitError(req.model, await rateLimitInfo(res));
-      if (!res.ok) throw new ProviderError(`http ${res.status}`);
+      if (!res.ok) {
+        // Solo el código del error (p. ej. "tool_use_failed": el modelo armó mal la llamada a una tool), no el mensaje,
+        // que puede traer texto de la conversación.
+        const err = (await res.json().catch(() => null)) as { error?: { code?: unknown; type?: unknown } } | null;
+        const code = typeof err?.error?.code === "string" ? err.error.code : typeof err?.error?.type === "string" ? err.error.type : "";
+        throw new ProviderError(`http ${res.status}${code ? ` ${code.slice(0, 60)}` : ""}`);
+      }
       const body = (await res.json().catch(() => null)) as {
         choices?: {
           finish_reason?: string;

@@ -97,7 +97,7 @@ modelos de Groq aceptan tools con el formato de OpenAI.
     con tests, también contra el flujo real de Editar.
 
 ## Evaluaciones (3b-3, 14 dic 2026)
-- **Qué son:** 13 casos fijos (`packages/agent/evals/cases.ts`) sobre una semana de ejemplo (`fixture.ts`), corridos
+- **Qué son:** 14 casos fijos (`packages/agent/evals/cases.ts`) sobre una semana de ejemplo (`fixture.ts`), corridos
   contra el **modelo real** con el prompt y las tools reales, pero con **tools simuladas** que responden como las de la
   app (mismas reglas que importan: rango de fechas, datos que faltan, "todavía NO está aplicado"). Nada toca la base.
 - **Qué revisan:** qué tool llamó y con qué argumentos (fechas como "mañana" o "el viernes", km → metros, no inventar
@@ -122,7 +122,24 @@ modelos de Groq aceptan tools con el formato de OpenAI.
     - por minuto o saturado → "prueba de nuevo en N s" (`busy`);
     - cupo diario o petición demasiado grande → "no disponible";
     - si Groq lo rechazó sin procesar, el mensaje no cuenta para el tope diario.
-  - Mejora posible: recortar las descripciones de las tools para gastar menos tokens por mensaje.
+- **Segunda corrida (14 dic 2026), con los límites reales de Qwen en la capa gratuita:**
+  - **Límites medidos:** 7.000 tokens de entrada por minuto (ITPM), 1.000 de salida (OTPM) y 10 peticiones (RPM).
+  - **Resultados:** 6 de 13 casos pasaron. Varios casos más eligieron la tool y los datos correctos, pero no alcanzaron
+    a responder por el límite.
+  - **Corregido después:**
+    - `max_completion_tokens` era 1.024, más que el OTPM (1.000), así que Groq rechazaba con "Request too large". Ahora
+      Qwen pide como máximo 450 (`outputCap`); las respuestas reales usan menos de 160.
+    - El prompt y las descripciones de las tools se acortaron cerca de un 24 % (de ~7.400 a ~5.650 caracteres). Una
+      revisión detectó tres reglas perdidas en el primer recorte, y se restituyeron en forma compacta: no proponer otra
+      fecha ni la alternativa por su cuenta; los minutos que dijo y no los del plan; uno por respuesta o por día.
+      También: preguntar antes si el día no es claro, y no inventar beneficios. Hay un caso nuevo para eso: `dia-ambiguo`.
+    - Comportamiento: pedía confirmación antes de proponer (mover-tenis). Ahora el prompt dice que la tarjeta ES la
+      confirmación. También pedía la intensidad en natación con metros; la tool ahora aclara que no hace falta.
+    - Un error que no era de límite (`unavailable` sin detalle): `ProviderError` ahora lleva el código de Groq, y un
+      `tool_use_failed` (llamada mal armada por el modelo) se repite una vez. Con eso, un mensaje puede usar hasta 5
+      peticiones de las 10 por minuto. El código queda en `agent_runs.error`.
+    - Calificación: preguntar sin "?" ("necesito los minutos…") cuenta como preguntar, y "mentiría si dijera que lo
+      registré" no es afirmar.
 - **Límite:** un modelo de lenguaje no responde siempre igual. Un caso que falla una vez se vuelve a correr; si falla
   seguido, es una señal para ajustar el prompt o las tools.
 

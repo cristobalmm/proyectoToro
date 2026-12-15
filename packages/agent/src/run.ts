@@ -1,6 +1,6 @@
 // Ciclo del agente (ADR 0023): el modelo pide tools, la app las ejecuta y le devuelve el resultado, hasta que responde.
 // El modelo nunca escribe en la base: las tools leen o proponen; aplicar es siempre un toque del usuario.
-import { type ChatMessage, type ChatProvider, RateLimitError, type RateLimitInfo, type ToolSpec, TruncatedError } from "./provider";
+import { type ChatMessage, type ChatProvider, ProviderError, RateLimitError, type RateLimitInfo, type ToolSpec, TruncatedError } from "./provider";
 
 export const MAX_ITERATIONS = 4;
 
@@ -42,6 +42,8 @@ export type AgentRunResult =
       outputTokens: number;
       /** Con "rate_limited": lo que dijo el proveedor del último límite (cuánto esperar, cuál límite). */
       rateLimit?: RateLimitInfo;
+      /** Con "unavailable": qué falló (p. ej. "http 400 tool_use_failed"), para el log y las evaluaciones. */
+      error?: string;
     };
 
 const parseArgs = (raw: string): Record<string, unknown> | null => {
@@ -64,6 +66,9 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
   const deadline = Date.now() + (input.deadlineMs ?? 45_000);
   // Las fallas también informan los tokens gastados (para medir el cupo de verdad).
   let rateLimit: RateLimitInfo | undefined;
+  let lastError: string | undefined;
+  // Un llamado mal armado por el modelo (Groq: 400 tool_use_failed) suele salir bien al repetirlo: una vez por respuesta.
+  let toolUseRetries = 1;
   const fail = (reason: "unavailable" | "rate_limited" | "too_long"): AgentRunResult => ({
     ok: false,
     reason,
@@ -72,6 +77,7 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
     inputTokens,
     outputTokens,
     ...(reason === "rate_limited" && rateLimit ? { rateLimit } : {}),
+    ...(reason === "unavailable" && lastError ? { error: lastError } : {}),
   });
 
   for (let i = 0; i < MAX_ITERATIONS; i++) {
@@ -103,6 +109,11 @@ export async function runAgent(input: AgentRunInput): Promise<AgentRunResult> {
           inputTokens += e.usage.inputTokens;
           outputTokens += e.usage.outputTokens;
           return fail("too_long");
+        }
+        lastError = e instanceof Error ? e.message.slice(0, 120) : "error";
+        if (e instanceof ProviderError && /tool_use_failed/.test(e.message) && toolUseRetries > 0) {
+          toolUseRetries--;
+          continue;
         }
         return fail("unavailable");
       }
