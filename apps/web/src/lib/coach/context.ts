@@ -39,7 +39,11 @@ export type CoachData = {
 };
 
 /** null si falta lo esencial (perfil o plan): el chat responde que no pudo leer tu semana. */
-export async function loadCoachData(supabase: Supabase, userId: string): Promise<CoachData | null> {
+/**
+ * `userSaid`: los mensajes de la persona en esta conversación. Las tools de propuesta revisan que los minutos y las
+ * distancias salgan de ahí (no del plan ni de la imaginación del modelo).
+ */
+export async function loadCoachData(supabase: Supabase, userId: string, userSaid: string[]): Promise<CoachData | null> {
   const { data: profile } = await supabase
     .from("profiles")
     .select("display_name, timezone, target_days_per_week")
@@ -183,8 +187,8 @@ export async function loadCoachData(supabase: Supabase, userId: string): Promise
       overridesRes.error
         ? { forModel: { error: "No pude leer los ajustes de días: no puedo proponer cambios ahora. Que lo haga en Inicio tocando el día." } }
         : limit(proposeDayContext(args, { today, current, derivedFrom })),
-    propose_log_session: async (args) => limit(proposeLogSession(args, { today, sessions, names })),
-    propose_plan_change: async (args) => limit(await proposePlanChange(args, { today, sessions, names, evaluate })),
+    propose_log_session: async (args) => limit(proposeLogSession(args, { today, sessions, names, userSaid })),
+    propose_plan_change: async (args) => limit(await proposePlanChange(args, { today, sessions, names, evaluate, userSaid })),
     get_progress: async () => {
       const h = await loadHistory();
       const a = achievements({ logs: h.logs, today, targetDays: base, weekTargets, historyComplete: h.complete });

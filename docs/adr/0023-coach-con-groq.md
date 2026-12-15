@@ -140,6 +140,25 @@ modelos de Groq aceptan tools con el formato de OpenAI.
       peticiones de las 10 por minuto. El código queda en `agent_runs.error`.
     - Calificación: preguntar sin "?" ("necesito los minutos…") cuenta como preguntar, y "mentiría si dijera que lo
       registré" no es afirmar.
+- **Tercera corrida (14 dic 2026):** 6 de 14 casos pasaron, y en otros 6 el modelo eligió bien la tool y los datos.
+  - **Fallas del runner:** al chocar con el límite repetía el caso entero, y la primera petición volvía a gastar lo
+    liberado ("Used ~6.600" una y otra vez). Ahora `evals/waiting.ts` espera y repite solo la petición que chocó. En
+    la app esto no pasa: la segunda petición va al modelo de respaldo.
+  - **Fallas del modelo:**
+    - **Copió los minutos del plan** ("Ayer jugué la pichanga" → 90 min, moderada), pese a la regla del prompt. Una
+      regla no basta: `grounding.ts` (`saidMinutes`, `saidDistanceM`, en `@coach/agent`) revisa que los minutos y las
+      distancias propuestos aparezcan en lo que escribió la persona (cifras, horas, decimales con coma, números en
+      palabras). Si no aparecen, la tool rechaza y pide preguntar. Lo usan `propose_log_session` y
+      `propose_plan_change` (add y cambio de minutos); la ruta pasa los mensajes de la persona (`userSaid`).
+    - **Confundió "día pesado" con "carga normal"** porque la descripción ponía "prueba" en la opción equivocada. Ahora
+      dice que heavy es bajar la carga y light es lo contrario.
+  - **Grounding, límites conocidos:**
+    - solo mira los turnos de la persona que llegan al servidor (los últimos 10, de hasta 2.000 caracteres): una cifra
+      dicha antes se vuelve a preguntar;
+    - acepta números que coinciden por azar (un año, un porcentaje), lo que no es peor que sin barrera;
+    - "40m" se lee como metros, no como minutos.
+    - Es parsing de texto para una barrera del agente, no lógica de entrenamiento: por eso vive en `@coach/agent` y no
+      en `core`.
 - **Límite:** un modelo de lenguaje no responde siempre igual. Un caso que falla una vez se vuelve a correr; si falla
   seguido, es una señal para ajustar el prompt o las tools.
 

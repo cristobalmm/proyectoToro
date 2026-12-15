@@ -3,7 +3,7 @@
 // explica el riesgo y manda a Editar, donde se aceptan sesión por sesión (decisión del dueño, ADR 0018).
 // Al aplicarla, `editPlan` vuelve a hacer todo con el plan al día. Sin I/O: la prueba llega como `evaluate`.
 import { isIsoDate, type ISODate, type SessionChanges } from "@coach/core";
-import type { ToolOutcome } from "@coach/agent";
+import { saidMinutes, type ToolOutcome } from "@coach/agent";
 import { findSession, norm, type CoachSession } from "@/lib/coach/find-session";
 import { dayLabel, refuse, type PlanChangeProposal } from "@/lib/coach/proposals";
 import type { EditFlowResult } from "@/lib/plan/edit-flow";
@@ -46,6 +46,8 @@ export async function proposePlanChange(
     sessions: CoachSession[];
     names: Record<string, string>;
     evaluate: (req: EditRequest) => Promise<PlanEvaluation>;
+    /** Lo que escribió la persona: los minutos de una sesión nueva o cambiada tienen que salir de ahí. */
+    userSaid?: string[];
   },
 ): Promise<ToolOutcome> {
   const { today } = w;
@@ -66,6 +68,9 @@ export async function proposePlanChange(
     if (!sportId) return refuse("Ese deporte no está en la app. Pregunta cuál es.");
     if (!isNum(args.durationMin) || typeof args.intensity !== "string") {
       return refuse("Para agregar una sesión faltan los minutos o la intensidad: pregúntalos, no los inventes.");
+    }
+    if (w.userSaid && !saidMinutes(w.userSaid, args.durationMin)) {
+      return refuse(`La persona no dijo ${args.durationMin} minutos: pregúntale cuánto rato quiere (no lo inventes).`);
     }
     raw = { kind: "add", session: { date, sportId, durationMin: args.durationMin, intensity: args.intensity } };
   } else if (action === "update" || action === "remove") {
@@ -100,7 +105,12 @@ export async function proposePlanChange(
       }
       if (args.durationMin !== undefined) {
         if (!isNum(args.durationMin)) return refuse("durationMin debe ser un número de minutos.");
-        if (args.durationMin !== original.duration_min) changes.durationMin = args.durationMin;
+        if (args.durationMin !== original.duration_min) {
+          if (w.userSaid && !saidMinutes(w.userSaid, args.durationMin)) {
+            return refuse(`La persona no dijo ${args.durationMin} minutos: pregúntale cuánto rato quiere (no lo inventes).`);
+          }
+          changes.durationMin = args.durationMin;
+        }
       }
       // Pedir lo que ya tiene no es un cambio (y marcaría la sesión como tuya sin razón).
       if (args.intensity !== undefined && args.intensity !== original.intensity) changes.intensity = args.intensity;
