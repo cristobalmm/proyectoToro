@@ -151,6 +151,14 @@ export function proposeDayContext(
     forModel: {
       propuesta: proposal.title,
       estado: "Se muestra como tarjeta; la persona decide con Aplicar. Todavía NO está aplicado: no digas que ya cambió.",
+      // Pidió la víspera y no aplica (4.ª corrida de pnpm eval: "heavy" + víspera → el modelo dijo "y también el jueves").
+      ...(args.includePrevDay === true && !includePrevDay && choice !== "none"
+        ? {
+            nota: `La víspera solo se incluye con "carga normal" (light) y si no es un día pasado: esta tarjeta es SOLO para ${
+              date === today || date === addDays(today, 1) ? inSentence(date, today) : `el ${inSentence(date, today)}`
+            }. No digas que incluye otro día.`,
+          }
+        : {}),
     },
     proposal,
   };

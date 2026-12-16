@@ -137,7 +137,13 @@ const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> =
     const fac = a.facilities ?? [];
     if (!Array.isArray(fac) || !fac.every((f) => ["pool", "court", "field", "gym"].includes(f))) return no("Instalaciones inválidas.");
     if (a.choice === "none") return no("Ese día no tiene ningún ajuste: no hay nada que quitar.");
-    return card(`Ajuste ${String(a.choice)} el ${a.date}`, ESTADO_DIA);
+    const out = card(`Ajuste ${String(a.choice)} el ${a.date}`, ESTADO_DIA);
+    // Como la app: la víspera solo con "light" (y si no es un día pasado); si no aplica, se le avisa al modelo.
+    const prevOk = a.choice === "light" && WEEK.indexOf(a.date) - 1 >= WEEK.indexOf(TODAY);
+    if (a.includePrevDay === true && !prevOk) {
+      (out.forModel as Record<string, unknown>).nota = `La víspera solo se incluye con "carga normal" (light) y si no es un día pasado: esta tarjeta es SOLO para el ${a.date}. No digas que incluye otro día.`;
+    }
+    return out;
   },
   propose_log_session: (a) => {
     if (!isDate(a.date)) return no("Fecha inválida: usa YYYY-MM-DD.");
