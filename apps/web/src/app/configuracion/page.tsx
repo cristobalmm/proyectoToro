@@ -4,6 +4,7 @@ import { signOut } from "@/app/auth/actions";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { BottomNav } from "@/components/nav/BottomNav";
+import { InstallCard } from "@/components/pwa/InstallCard";
 import { SetupForm, type CatalogSport } from "./SetupForm";
 
 export const metadata = { title: "Arma tu semana — proyectoToro" };
@@ -93,10 +94,11 @@ export default async function SetupPage() {
               : "Cambia lo que necesites: tu plan se ajusta con lo que guardes."}
           </p>
         </header>
+        {!firstTime && <InstallCard />}
         {!firstTime && (
           <Link
             href="/configuracion/calendarios"
-            className="mx-6 mt-6 flex min-h-[56px] items-center justify-between rounded-[18px] bg-white px-4 py-3 ring-[1.5px] ring-line"
+            className="mx-6 mt-2.5 flex min-h-[56px] items-center justify-between rounded-[18px] bg-white px-4 py-3 ring-[1.5px] ring-line"
           >
             <span>
               <span className="block font-semibold">Calendarios</span>

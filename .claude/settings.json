@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "pnpm -s typecheck 2>&1 | tail -20 || true"
+            "command": "node .claude/hooks/check-edit.mjs"
           }
         ]
       }
