@@ -46,6 +46,15 @@ describe("proposeDayContext", () => {
     expect(proposeDayContext({ date: "2026-12-15", choice: "heavy", facilities: ["pool"] }, w).proposal).toMatchObject({ facilities: [] });
   });
 
+  it("si pidió la víspera y no aplica, se le avisa al modelo (la tarjeta es solo de ese día)", () => {
+    const r = proposeDayContext({ date: "2026-12-18", choice: "heavy", includePrevDay: true }, w);
+    expect(r.proposal).toMatchObject({ includePrevDay: false });
+    expect(JSON.stringify(r.forModel)).toContain("SOLO para el viernes 18 de diciembre");
+    // Víspera ya pasada: "carga normal" hoy con víspera también avisa.
+    expect(JSON.stringify(proposeDayContext({ date: today, choice: "light", includePrevDay: true }, w).forModel)).toContain("SOLO para hoy");
+    expect(JSON.stringify(proposeDayContext({ date: "2026-12-17", choice: "light", includePrevDay: true }, w).forModel)).not.toContain("nota");
+  });
+
   it("la víspera solo con 'carga normal' y si no es un día pasado", () => {
     const thu = proposeDayContext({ date: "2026-12-17", choice: "light", includePrevDay: true }, w);
     expect(thu.proposal).toMatchObject({ includePrevDay: true });

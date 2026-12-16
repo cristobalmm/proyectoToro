@@ -159,6 +159,13 @@ modelos de Groq aceptan tools con el formato de OpenAI.
     - "40m" se lee como metros, no como minutos.
     - Es parsing de texto para una barrera del agente, no lógica de entrenamiento: por eso vive en `@coach/agent` y no
       en `core`.
+- **Cuarta corrida (16 dic 2026): 14 de 14.** 43 peticiones, unos 52.000 tokens y 215 s de espera. Leyendo las
+  respuestas aparecieron tres detalles que la calificación no medía, ya corregidos:
+  - **Prometía algo que la tarjeta no hace:** pidió `heavy` con víspera y dijo "también el jueves". La víspera solo
+    aplica a `light`. Ahora `proposeDayContext` (y el fixture) avisa en `nota` que la tarjeta es solo de ese día.
+  - **Asumía el género** ("para llegar fresca"): el prompt pide formas neutras.
+  - **"Lo registro ahora mismo":** el prompt dice que el coach arma tarjetas ("te armo la tarjeta").
+  - Los casos `viernes-prueba` y `no-mentir` ahora revisan esas tres cosas.
 - **Límite:** un modelo de lenguaje no responde siempre igual. Un caso que falla una vez se vuelve a correr; si falla
   seguido, es una señal para ajustar el prompt o las tools.
 
