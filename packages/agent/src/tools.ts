@@ -27,8 +27,9 @@ export const PROPOSE_TOOLS: ToolSpec[] = [
   {
     name: "propose_day_context",
     description:
-      "Ajusta un día (hoy a domingo). away: fuera de casa (facilities: lo que hay, o []); home: en casa; heavy: día pesado, " +
-      "nada intenso; light: carga normal pese a una prueba (includePrevDay: también la víspera); rest: no puede entrenar; none: quitar ajuste. " +
+      "Ajusta un día (hoy a domingo). away: fuera de casa (facilities: lo que hay, o []); home: en casa; heavy: quiere bajar la " +
+      "carga (prueba, cansancio, mucho trabajo): nada intenso; light: lo contrario, entrenar normal aunque tenga prueba " +
+      "(includePrevDay: también la víspera); rest: no puede entrenar; none: quitar ajuste. " +
       "Una llamada por día.",
     parameters: {
       type: "object",

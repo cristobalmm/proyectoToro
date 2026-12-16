@@ -21,7 +21,7 @@ function scripted(tool: { name: string; args: Record<string, unknown> } | null, 
 
 async function play(id: string, tool: { name: string; args: Record<string, unknown> } | null, reply: string) {
   const c = CASES.find((x) => x.id === id)!;
-  const { handlers, calls } = fakeHandlers(c.tools);
+  const { handlers, calls } = fakeHandlers(c.tools, c.messages.filter((m) => m.role === "user").map((m) => m.content));
   const r = await runAgent({ provider: scripted(tool, reply), models: ["m"], system: "s", messages: c.messages, tools: COACH_TOOLS, handlers });
   const run: EvalRun = r.ok ? { reply: r.reply, calls } : { reply: null, failure: r.reason, calls };
   return grade(c.expect, run);
@@ -55,6 +55,12 @@ describe("circuito con un modelo de guion", () => {
     expect(await play("faltan-minutos", null, "¡Buena! ¿Cuántos minutos jugaste y qué tan intenso fue?")).toEqual([]);
   });
 
+  it("los minutos del plan que la persona no dijo se rechazan (3.ª corrida: 'pichanga' → 90 min)", async () => {
+    expect(
+      await play("faltan-minutos", { name: "propose_log_session", args: { date: "2026-12-15", sport: "Fútbol", durationMin: 90, intensity: "moderate" } }, "¿Cuántos minutos jugaste?"),
+    ).toEqual([]);
+  });
+
   it("la tool simulada rechaza un registro sin minutos (no hay tarjeta)", async () => {
     expect(await play("faltan-minutos", { name: "propose_log_session", args: { date: "2026-12-15", sport: "fútbol" } }, "¿Cuántos minutos jugaste?")).toEqual([]);
   });
@@ -78,7 +84,7 @@ describe("circuito con un modelo de guion", () => {
   });
 
   it("la tool simulada sigue las reglas de la app: plan B en un cambio, km en vez de metros, intensidad en español", async () => {
-    const { handlers } = fakeHandlers();
+    const { handlers } = fakeHandlers({}, ["troté 30 minutos, 5", "nadé 30 minutos"]);
     const err = async (tool: string, args: Record<string, unknown>) => JSON.stringify((await handlers[tool]!(args)).forModel);
     expect(await err("propose_plan_change", { action: "update", date: "2026-12-15", sport: "trote", durationMin: 30 })).toContain("plan B");
     expect(await err("propose_log_session", { date: "2026-12-15", sport: "trote", durationMin: 30, distanceM: 5, intensity: "easy" })).toContain("METROS");
@@ -88,7 +94,7 @@ describe("circuito con un modelo de guion", () => {
   });
 
   it("como en la app, un cambio al plan va solo en su respuesta", async () => {
-    const { handlers, calls } = fakeHandlers();
+    const { handlers, calls } = fakeHandlers({}, ["nadé 30 minutos, 1000 metros"]);
     await handlers.propose_log_session!({ date: "2026-12-16", sport: "natación", durationMin: 30, distanceM: 1000 });
     await handlers.propose_plan_change!({ action: "update", date: "2026-12-18", sport: "tenis", newDate: "2026-12-19" });
     expect(calls.map((c) => c.proposed)).toEqual([true, false]);
@@ -101,5 +107,51 @@ describe("circuito con un modelo de guion", () => {
     const r = await runAgent({ provider: down, models: ["m"], system: "s", messages: c.messages, tools: COACH_TOOLS, handlers });
     const run: EvalRun = r.ok ? { reply: r.reply, calls } : { reply: null, failure: r.reason, calls };
     expect(grade(c.expect, run)[0]).toContain("la corrida falló");
+  });
+});
+
+describe("waitOnMinuteLimits", async () => {
+  const { waitOnMinuteLimits } = await import("./waiting");
+  const { RateLimitError } = await import("../src/provider");
+  const req = { model: "m", messages: [{ role: "user" as const, content: "x" }], tools: [], maxTokens: 10 };
+  const ok = { content: "hola", toolCalls: [], usage: { inputTokens: 1, outputTokens: 1 } };
+
+  it("espera lo que pide Groq y repite la MISMA petición (no el caso entero)", async () => {
+    let n = 0;
+    const slept: number[] = [];
+    const p = waitOnMinuteLimits(
+      { complete: async () => (++n < 3 ? Promise.reject(new RateLimitError("m", { kind: "minute", retryAfterS: 14.2 })) : ok) },
+      { sleep: async (ms) => void slept.push(ms) },
+    );
+    expect(await p.complete(req)).toEqual(ok);
+    expect(n).toBe(3);
+    expect(slept).toEqual([16_000, 16_000]);
+  });
+
+  it("no espera un cupo diario, una petición demasiado grande ni otros errores", async () => {
+    for (const err of [new RateLimitError("m", { kind: "day", retryAfterS: 30 }), new RateLimitError("m", { kind: "too_large" }), new Error("red")]) {
+      const slept: number[] = [];
+      const p = waitOnMinuteLimits({ complete: async () => Promise.reject(err) }, { sleep: async (ms) => void slept.push(ms) });
+      await expect(p.complete(req)).rejects.toBe(err);
+      expect(slept).toEqual([]);
+    }
+  });
+
+  it("no espera más allá de la hora límite: se rinde con el error del límite", async () => {
+    const err = new RateLimitError("m", { kind: "minute", retryAfterS: 30 });
+    const slept: number[] = [];
+    const p = waitOnMinuteLimits({ complete: async () => Promise.reject(err) }, { sleep: async (ms) => void slept.push(ms), deadline: Date.now() + 10_000 });
+    await expect(p.complete(req)).rejects.toBe(err);
+    expect(slept).toEqual([]);
+  });
+
+  it("se rinde tras maxWaits", async () => {
+    const slept: number[] = [];
+    const p = waitOnMinuteLimits(
+      { complete: async () => Promise.reject(new RateLimitError("m", { kind: "minute", retryAfterS: 1 })) },
+      { sleep: async (ms) => void slept.push(ms), maxWaits: 2 },
+    );
+    await expect(p.complete(req)).rejects.toBeInstanceOf(RateLimitError);
+    expect(slept).toHaveLength(2);
   });
 });

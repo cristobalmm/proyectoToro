@@ -2,6 +2,7 @@
 // formulario de Registrar (`parseLogInput`) y de `complete_session` (sesión de esta semana, no futura, no movida), y
 // arma la tarjeta. Al aplicarla, `completeSession` vuelve a validar todo.
 import { isIsoDate, weekStartOf, type ISODate } from "@coach/core";
+import { saidDistanceM, saidMinutes } from "@coach/agent";
 import type { ToolOutcome } from "@coach/agent";
 import { findSession, type CoachSession } from "@/lib/coach/find-session";
 import { dayLabel, refuse, type LogSessionProposal } from "@/lib/coach/proposals";
@@ -25,7 +26,13 @@ const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFin
  */
 export function proposeLogSession(
   args: Record<string, unknown>,
-  w: { today: ISODate; sessions: CoachSession[]; names: Record<string, string> },
+  w: {
+    today: ISODate;
+    sessions: CoachSession[];
+    names: Record<string, string>;
+    /** Lo que escribió la persona en esta conversación: los minutos y la distancia tienen que salir de ahí. */
+    userSaid?: string[];
+  },
 ): ToolOutcome {
   const { today } = w;
   const name = (id: string) => w.names[id] ?? id;
@@ -46,9 +53,16 @@ export function proposeLogSession(
   if (args.durationMin !== undefined && !isNum(args.durationMin)) return refuse("durationMin debe ser un número de minutos.");
   if (args.distanceM !== undefined && args.distanceM !== null && !isNum(args.distanceM)) return refuse("distanceM debe ser un número de metros.");
   if (args.elevationM !== undefined && args.elevationM !== null && !isNum(args.elevationM)) return refuse("elevationM debe ser un número de metros.");
+  // Las cifras tienen que estar en lo que escribió la persona (el modelo a veces copia las del plan).
+  if (w.userSaid && isNum(args.durationMin) && !saidMinutes(w.userSaid, args.durationMin)) {
+    return refuse(`La persona no dijo ${args.durationMin} minutos: pregúntale cuántos minutos fueron (no uses los del plan).`);
+  }
   const distanceM = isNum(args.distanceM) && DISTANCE_SPORTS.has(sportId) ? args.distanceM : null;
   if (distanceM !== null && distanceM < MIN_PLAUSIBLE_M[sportId]!) {
     return refuse(`distanceM va en METROS (5 km = 5000). ${distanceM} m es muy poco: confirma la distancia con la persona.`);
+  }
+  if (w.userSaid && distanceM !== null && !saidDistanceM(w.userSaid, distanceM)) {
+    return refuse(`La persona no dijo esa distancia (${distanceM} m): pregúntale o regístrala sin distancia.`);
   }
   // Lo que el modelo mandó y este deporte no anota: se le avisa para que no diga que quedó registrado.
   const ignored = [

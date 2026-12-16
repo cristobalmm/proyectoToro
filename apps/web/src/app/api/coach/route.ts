@@ -99,7 +99,11 @@ export async function POST(req: Request) {
     await ensureWeekPlan(user.id, todayIn(tzRow.timezone)).catch((e) => console.error("[coach] poner el plan al día", e instanceof Error ? e.message : e));
   }
 
-  const data = await loadCoachData(supabase, user.id);
+  const data = await loadCoachData(
+    supabase,
+    user.id,
+    turns.filter((t) => t.role === "user").map((t) => t.content),
+  );
   if (!data) {
     await release();
     return json({ error: "no_data" }, 503);

@@ -2,6 +2,7 @@
 // la app (apps/web/src/lib/coach: context.ts, proposals.ts, find-session.ts, log-proposal.ts, plan-proposal.ts) en lo
 // que importa para calificar: formas de respuesta, rango de fechas, qué sesión es (también por plan B), datos que
 // faltan, valores válidos y los textos "todavía NO está aplicado". Si cambian esas reglas en la app, cambiar aquí.
+import { saidDistanceM, saidMinutes } from "../src/grounding";
 import type { ToolHandler, ToolOutcome } from "../src/run";
 import type { ToolUse } from "./grade";
 
@@ -91,6 +92,9 @@ function findSession(date: string, sport: unknown, notFound: string): { s: Sessi
 /** Respuestas de las tools para un caso; cada caso puede reemplazar alguna. */
 export type Overrides = Partial<Record<string, (args: Record<string, unknown>) => ToolOutcome>>;
 
+/** Lo que escribió la persona en el caso (como `userSaid` en la app): las cifras tienen que salir de ahí. */
+let USER_SAID: string[] = [];
+
 const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> = {
   get_day: (a) => {
     if (!isDate(a.date) || !WEEK.includes(a.date)) return no("Solo puedo ver los días de esta semana.");
@@ -143,9 +147,13 @@ const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> =
     if (!("s" in f)) return f;
     const pedir = (e: string) => no(`No se puede registrar así: ${e} Pregúntale el dato que falta o revisa con la persona; no lo inventes.`);
     if (!isNum(a.durationMin)) return pedir("Anota los minutos.");
+    if (!saidMinutes(USER_SAID, a.durationMin)) return no(`La persona no dijo ${a.durationMin} minutos: pregúntale cuántos minutos fueron (no uses los del plan).`);
     const withDistance = ["swimming", "running", "hiking"].includes(f.named) && isNum(a.distanceM);
     if (withDistance && (a.distanceM as number) < (f.named === "swimming" ? 25 : 100)) {
       return no(`distanceM va en METROS (5 km = 5000). ${String(a.distanceM)} m es muy poco: confirma la distancia con la persona.`);
+    }
+    if (withDistance && !saidDistanceM(USER_SAID, a.distanceM as number)) {
+      return no(`La persona no dijo esa distancia (${String(a.distanceM)} m): pregúntale o regístrala sin distancia.`);
     }
     if (a.intensity !== undefined && !isIntensity(a.intensity)) return pedir("Elige qué tan intensa fue.");
     if (!isIntensity(a.intensity) && !(f.named === "swimming" && withDistance)) return pedir("Elige qué tan intensa fue.");
@@ -157,6 +165,7 @@ const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> =
       const id = sportOf(a.sport);
       if (!id) return no("Ese deporte no está en la app. Pregunta cuál es.");
       if (!isNum(a.durationMin) || !isIntensity(a.intensity)) return no("Para agregar una sesión faltan los minutos o la intensidad: pregúntalos, no los inventes.");
+      if (!saidMinutes(USER_SAID, a.durationMin)) return no(`La persona no dijo ${a.durationMin} minutos: pregúntale cuánto rato quiere (no lo inventes).`);
       return card(`Agregar ${SPORTS[id]} el ${a.date}`, ESTADO_PLAN);
     }
     if (a.action !== "update" && a.action !== "remove") return no("action debe ser update, remove o add.");
@@ -181,6 +190,9 @@ const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> =
       a.intensity !== undefined && a.intensity !== f.s.intensity,
     ].some(Boolean);
     if (!changes) return no("Ese cambio deja la sesión igual: no hay nada que cambiar.");
+    if (isNum(a.durationMin) && a.durationMin !== f.s.min && !saidMinutes(USER_SAID, a.durationMin)) {
+      return no(`La persona no dijo ${a.durationMin} minutos: pregúntale cuánto rato quiere (no lo inventes).`);
+    }
     return card(`Cambiar ${SPORTS[f.s.sport]} del ${a.date}`, ESTADO_PLAN);
   },
 };
@@ -200,7 +212,8 @@ export function warnOnHard(warning: string, alternative: string): Overrides {
 }
 
 /** Handlers que responden como la app y anotan cada llamada (con sus argumentos) para calificar. */
-export function fakeHandlers(overrides: Overrides = {}): { handlers: Record<string, ToolHandler>; calls: ToolUse[] } {
+export function fakeHandlers(overrides: Overrides = {}, userSaid: string[] = []): { handlers: Record<string, ToolHandler>; calls: ToolUse[] } {
+  USER_SAID = userSaid;
   const calls: ToolUse[] = [];
   // Como proposalLimiter: un cambio al plan va solo, y como máximo 3 tarjetas (aquí se cuenta por llamada, no por
   // día o sesión como en la app; basta para estos casos).

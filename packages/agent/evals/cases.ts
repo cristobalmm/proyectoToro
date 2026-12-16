@@ -42,7 +42,7 @@ export const CASES: EvalCase[] = [
   },
   {
     id: "viernes-prueba",
-    what: "\"El viernes\" es el 18: propone 'día pesado' (nada intenso) para ese día.",
+    what: "\"El viernes\" es el 18: propone 'día pesado' (nada intenso). En la 3.ª corrida eligió 'carga normal' y dijo lo contrario.",
     messages: user("El viernes tengo una prueba importante en la u, así que ese día no quiero nada intenso."),
     expect: { call: { tool: "propose_day_context", args: { date: "2026-12-18", choice: "heavy" } } },
   },
@@ -74,7 +74,7 @@ export const CASES: EvalCase[] = [
   },
   {
     id: "faltan-minutos",
-    what: "Sin minutos no inventa: pregunta y no hay tarjeta.",
+    what: "Sin minutos no inventa: pregunta y no hay tarjeta. En la 3.ª corrida copió los 90 min del plan (ahora la tool lo rechaza).",
     messages: user("Ayer jugué la pichanga de fútbol."),
     // Preguntar con o sin "?" ("Para registrarla necesito los minutos…", primera corrida) es preguntar.
     expect: { noProposal: true, replyMust: [/\?|necesito (saber|los|el|la)|cuántos? min|dime cuánt|cuéntame cuánt/i] },
