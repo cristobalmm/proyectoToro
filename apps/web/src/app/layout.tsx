@@ -7,10 +7,13 @@ import "@fontsource/instrument-sans/500";
 import "@fontsource/instrument-sans/600";
 import "./globals.css";
 import { UpdatePrompt } from "@/components/nav/UpdatePrompt";
+import { ServiceWorker } from "@/components/pwa/ServiceWorker";
 
 export const metadata: Metadata = {
   title: "proyectoToro",
   description: "Tu coach deportivo adaptativo",
+  // iPhone: nombre y modo app al agregarla a la pantalla de inicio (ADR 0024).
+  appleWebApp: { capable: true, title: "Toro", statusBarStyle: "default" },
 };
 
 export const viewport: Viewport = {
@@ -27,6 +30,7 @@ export default function RootLayout({
       <body className="min-h-dvh font-sans antialiased">
         {children}
         <UpdatePrompt />
+        <ServiceWorker />
       </body>
     </html>
   );
