@@ -39,6 +39,27 @@
    - llaves VAPID en las variables de entorno;
    - botones "Activar avisos" y "Enviarme una prueba" en Ajustes;
    - la suscripción se guarda en `push_subscriptions` (RLS) y el envío usa la librería `web-push` (gratis).
+   - Implementado así:
+     - El permiso se pide solo al tocar "Activar avisos" (iPhone lo exige). En iPhone sin instalar, la tarjeta pide
+       instalar primero. Lógica de la tarjeta en `lib/push/view.ts`, con tests.
+     - `savePushSubscription` (acción de servidor) verifica la sesión, valida la suscripción y la guarda con la llave
+       secreta: un `upsert` por `endpoint` (único) que la reasigna aunque fuera de otra cuenta (teléfono compartido,
+       cambio de sesión), y deja las 5 más recientes por persona.
+     - Solo se aceptan `endpoint` https de servicios de push conocidos (Apple, Google, Mozilla, Microsoft;
+       `lib/push/subscription.ts`, con tests): el servidor les manda peticiones, y no debe poder usarse para llamar a
+       cualquier dirección.
+     - `lib/push/send.ts` (solo servidor): VAPID desde `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y
+       `VAPID_SUBJECT`; TTL de 12 h; 404/410 → la suscripción se borra.
+     - Si faltan las llaves, la tarjeta dice "no configurados" y nada se rompe (la app funciona sin avisos).
+     - Migración 0022: la persona ya no puede insertar ni editar sus filas directo (solo ver y borrar: se quitan los
+       `GRANT` y la política queda solo para `select` y `delete`). Si pudiera,
+       pondría cualquier `endpoint` y se saltaría la lista de servicios. Además `sendPush` vuelve a revisar el
+       `endpoint` antes de enviar. Se agrega `updated_at`: el guardado es un `upsert` por `endpoint` (un solo paso) y
+       se dejan las 5 más recientes por `updated_at`.
+     - Teléfono compartido: la tarjeta muestra "activados" solo si la suscripción del navegador está a tu nombre en
+       el servidor y con la llave actual, y "Cerrar sesión" primero quita los avisos de ese dispositivo.
+     - Si se cambian las llaves VAPID, el navegador rehace la suscripción al activar. Un 401/403 del servicio no
+       borra filas (podría ser un error de configuración nuestro y borraría todas); solo 404/410.
 3. **4c. Avisos diarios:**
    - una tarea de Vercel en la mañana: por cada persona con avisos, `ensureWeekPlan` y **un** aviso honesto ("cambió
      tu plan…" si replanificó; si no, la sesión de hoy);
