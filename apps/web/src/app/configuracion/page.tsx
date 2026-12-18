@@ -1,10 +1,11 @@
 import { fromAvailabilitySlots, type SetupInput } from "@coach/core";
 import Link from "next/link";
-import { signOut } from "@/app/auth/actions";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { BottomNav } from "@/components/nav/BottomNav";
 import { InstallCard } from "@/components/pwa/InstallCard";
+import { NotificationsCard } from "@/components/pwa/NotificationsCard";
+import { SignOutButton } from "@/components/pwa/SignOutButton";
 import { SetupForm, type CatalogSport } from "./SetupForm";
 
 export const metadata = { title: "Arma tu semana — proyectoToro" };
@@ -80,11 +81,7 @@ export default async function SetupPage() {
               <Link href="/" className="inline-flex h-11 items-center text-sm font-semibold underline-offset-4 hover:underline">
                 Volver
               </Link>
-              <form action={signOut}>
-                <button type="submit" className="h-11 text-sm text-muted underline-offset-4 hover:underline">
-                  Cerrar sesión
-                </button>
-              </form>
+              <SignOutButton />
             </div>
           )}
           <h1 className="font-display text-[40px] font-extrabold leading-none">Arma tu semana</h1>
@@ -95,6 +92,7 @@ export default async function SetupPage() {
           </p>
         </header>
         {!firstTime && <InstallCard />}
+        {!firstTime && <NotificationsCard />}
         {!firstTime && (
           <Link
             href="/configuracion/calendarios"
