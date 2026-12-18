@@ -65,6 +65,31 @@
      tu plan…" si replanificó; si no, la sesión de hoy);
    - protegida con `CRON_SECRET`;
    - se borran las suscripciones vencidas (404/410).
+   - Implementado así:
+     - `vercel.json` (en `apps/web`, la raíz del proyecto en Vercel): `0 10 * * *` = 10:00 UTC, o sea entre 7:00 y
+       7:59 en Chile en verano (el dueño eligió 7:00) y entre 6:00 y 6:59 en invierno. Vercel solo la corre en
+       producción.
+     - `app/api/cron/morning/route.ts`: exige `Authorization: Bearer $CRON_SECRET` (comparación en tiempo
+       constante; sin secreto o con uno de menos de 16 caracteres, 401). `maxDuration` 60 s.
+     - `lib/push/morning-run.ts`: por cada persona con avisos (hasta 60, de a 3, y no empieza nuevas pasados 45 s),
+       igual que la pantalla Hoy: calendario → `ensureWeekPlan`. `ensureWeekPlan` ahora devuelve lo que hizo **esa
+       llamada**: "created", "changed" (rehízo y las sesiones desde hoy cambiaron, o reemplazó una tuya) o "same"
+       (no hizo nada, o rehízo y quedó igual). Así el aviso no dice "cambió" si quedó igual, ni cuenta lo que
+       hiciste tú en la app mientras tanto. Excepción conocida, poco probable: si el lunes abres la app justo
+       mientras corre la tarea, `save_week_plan` devuelve tu plan recién creado y la tarea igual dice "Tu semana
+       está lista" (es cierto, solo que no la armó ella).
+     - `lib/push/morning.ts` (con tests) arma el aviso: semana nueva o plan cambiado → siempre avisa (con la sesión
+       de hoy, "Lo de hoy ya está registrado" o "Hoy toca descanso"); día normal → "Hoy: Natación, 45 min" con la
+       intensidad; descanso (o lo de hoy ya hecho) sin cambios → **no** avisa (sin ruido).
+     - Un aviso por persona y día: migración 0023, `profiles.morning_sent_on` (solo la escribe el servidor). Se marca
+       justo antes de enviar, con una condición, así dos corridas a la vez avisan una sola vez (la que marca primero:
+       en el caso raro de que sean simultáneas, puede ganar "Hoy: …" sobre "Tu plan cambió"). Si el envío falla
+       después de marcar, ese día no hay aviso (mejor que dos) y se cuenta en `failed`.
+     - Límite conocido: con más de 60 personas (o si se acaba el tiempo), siempre quedan fuera las mismas (orden por
+       `user_id`). Revisar en la fase 5 si hay más usuarios.
+     - La hora es la de Chile: alguien en otra zona horaria lo recibiría a otra hora local.
+     - `lib/cron-auth.ts`: `isCronAuthorized`, reutilizable por futuras tareas.
+     - El registro solo guarda conteos (personas, avisadas, saltadas, fallidas), sin datos personales.
 4. **Sin modo sin conexión:** el service worker no guarda nada en caché.
 5. **Hook (práctica de la fase):** `.claude/hooks/check-edit.mjs` corre el lint del archivo editado (si es de
    `apps/web`) y el typecheck del monorepo después de cada edición. No bloquea: los errores le llegan a Claude como

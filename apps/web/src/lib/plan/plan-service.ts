@@ -32,6 +32,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { parseReasons } from "./reason-text";
 
 export type Admin = ReturnType<typeof createAdminClient>;
+/**
+ * Lo que hizo `ensureWeekPlan` en ESTA llamada (lo usa el aviso de la mañana):
+ * - "created": creó el plan de la semana;
+ * - "changed": rehízo el plan y las sesiones desde hoy cambiaron (o se reemplazó una sesión tuya);
+ * - "same": no hizo nada, o lo rehízo y quedó igual.
+ */
+export type EnsureOutcome = "created" | "changed" | "same";
 type Trigger = "initial" | "setup_changed" | "calendar_changed" | "daily_adapt";
 export type { StoredLog, StoredSession } from "@/lib/plan/edit-flow";
 
@@ -43,7 +50,7 @@ export type { StoredLog, StoredSession } from "@/lib/plan/edit-flow";
  *   a una sesión o entrenaste un día fuera del plan, rehace lo que queda de la semana (`adaptCheck`, core).
  * Si rehacerlo falla, se registra y se mantiene el plan anterior; se vuelve a intentar en la próxima carga.
  */
-export async function ensureWeekPlan(userId: string, today: string): Promise<void> {
+export async function ensureWeekPlan(userId: string, today: string): Promise<EnsureOutcome> {
   const admin = createAdminClient();
   const weekStart = weekStartOf(today);
   const [planRes, profileRes] = await Promise.all([
@@ -62,21 +69,21 @@ export async function ensureWeekPlan(userId: string, today: string): Promise<voi
   const plan = planRes.data;
   if (!plan) {
     await withRetry(() => createPlanVersion(admin, userId, today, "initial", true));
-    return;
+    return "created";
   }
   const changedAt = profileRes.data.calendar_changed_at as string | null;
   if (changedAt && new Date(changedAt) > new Date(plan.created_at as string)) {
     try {
-      await withRetry(() => createPlanVersion(admin, userId, today, "calendar_changed", false));
+      return outcomeOf(await withRetry(() => createPlanVersion(admin, userId, today, "calendar_changed", false)));
     } catch (e) {
       console.error("[plan] no se pudo replanificar por cambios del calendario; se mantiene el plan anterior", e instanceof Error ? e.message : e);
+      return "same";
     }
-    return;
   }
 
   // Adaptación diaria: solo mira lo que pasó entre el día en que se hizo el plan (en tu hora) y ayer.
   const planDay = dateIn(profileRes.data.timezone as string | null, plan.created_at as string);
-  if (planDay >= today) return;
+  if (planDay >= today) return "same";
   const logsRes = await admin
     .from("session_logs")
     .select("date")
@@ -94,19 +101,24 @@ export async function ensureWeekPlan(userId: string, today: string): Promise<voi
     status: s.status as PlannedSession["status"],
   }));
   const check = adaptCheck({ planDay, today, weekStart, sessions, trainedDates: (logsRes.data ?? []).map((l) => l.date as string) });
-  if (!check.adapt) return;
+  if (!check.adapt) return "same";
   try {
-    await withRetry(() =>
+    return outcomeOf(await withRetry(() =>
       createPlanVersion(admin, userId, today, "daily_adapt", false, {
         reasons: check.reasons,
         // Si otra pestaña (o un ajuste) ya rehízo el plan hoy, no se adapta otra vez: como máximo una vez al día.
         stillNeeded: (createdAt, tz) => dateIn(tz, createdAt) < today,
       }),
-    );
+    ));
   } catch (e) {
     console.error("[plan] no se pudo adaptar el plan; se mantiene el anterior", e instanceof Error ? e.message : e);
+    return "same";
   }
 }
+
+/** "skipped": no se guardó nada (ya no hacía falta); "same": se guardó igual; "changed": cambió desde hoy. */
+type SaveResult = "skipped" | "same" | "changed";
+const outcomeOf = (r: SaveResult): EnsureOutcome => (r === "changed" ? "changed" : "same");
 
 /** Rehace el plan desde hoy (cambió la configuración o el calendario). Conserva el pasado. */
 export async function replanWeek(userId: string, today: string, trigger: Exclude<Trigger, "initial"> = "setup_changed"): Promise<void> {
@@ -115,7 +127,7 @@ export async function replanWeek(userId: string, today: string, trigger: Exclude
 }
 
 /** Si el plan cambió entre la lectura y el guardado (otra pestaña, un check-in), reintenta con datos frescos. */
-async function withRetry(fn: () => Promise<void>, attempts = 3): Promise<void> {
+async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   for (let i = 1; ; i++) {
     try {
       return await fn();
@@ -324,10 +336,10 @@ async function createPlanVersion(
     /** Se evalúa con el plan vigente recién leído (también en cada reintento): si es false, no se guarda nada. */
     stillNeeded?: (currentCreatedAt: string, timeZone: string) => boolean;
   } = {},
-) {
+): Promise<SaveResult> {
   const reasons = opts.reasons ?? [];
   const w = await loadWeek(admin, userId, today);
-  if (w.plan && opts.stillNeeded && !opts.stillNeeded(w.plan.createdAt, w.tz)) return;
+  if (w.plan && opts.stillNeeded && !opts.stillNeeded(w.plan.createdAt, w.tz)) return "skipped";
 
   // Se conserva lo que ya pasó, lo ya resuelto y tus ediciones; desde hoy se vuelve a planificar.
   // Si un cambio (calendario, ajustes) dejó con un bloqueo una sesión tuya, vuelve al motor (ADR 0018 §3):
@@ -358,6 +370,7 @@ async function createPlanVersion(
     p_only_if_missing: onlyIfMissing,
   });
   if (error) throw error;
+  return unchanged && released.length === 0 ? "same" : "changed";
 }
 
 /** Explicación honesta del plan (se guarda con cada versión). */
