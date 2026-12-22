@@ -4,6 +4,7 @@ import type { CalendarKind } from "@coach/core";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { addCalendar, type AddCalendarState } from "./actions";
 import { KindOptions, kindHelp } from "./KindSelect";
+import { submitKeeping } from "@/lib/submit-keeping";
 
 export function AddCalendarForm({ disabled }: { disabled: boolean }) {
   const [state, action, pending] = useActionState<AddCalendarState, FormData>(addCalendar, {});
@@ -32,7 +33,7 @@ export function AddCalendarForm({ disabled }: { disabled: boolean }) {
   const field = "mt-1 h-11 w-full rounded-xl border-[1.5px] bg-white px-3 text-base";
 
   return (
-    <form action={action} className="mt-5 flex flex-col gap-4" noValidate>
+    <form action={action} onSubmit={submitKeeping(action, pending)} className="mt-5 flex flex-col gap-4" noValidate>
       <div>
         <label htmlFor="cal-label" className="text-[13px] font-semibold">
           Nombre

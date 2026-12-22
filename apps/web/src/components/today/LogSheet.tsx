@@ -11,6 +11,7 @@ import { distanceField, formatPace, LEVELS, parseLogInput, swimPreview } from "@
 import { runSpeed } from "@coach/core";
 import type { LoggedDetails, SessionView } from "@/lib/plan/today-model";
 import { saveFailure } from "@/lib/save-failure";
+import { submitKeeping } from "@/lib/submit-keeping";
 import { GymRowsEditor } from "./GymRowsEditor";
 
 type Props = {
@@ -139,7 +140,7 @@ export function LogSheet({ session, sportName, routeSuggestions = [], gymSuggest
       className="m-0 mt-auto w-full max-w-none bg-transparent p-0 backdrop:bg-black/40"
     >
       <form
-        action={(fd) => {
+        onSubmit={submitKeeping((fd) => {
           if (preview) {
             // Vista previa: misma validación, pero se guarda solo en la pantalla.
             const r = parseLogInput({ sportId: doneSport, duration, distance, elevation, route, intensity });
@@ -173,7 +174,7 @@ export function LogSheet({ session, sportName, routeSuggestions = [], gymSuggest
             }
           }
           action(fd);
-        }}
+        }, pending)}
         aria-busy={pending}
         className="mx-auto max-h-[92dvh] max-w-[430px] overflow-y-auto rounded-t-[28px] bg-page px-6 pb-[max(24px,env(safe-area-inset-bottom))] pt-5 text-ink"
         noValidate

@@ -1,11 +1,12 @@
 "use client";
 
 import { validateSetup, type DayPart, type SetupInput } from "@coach/core";
-import { useActionState, useMemo, useState } from "react";
-import { useFormStatus } from "react-dom";
+import { useActionState, useEffect, useMemo, useRef, useState } from "react";
+import { draftKey, restoreDraft, sameSetup, serializeDraft, type SetupValues } from "@/lib/setup-draft";
 import { setupMessage } from "@/lib/setup-messages";
 import { saveSetup, type SetupState } from "./actions";
 import { saveFailure } from "@/lib/save-failure";
+import { submitKeeping } from "@/lib/submit-keeping";
 
 export type CatalogSport = { id: string; name: string; requirements: string[]; defaultDuration: number };
 
@@ -13,6 +14,8 @@ type Props = {
   catalog: CatalogSport[];
   initial: SetupInput;
   canSave: boolean;
+  /** De quién es el borrador de este teléfono; sin cuenta (vista previa) no se guarda borrador. */
+  userId: string | null;
   /** Si la barra inferior está visible, la barra de guardar va encima de ella. */
   withNav?: boolean;
 };
@@ -23,6 +26,8 @@ const PARTS: { id: DayPart; label: string; hint: string }[] = [
   { id: "afternoon", label: "Tarde", hint: "12 a 18" },
   { id: "evening", label: "Noche", hint: "18 a 22" },
 ];
+
+const clamp = (n: number) => Math.min(240, Math.max(10, Math.round(n)));
 
 function requirementText(reqs: string[]): string {
   if (reqs.length === 0) return "Lo puedes hacer en cualquier lugar";
@@ -37,17 +42,7 @@ function requirementText(reqs: string[]): string {
   return `Necesita ${list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]}`;
 }
 
-export function SetupForm({ catalog, initial, canSave, withNav = false }: Props) {
-  // Si la acción falla (versión nueva de la app, sin conexión), se dice aquí y no se pierde lo elegido.
-  // saveFailure deja pasar el redirect("/") del guardado exitoso.
-  const [state, formAction] = useActionState<SetupState, FormData>(async (prev, fd) => {
-    try {
-      return await saveSetup(prev, fd);
-    } catch (e) {
-      return { errors: [], saveError: saveFailure(e).message };
-    }
-  }, { errors: [] });
-
+export function SetupForm({ catalog, initial, canSave, userId, withNav = false }: Props) {
   const [durations, setDurations] = useState<Record<string, number | null>>(() =>
     Object.fromEntries(
       catalog.map((s) => [s.id, initial.sports.find((x) => x.sportId === s.id)?.typicalDurationMin ?? null]),
@@ -60,6 +55,81 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
   const [slots, setSlots] = useState<Set<string>>(
     () => new Set(initial.availability.flatMap((d) => d.parts.map((p) => `${d.weekday}_${p}`))),
   );
+
+  // Lo guardado, en la misma forma que el formulario: sirve para saber si hay cambios sin guardar.
+  const saved = useMemo<SetupValues>(
+    () => ({
+      targetDays: initial.targetDaysPerWeek,
+      focus: initial.focusSportId,
+      durations: Object.fromEntries(initial.sports.map((s) => [s.sportId, s.typicalDurationMin])),
+      slots: initial.availability.flatMap((d) => d.parts.map((p) => `${d.weekday}_${p}`)),
+    }),
+    [initial],
+  );
+  // Incluye los minutos a medio escribir: si iPhone cierra la app con el teclado abierto, tampoco se pierden.
+  const values = useMemo<SetupValues>(() => {
+    const typed = Object.entries(durationText)
+      .filter(([id, t]) => durations[id] != null && t.trim() !== "" && clamp(Number(t)) === Number(t))
+      .map(([id, t]) => [id, Number(t)]);
+    return { targetDays, focus, durations: { ...durations, ...Object.fromEntries(typed) }, slots: [...slots] };
+  }, [targetDays, focus, durations, durationText, slots]);
+  const dirty = !sameSetup(values, saved);
+  // Lo que hay ahora, también si cambias algo mientras se guarda.
+  const latest = useRef({ values, saved });
+  useEffect(() => {
+    latest.current = { values, saved };
+  }, [values, saved]);
+  const sending = useRef(false);
+  const [discarded, setDiscarded] = useState(false);
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const show = (v: SetupValues) => {
+    setTargetDays(v.targetDays);
+    setFocus(v.focus);
+    setDurations(Object.fromEntries(catalog.map((s) => [s.id, v.durations[s.id] ?? null])));
+    setSlots(new Set(v.slots));
+    setDurationText({});
+  };
+
+  // Borrador (UX-2): si sales sin guardar, al volver está lo que cambiaste. Se lee después del primer dibujo porque
+  // el servidor no lo conoce, y recién entonces se empieza a escribir (si no, se borraría al abrir).
+  const [draftRead, setDraftRead] = useState(false);
+  useEffect(() => {
+    if (!userId) return;
+    const draft = restoreDraft(readDraft(userId), saved, catalog.map((s) => s.id));
+    if (draft) show(draft);
+    setDraftRead(true);
+    // Solo al abrir: después manda el formulario.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    if (dirty) setDiscarded(false);
+    // Mientras se guarda manda la marca de "enviado" (abajo).
+    if (userId && draftRead && !sending.current) writeDraft(userId, dirty ? serializeDraft(saved, values) : null);
+  }, [userId, draftRead, dirty, saved, values]);
+
+  // Si la acción falla (versión nueva de la app, sin conexión), se dice aquí y no se pierde lo elegido.
+  // saveFailure deja pasar el redirect("/") del guardado exitoso.
+  const [state, formAction, saving] = useActionState<SetupState, FormData>(async (prev, fd) => {
+    // Si se guarda, el servidor redirige y esta pantalla no alcanza a borrar el borrador: queda marcado como enviado.
+    const mark = (submitted: boolean) => {
+      const now = latest.current;
+      if (userId) writeDraft(userId, sameSetup(now.values, now.saved) ? null : serializeDraft(now.saved, now.values, submitted));
+    };
+    sending.current = true;
+    mark(true);
+    try {
+      const result = await saveSetup(prev, fd);
+      mark(false);
+      return result;
+    } catch (e) {
+      const failure = saveFailure(e);
+      // Sin señal o con una versión nueva no se guardó; con otro error no se sabe, y la marca queda.
+      if (failure.reason !== "unknown") mark(false);
+      return { errors: [], saveError: failure.message };
+    } finally {
+      sending.current = false;
+    }
+  }, { errors: [] });
 
   // La misma validación que corre en el servidor, en vivo: el usuario ve la verdad antes de guardar.
   const live = useMemo(() => {
@@ -84,11 +154,11 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
 
   const toggleSport = (sport: CatalogSport) => {
     const turningOff = durations[sport.id] != null;
+    dropText(sport.id);
     setDurations((d) => ({ ...d, [sport.id]: d[sport.id] === null ? sport.defaultDuration : null }));
     // Si desmarcas el deporte foco, deja de ser foco.
     if (turningOff && focus === sport.id) setFocus(null);
   };
-  const clamp = (n: number) => Math.min(240, Math.max(10, Math.round(n)));
   const dropText = (id: string) =>
     setDurationText((t) => {
       const next = { ...t };
@@ -125,7 +195,10 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
   ];
 
   return (
-    <form action={formAction} className={withNav ? "pb-72" : "pb-52"}>
+    <form
+      action={formAction}
+      onSubmit={submitKeeping(formAction, saving)}
+      className={withNav ? "pb-72" : "pb-52"}>
       {/* 1. Deportes */}
       <section className="px-6 pt-8" aria-labelledby="sports-title">
         <h2 id="sports-title" className="font-display text-[26px] font-extrabold leading-none">
@@ -341,14 +414,42 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
       </div>
 
       {/* Barra de guardado */}
-      <div className={`fixed inset-x-0 border-t border-line bg-page/95 backdrop-blur ${withNav ? "bottom-[68px]" : "bottom-0"}`}>
-        <div className="mx-auto max-w-[430px] px-6 pb-6 pt-3">
+      <div className={`fixed inset-x-0 border-t border-line bg-page/95 backdrop-blur ${withNav ? "bottom-[calc(68px+env(safe-area-inset-bottom))]" : "bottom-0"}`}>
+        <div className={`mx-auto max-w-[430px] px-6 pt-3 ${withNav ? "pb-3" : "pb-[max(24px,env(safe-area-inset-bottom))]"}`}>
           <div id="setup-status" aria-live="polite" className={`mb-2 text-sm ${live.ok ? "text-buoy" : "text-muted"}`}>
             {messages.map((m) => (
               <p key={m}>{m}</p>
             ))}
           </div>
-          <SubmitButton disabled={!canSave} />
+          <div role="status">
+            {canSave && dirty && <p className="float-left flex h-11 items-center text-sm font-semibold">Tienes cambios sin guardar.</p>}
+            {!dirty && discarded && <p className="sr-only">Cambios descartados.</p>}
+          </div>
+          {canSave && dirty && (
+            <div className="mb-1 flex justify-end text-sm">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  show(saved);
+                  setDiscarded(true);
+                  // Este botón desaparece: el foco pasa al que queda.
+                  submitButton.current?.focus();
+                }}
+                className="h-11 px-1 font-semibold underline underline-offset-4">
+                Descartar
+              </button>
+            </div>
+          )}
+          <button
+            ref={submitButton}
+            type="submit"
+            disabled={!canSave || saving}
+            aria-describedby="setup-status"
+            className="h-12 w-full rounded-[14px] bg-card text-base font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
+          >
+            {saving ? "Guardando…" : "Guardar mi semana"}
+          </button>
           {!canSave && <p className="mt-2 text-xs text-muted">Vista previa: conecta Supabase para guardar.</p>}
         </div>
       </div>
@@ -356,16 +457,19 @@ export function SetupForm({ catalog, initial, canSave, withNav = false }: Props)
   );
 }
 
-function SubmitButton({ disabled }: { disabled: boolean }) {
-  const { pending } = useFormStatus();
-  return (
-    <button
-      type="submit"
-      disabled={disabled || pending}
-      aria-describedby="setup-status"
-      className="h-12 w-full rounded-[14px] bg-card text-base font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-60"
-    >
-      {pending ? "Guardando…" : "Guardar mi semana"}
-    </button>
-  );
+// Sin almacenamiento (modo privado estricto, lleno) el formulario funciona igual, solo que sin borrador.
+function readDraft(userId: string): string | null {
+  try {
+    return window.localStorage.getItem(draftKey(userId));
+  } catch {
+    return null;
+  }
+}
+function writeDraft(userId: string, value: string | null) {
+  try {
+    if (value === null) window.localStorage.removeItem(draftKey(userId));
+    else window.localStorage.setItem(draftKey(userId), value);
+  } catch {
+    // Nada que hacer: se pierde solo el borrador.
+  }
 }

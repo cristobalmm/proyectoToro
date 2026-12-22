@@ -29,13 +29,14 @@ export default async function SetupPage() {
   let firstTime = true;
   let loadError = false;
   let canSave = isSupabaseConfigured();
+  let userId: string | null = null;
 
   if (canSave) {
     const supabase = await createClient();
     // RLS: todas estas consultas solo pueden devolver filas del usuario actual (o el catálogo público).
     const [sportsRes, profileRes, userSportsRes, availabilityRes] = await Promise.all([
       supabase.from("sports").select("id, name, requirements, default_duration_min").order("name"),
-      supabase.from("profiles").select("target_days_per_week, focus_sport_id, setup_completed_at").single(),
+      supabase.from("profiles").select("id, target_days_per_week, focus_sport_id, setup_completed_at").single(),
       supabase.from("user_sports").select("sport_id, typical_duration_min"),
       supabase.from("availability").select("weekday, start_time"),
     ]);
@@ -55,6 +56,7 @@ export default async function SetupPage() {
         defaultDuration: s.default_duration_min,
       }));
     }
+    userId = (profileRes.data?.id as string | undefined) ?? null;
     firstTime = !profileRes.data?.setup_completed_at;
     initial = {
       targetDaysPerWeek: profileRes.data?.target_days_per_week ?? 3,
@@ -125,7 +127,7 @@ export default async function SetupPage() {
             </p>
           </div>
         ) : (
-          <SetupForm catalog={catalog} initial={initial} canSave={canSave} withNav={!firstTime} />
+          <SetupForm key={userId ?? "preview"} catalog={catalog} initial={initial} canSave={canSave} userId={userId} withNav={!firstTime} />
         )}
 
       </main>

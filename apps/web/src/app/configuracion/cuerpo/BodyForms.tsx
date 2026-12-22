@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { formatKg, longDateOf } from "@/lib/body/format";
 import { addWeight, removeWeight, saveBodyProfile, type BodyFormState } from "./actions";
+import { submitKeeping } from "@/lib/submit-keeping";
 
 const input =
   "h-11 w-full rounded-xl border-[1.5px] border-line bg-white px-3 text-base aria-[invalid=true]:border-buoy";
@@ -58,7 +59,7 @@ export function ProfileForm({ initial }: { initial: BodyProfile }) {
   useFocusFirstError(state, [["height", heightRef]]);
 
   return (
-    <form action={action} className="flex flex-col gap-6">
+    <form action={action} onSubmit={submitKeeping(action, pending)} className="flex flex-col gap-6">
       <div>
         <label htmlFor={`${id}-height`} className="text-base font-semibold">
           Estatura (cm) <span className="font-normal text-muted">— opcional</span>
