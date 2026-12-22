@@ -5,8 +5,11 @@ import {
   achievements,
   addDays,
   effectiveTargetDays,
+  firstWeekTargetDays,
   isValidLog,
   weekStartOf,
+  weekTargetsOf,
+  validTargetDays,
   weeklyProgress,
   type SessionLog,
 } from "@coach/core";
@@ -20,7 +23,7 @@ import type { EditRequest } from "@/lib/plan/edit-request";
 import { loadWeek } from "@/lib/plan/plan-service";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { proposalLimiter, proposeDayContext } from "@/lib/coach/proposals";
-import { todayIn, weekdayNameEs } from "@/lib/plan/dates";
+import { startedOnOf, todayIn, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel, adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { canStretchSession, parseReasons, whyLines } from "@/lib/plan/reason-text";
 import type { createClient } from "@/lib/supabase/server";
@@ -46,7 +49,7 @@ export type CoachData = {
 export async function loadCoachData(supabase: Supabase, userId: string, userSaid: string[]): Promise<CoachData | null> {
   const { data: profile } = await supabase
     .from("profiles")
-    .select("display_name, timezone, target_days_per_week")
+    .select("display_name, timezone, target_days_per_week, setup_completed_at")
     // Además de RLS: siempre filtrar por el usuario (defensa extra si una política futura abre lecturas).
     .eq("id", userId)
     .maybeSingle();
@@ -89,10 +92,19 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
   const names = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id as string, s.name as string]));
   const name = (id: string) => names[id] ?? id;
   const base = effectiveTargetDays(profile.target_days_per_week ?? 3, 0);
-  const weekTargets = Object.fromEntries(
-    (adjustRes.data ?? []).map((w) => [w.week_start as string, effectiveTargetDays(base, w.target_days_adjust as number)]),
+  const weekTargets = weekTargetsOf(
+    base,
+    startedOnOf(profile),
+    (adjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number })),
   );
   const target = weekTargets[weekStart] ?? base;
+  const startedOn = startedOnOf(profile);
+  const adjusted = (adjustRes.data ?? []).some((w) => w.week_start === weekStart);
+  const startedLate = startedOn !== null && weekStartOf(startedOn) === weekStart && firstWeekTargetDays(base, startedOn) !== base;
+  const goalReason = [
+    ...(startedLate ? ["empezaste a usar la app con la semana ya partida"] : []),
+    ...(adjusted ? ["quitaste o agregaste días esta semana"] : []),
+  ].join(" y ");
   type Row = {
     id: string; date: string; sport_id: string; duration_min: number; intensity: string; status: string;
     reasons: unknown; alt_sport_id: string | null; alt_duration_min: number | null; edited_by_user: boolean;
@@ -113,6 +125,8 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
       desde: weekStart,
       hasta: addDays(weekStart, 6),
       metaDias: target,
+      // Para que el coach pueda explicar por qué la meta de esta semana no es la de Ajustes.
+      ...(target !== base ? { metaHabitual: base, motivoMeta: goalReason } : {}),
       diasEntrenados: days.size,
       // Para que el modelo no se equivoque al pasar de "el jueves" a una fecha.
       dias: week.map((d) => {
@@ -206,13 +220,15 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
     get_history: async (args) => {
       const n = Math.max(1, Math.min(8, Math.trunc(Number(args.weeks) || 4)));
       const h = await loadHistory();
+      const goalOf = (ws: string) => weekTargets[ws] ?? base;
       const weeks = weeklyProgress(h.logs, today, base, n + 1).filter((w) => !w.inProgress).slice(-n);
       return {
         forModel: weeks.map((w) => ({
           semana: w.weekStart,
           dias: w.activeDays,
-          meta: w.target,
-          cumplida: w.met,
+          // La meta propia de cada semana, igual que la racha y los logros.
+          meta: goalOf(w.weekStart),
+          cumplida: validTargetDays(goalOf(w.weekStart)) && w.activeDays >= goalOf(w.weekStart),
           minutos: w.minutes,
           ...(w.beforeStart ? { nota: "antes de empezar a usar la app" } : {}),
         })),

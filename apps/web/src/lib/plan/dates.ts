@@ -36,6 +36,11 @@ export function dateIn(timeZone: string | null | undefined, instant: string | Da
   }
 }
 
+/** Día en que terminaste de armar tu semana, en tu zona horaria (primera semana a medias, ADR 0029). */
+export function startedOnOf(p: { setup_completed_at?: string | null; timezone?: string | null }): string | null {
+  return p.setup_completed_at ? dateIn(p.timezone, p.setup_completed_at) : null;
+}
+
 /** La primera oración de una explicación del plan (la que dice por qué cambió). */
 export function planNoteOf(explanation: string | null | undefined): string | null {
   if (!explanation) return null;

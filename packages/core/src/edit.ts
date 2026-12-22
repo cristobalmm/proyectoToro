@@ -1,5 +1,5 @@
 // Edición del plan (ADR 0018). Puro: sin I/O.
-import { addDays, isIsoDate } from "./dates";
+import { addDays, isIsoDate, weekStartOf } from "./dates";
 import { roundedSpikeCap, validatePlanV2 } from "./planner";
 import type { PlanCheck, PlanContextV2, PlanValidationV2 } from "./planner";
 import type { ISODate, PlannedSession, SessionStatus } from "./types";
@@ -160,6 +160,32 @@ export function effectiveTargetDays(base: number, adjust: number): number {
   const b = Number.isFinite(base) ? base : base === Number.POSITIVE_INFINITY ? 7 : 0;
   const a = Number.isFinite(adjust) ? adjust : 0;
   return Math.min(7, Math.max(0, Math.round(b + a)));
+}
+
+/**
+ * Meta de la semana en que empezaste (ADR 0029): proporcional a los días que quedaban, contando el de partida, y al
+ * menos 1. Con meta 3, si partes un jueves es 2. Partiendo un lunes, o sin fecha, es la meta completa.
+ */
+export function firstWeekTargetDays(target: number, startedOn: ISODate | null): number {
+  const full = effectiveTargetDays(target, 0);
+  if (full === 0 || !isIsoDate(startedOn)) return full;
+  const elapsed = (Date.parse(startedOn) - Date.parse(weekStartOf(startedOn))) / 86_400_000;
+  return Math.max(1, Math.round((full * (7 - elapsed)) / 7));
+}
+
+/** Semanas con meta propia (lunes → días): la primera, si partiste a mitad (ADR 0029), y las que ajustaste (ADR 0018 §4). */
+export function weekTargetsOf(
+  target: number,
+  startedOn: ISODate | null,
+  adjusts: { weekStart: ISODate; adjust: number }[],
+): Partial<Record<ISODate, number>> {
+  const full = effectiveTargetDays(target, 0);
+  const out: Partial<Record<ISODate, number>> = {};
+  const firstWeek = isIsoDate(startedOn) ? weekStartOf(startedOn) : null;
+  const first = firstWeekTargetDays(full, startedOn);
+  if (firstWeek !== null && first !== full) out[firstWeek] = first;
+  for (const a of adjusts) out[a.weekStart] = effectiveTargetDays(a.weekStart === firstWeek ? first : full, a.adjust);
+  return out;
 }
 
 /**

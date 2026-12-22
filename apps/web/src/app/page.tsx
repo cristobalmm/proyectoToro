@@ -1,6 +1,7 @@
 import {
   addDays,
   effectiveTargetDays,
+  weekTargetsOf,
   isValidLog,
   progressionSuggestion,
   recentMaxBySport,
@@ -30,7 +31,7 @@ import { TodayView } from "@/components/today/TodayView";
 import { WeighCard } from "@/components/today/WeighCard";
 import { WEIGH_SNOOZE_COOKIE, snoozedUntilFor } from "@/lib/body/snooze";
 import { isSupabaseConfigured } from "@/lib/env";
-import { dateIn, longDateEs, planNoteOf, todayIn } from "@/lib/plan/dates";
+import { dateIn, longDateEs, planNoteOf, startedOnOf, todayIn } from "@/lib/plan/dates";
 import { showsPlanNote } from "@/lib/plan/edit-flow";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
@@ -345,9 +346,9 @@ export default async function Home({ searchParams }: Props) {
 
   const { byDay, derivedFrom } = adjustmentsOfWeek((adjustRes.data ?? []) as StoredRow[]);
   const baseTarget = effectiveTargetDays(profile.target_days_per_week ?? 3, 0);
-  const weekTargets = Object.fromEntries(
-    (weekAdjustRes.data ?? []).map((w) => [w.week_start as string, effectiveTargetDays(baseTarget, w.target_days_adjust as number)]),
-  );
+  const weekAdjusts = (weekAdjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number }));
+  const startedOn = startedOnOf(profile);
+  const weekTargets = weekTargetsOf(baseTarget, startedOn, weekAdjusts);
   // Logros de cada sesión de esta semana (ADR 0022, 3a-2). Solo si hay alguna sesión registrada por toque esta semana
   // (si no, no hay tarjeta que destacar). Con historial fallido o incompleto no se destaca nada (sería afirmar algo falso).
   let logAchievements: LogAchievements = {};
@@ -392,6 +393,7 @@ export default async function Home({ searchParams }: Props) {
     planId: (planRes.data?.id as string | undefined) ?? null,
     userSports: (userSportsRes.data ?? []).map((u) => u.sport_id as string),
     weekTargets,
+    startedOn,
     weightKg: weightRes.error ? null : Number(weightRes.data?.weight_kg) || null,
     routeLogs,
   });
@@ -415,7 +417,8 @@ export default async function Home({ searchParams }: Props) {
         logs: history,
         today,
         targetDays: baseTarget,
-        weekTargets,
+        // Subir la meta exige semanas completas: la primera a medias se mide aquí con la meta entera (ADR 0029).
+        weekTargets: weekTargetsOf(baseTarget, null, weekAdjusts),
         focusSportId: (progressionRes.data?.focus_sport_id as string | null) ?? null,
         typicalBySport,
         recentMaxMin: recentMaxBySport(history, addDays(today, 1)),

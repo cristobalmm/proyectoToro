@@ -7,6 +7,7 @@ import {
   dayContexts,
   datesOfWeek,
   effectiveTargetDays,
+  firstWeekTargetDays,
   releaseBlockedEdits,
   unacceptedWarnings,
   buildPlanContextV2,
@@ -26,7 +27,7 @@ import {
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
 import { adaptNote } from "@/lib/plan/adapt-note";
 import { keptOnReplan, releasedNote, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
-import { dateIn } from "@/lib/plan/dates";
+import { dateIn, startedOnOf } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseReasons } from "./reason-text";
@@ -149,7 +150,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
 
   const profileRes = await admin
     .from("profiles")
-    .select("timezone, target_days_per_week, focus_sport_id, weekly_minutes_goal")
+    .select("timezone, target_days_per_week, focus_sport_id, weekly_minutes_goal, setup_completed_at")
     .eq("id", userId)
     .single();
   if (profileRes.error) throw profileRes.error;
@@ -219,7 +220,11 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
     }),
   );
 
-  const baseTargetDays: number = profileRes.data!.target_days_per_week ?? 3;
+  const profileTarget: number = profileRes.data!.target_days_per_week ?? 3;
+  const startedOn = startedOnOf(profileRes.data!);
+  // Si partiste a mitad de esta semana, su meta es proporcional a los días que quedaban (ADR 0029).
+  const isFirstWeek = startedOn !== null && weekStartOf(startedOn) === weekStart;
+  const baseTargetDays = isFirstWeek ? firstWeekTargetDays(profileTarget, startedOn) : profileTarget;
   // Ajuste de esta semana (quitar "un día menos" / agregar extra, ADR 0018 §4). La meta del perfil no cambia.
   const targetDaysAdjust: number = (currentRes.data?.target_days_adjust as number | null) ?? 0;
   const focusSportId = (profileRes.data!.focus_sport_id as string | null) ?? null;
