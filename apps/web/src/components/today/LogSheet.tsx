@@ -2,7 +2,10 @@
 
 import type { Intensity } from "@coach/core";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { completeSession, type CompleteState } from "@/app/actions/checkin";
+import { completeSession } from "@/app/actions/checkin";
+import { logEditedSession } from "@/app/actions/plan-edit";
+import type { BuiltRequest } from "@/lib/plan/edit-ui";
+import type { CompleteState } from "@/lib/plan/log-write";
 import { draftOf, parseGymDrafts, type GymDraft, type GymDraftErrors } from "@/lib/plan/gym-input";
 import { distanceField, formatPace, LEVELS, parseLogInput, swimPreview } from "@/lib/plan/log-input";
 import { runSpeed } from "@coach/core";
@@ -24,19 +27,23 @@ type Props = {
   onPreviewSave: (logged: LoggedDetails) => void;
   onClose: () => void;
   /** Se registró con éxito (en vez de onClose): el padre muestra la tarjeta de la sesión. */
-  onSaved?: () => void;
+  onSaved?: (result: CompleteState) => void;
+  /** Cambio al plan que se guarda junto con el registro (ADR 0027), sobre el plan que ves. */
+  edit?: { request: BuiltRequest; planId: string | null };
+  /** Día de la sesión, si no es hoy. */
+  dateLabel?: string;
 };
 
 /**
  * Hoja "Registrar sesión" (ADR 0016): tiempo real y, en natación, distancia (opcional) con el ritmo al tiro;
  * en los demás deportes, intensidad del 1 al 3. <dialog> nativo, como la hoja de ajustes del día.
  */
-export function LogSheet({ session, sportName, routeSuggestions = [], gymSuggestions = [], gymEnabled = true, preview, onPreviewSave, onClose, onSaved }: Props) {
+export function LogSheet({ session, sportName, routeSuggestions = [], gymSuggestions = [], gymEnabled = true, preview, onPreviewSave, onClose, onSaved, edit, dateLabel }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   // Si se cae la red, la acción del servidor lanza: se convierte en un mensaje en la hoja (no se pierde lo escrito).
   const [state, action, pending] = useActionState<CompleteState, FormData>(async (prev, fd) => {
     try {
-      return await completeSession(prev, fd);
+      return edit ? await logEditedSession(fd, edit.request, edit.planId) : await completeSession(prev, fd);
     } catch (e) {
       // Lo que escribiste sigue en la hoja; una redirección (sesión vencida) se deja pasar.
       return { formError: saveFailure(e).message, at: Date.now() };
@@ -88,7 +95,10 @@ export function LogSheet({ session, sportName, routeSuggestions = [], gymSuggest
   const gymErr = previewGym ?? (state.gym && state.at !== dismissedAt ? state.gym : undefined);
   // Guardado: se muestra la tarjeta de la sesión (fase 3a-6) si el padre la ofrece; si no, se cierra.
   useEffect(() => {
-    if (state.ok) (onSaved ?? onClose)();
+    if (state.ok || state.partial) {
+      if (onSaved) onSaved(state);
+      else onClose();
+    }
   }, [state, onClose, onSaved]);
   // Lleva el foco al primer campo con error.
   useEffect(() => {
@@ -172,6 +182,7 @@ export function LogSheet({ session, sportName, routeSuggestions = [], gymSuggest
         <h2 id="log-sheet-title" className="font-display text-[30px] font-extrabold leading-none">
           Registrar {options ? `${sportName.toLowerCase()} o plan B` : sportName.toLowerCase()}
         </h2>
+        {dateLabel && <p className="mt-1.5 text-sm text-muted">{dateLabel}</p>}
         <input type="hidden" name="sessionId" value={session.id} />
         {options && <input type="hidden" name="sport" value={doneSport} />}
         {gym && !exercisesUnavailable && (

@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { saveDayAdjustment, type DayAdjustState } from "@/app/actions/day-adjust";
 import { CHOICES, FACILITIES, FACILITY_LABEL, type DayAdjustment, type DayChoice, type Facility } from "@/lib/plan/day-adjust";
+import { loggedSummary } from "@/lib/plan/log-input";
 import type { CardView } from "@/lib/plan/post-session-text";
 import { saveFailure } from "@/lib/save-failure";
 import type { SessionView } from "@/lib/plan/today-model";
@@ -123,6 +124,9 @@ export function DaySheet({
                         {INTENSITY_LABEL[s.intensity]} · {STATUS_LABEL[s.status]}
                         {s.editedByUser ? " · editada por ti" : ""}
                       </span>
+                      {s.status === "done" && s.logged && (
+                        <span className="block text-[13px] text-muted">Registrado: {loggedSummary({ ...s.logged, sportId: s.doneSportId })}</span>
+                      )}
                     </span>
                     <span className="text-sm font-semibold" aria-hidden="true">
                       Editar

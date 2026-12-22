@@ -12,11 +12,13 @@ import {
   addGoalText,
   alternativeLabel,
   buildEditRequest,
+  buildLogStep,
   canRemove,
   dayOptions,
   initialStatus,
   removeGoalText,
   statusOptions,
+  type LogStep,
 } from "@/lib/plan/edit-ui";
 import type { SessionView } from "@/lib/plan/today-model";
 
@@ -39,6 +41,8 @@ export type SessionSheetProps = {
   preview: boolean;
   /** Se cierra; `message` es lo que Hoy debe decir (guardado, avisos o que el plan cambió). */
   onClose: (message?: string) => void;
+  /** "La hice": pasa al formulario de registro (ADR 0027). Todavía no se guarda nada. */
+  onLog: (step: LogStep) => void;
 };
 
 const STATUS_LABEL: Record<Status, string> = { pending: "Pendiente", done: "La hice", skipped: "No la hice", moved: "Movida" };
@@ -50,7 +54,7 @@ const MAX_MIN = RULES.maxSessionMinutes;
  * del día. Si la edición tiene advertencias, no guarda: muestra por qué es arriesgado, una alternativa y
  * "Guardar igual". Todo se guarda sobre el plan que ves (`planId`).
  */
-export function SessionSheet({ session, addDate, today, weekStart, planId, sports, sessionsByDay, weekTargetDays, preview, onClose }: SessionSheetProps) {
+export function SessionSheet({ session, addDate, today, weekStart, planId, sports, sessionsByDay, weekTargetDays, preview, onClose, onLog }: SessionSheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -90,6 +94,8 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
   const durationOk = Number.isInteger(durationMin) && durationMin >= 1 && durationMin <= MAX_MIN;
   // Agregar en un día pasado es registrar algo que hiciste: queda hecha. (Una alternativa puede cambiar el día.)
   const addingPast = isAdd && date < today;
+  // Hecha: el tiempo, la distancia y la intensidad se anotan en el formulario de registro, no aquí.
+  const logging = addingPast || (!isAdd && status === "done" && statuses.includes("done"));
   const counts = (x: SessionView) => x.status === "done" || (x.status === "pending" && x.date >= today);
   const dayCounts = (sessionsByDay[date] ?? []).some(counts);
   const otherCounts = session ? (sessionsByDay[session.date] ?? []).some((x) => x.id !== session.id && counts(x)) : false;
@@ -152,6 +158,17 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
   };
 
   const save = () => {
+    if (logging) {
+      onLog(
+        buildLogStep({
+          session,
+          values: { date, sportId, intensity, durationMin: durationOk ? durationMin : (session?.durationMin ?? 45) },
+          sportName: sports.find((x) => x.id === sportId)?.name ?? session?.sportName ?? sportId,
+          today,
+        }),
+      );
+      return;
+    }
     if (!durationOk) {
       setError(`La duración debe ser un número entero entre 1 y ${MAX_MIN} minutos.`);
       return;
@@ -260,48 +277,6 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
                   ))}
                 </select>
               </label>
-              <label className="flex flex-col gap-1 text-sm font-semibold">
-                Duración (minutos)
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={MAX_MIN}
-                  step={1}
-                  value={duration}
-                  onChange={(e) => setDuration(e.target.value)}
-                  aria-invalid={!durationOk}
-                  aria-describedby="duration-help"
-                  className="h-12 rounded-xl border-[1.5px] border-line bg-white px-3 text-base font-normal"
-                />
-                <span id="duration-help" className="text-[13px] font-normal text-muted">
-                  {durationOk ? `Entre 1 y ${MAX_MIN} minutos.` : `Escribe un número entero entre 1 y ${MAX_MIN}.`}
-                </span>
-              </label>
-              <fieldset>
-                <legend className="text-sm font-semibold">Intensidad</legend>
-                <div className="mt-1 flex flex-col gap-2">
-                  {INTENSITIES.map((i) => (
-                    <label
-                      key={i.value}
-                      className={`flex cursor-pointer items-start gap-3 rounded-[14px] border-[1.5px] p-3 ${intensity === i.value ? "border-ink bg-white" : "border-line bg-white/60"}`}
-                    >
-                      <input
-                        type="radio"
-                        name="intensity"
-                        value={i.value}
-                        checked={intensity === i.value}
-                        onChange={() => setIntensity(i.value)}
-                        className="mt-1 size-4 accent-[var(--ink)]"
-                      />
-                      <span>
-                        <span className="block font-semibold">{i.label}</span>
-                        <span className="block text-[13px] text-muted">{i.help}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
               {!isAdd && statuses.length > 1 && (
                 <fieldset aria-invalid={pickStatus && !status} aria-describedby={pickStatus && !status ? "status-help" : undefined}>
                   <legend className="text-sm font-semibold">¿Cómo te fue?</legend>
@@ -333,6 +308,54 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
                   )}
                 </fieldset>
               )}
+              {logging ? (
+                <p className="text-sm text-muted">En el paso siguiente anotas lo que hiciste: tiempo, intensidad y, según el deporte, distancia o ejercicios.</p>
+              ) : (
+                <>
+                  <label className="flex flex-col gap-1 text-sm font-semibold">
+                    Duración (minutos)
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={MAX_MIN}
+                      step={1}
+                      value={duration}
+                      onChange={(e) => setDuration(e.target.value)}
+                      aria-invalid={!durationOk}
+                      aria-describedby="duration-help"
+                      className="h-12 rounded-xl border-[1.5px] border-line bg-white px-3 text-base font-normal"
+                    />
+                    <span id="duration-help" className="text-[13px] font-normal text-muted">
+                      {durationOk ? `Entre 1 y ${MAX_MIN} minutos.` : `Escribe un número entero entre 1 y ${MAX_MIN}.`}
+                    </span>
+                  </label>
+                  <fieldset>
+                    <legend className="text-sm font-semibold">Intensidad</legend>
+                    <div className="mt-1 flex flex-col gap-2">
+                      {INTENSITIES.map((i) => (
+                        <label
+                          key={i.value}
+                          className={`flex cursor-pointer items-start gap-3 rounded-[14px] border-[1.5px] p-3 ${intensity === i.value ? "border-ink bg-white" : "border-line bg-white/60"}`}
+                        >
+                          <input
+                            type="radio"
+                            name="intensity"
+                            value={i.value}
+                            checked={intensity === i.value}
+                            onChange={() => setIntensity(i.value)}
+                            className="mt-1 size-4 accent-[var(--ink)]"
+                          />
+                          <span>
+                            <span className="block font-semibold">{i.label}</span>
+                            <span className="block text-[13px] text-muted">{i.help}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                </>
+              )}
             </fieldset>
 
             <p className="mt-3 min-h-5 text-sm" aria-live="polite">
@@ -350,11 +373,11 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
               <button
                 ref={saveButton}
                 type="submit"
-                aria-disabled={pending || preview}
+                aria-disabled={pending || (preview && !logging)}
                 onClick={(e) => pending && e.preventDefault()}
                 className="h-[52px] flex-[2] rounded-2xl bg-btn font-semibold text-btn-text aria-disabled:opacity-60"
               >
-                {pending ? "Guardando…" : isAdd ? "Agregar" : "Guardar"}
+                {pending ? "Guardando…" : logging ? "Seguir" : isAdd ? "Agregar" : "Guardar"}
               </button>
             </div>
             {!isAdd && canRemove(session, today) && (
