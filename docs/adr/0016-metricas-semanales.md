@@ -65,3 +65,11 @@ explique cómo se calcula.
   afecta a otra cuenta. Consecuencia aceptada: posponer en el celular no lo pospone en el computador.
 - La estatura y el peso se guardan, pero **todavía no entran en ningún cálculo visible**, y la app lo dice. La energía
   estimada (`energyKcal`) llega en la fase 3a-6.
+
+## Orden de Inicio (22 dic 2026)
+Decisión del dueño tras la auditoría de pantallas (UX-2): el carrusel deja de ser lo primero. El orden es sesión de hoy,
+por qué cambió el plan (si cambió), días de la semana, carrusel con su frase y, al final, los avisos opcionales
+(progresión y pesaje).
+- **Por qué:** con el carrusel arriba, la sesión y "Lo hice" quedaban fuera de la primera pantalla del iPhone, y a eso se
+  entra cada día. Los avisos empujaban la sesión todavía más abajo.
+- **Costo:** el dibujo del deporte ya no es lo primero que se ve; el color del tema sigue en toda la pantalla.
