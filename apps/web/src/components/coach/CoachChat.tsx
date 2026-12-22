@@ -56,7 +56,7 @@ const ERRORS: Record<CoachError, string> = {
   not_configured: "El coach todavía no está configurado en este servidor. El resto de la app funciona igual.",
   too_long: "La respuesta salió demasiado larga y no la muestro a medias. Prueba con una pregunta más acotada.",
   busy: busyText(),
-  too_big: "La conversación quedó muy larga para el coach gratuito: reintentarla no va a funcionar. Para empezar una nueva, cierra esta pestaña y abre el coach de nuevo.",
+  too_big: "La conversación quedó muy larga para el coach gratuito: reintentarla no va a funcionar. Toca «Nueva conversación» para empezar otra.",
   daily_limit: `Llegaste al máximo de ${COACH.DAILY_LIMIT} mensajes de las últimas 24 horas. El cupo se renueva solo.`,
   no_data: "No pude leer tu semana. Inténtalo de nuevo en un rato.",
   unavailable: "El coach no está disponible por ahora (se acabó el cupo gratuito o falló el servicio). El resto de la app funciona igual.",
@@ -69,6 +69,8 @@ export function CoachChat({ name }: { name: string | null }) {
   const [turns, setTurns] = useState<Turn[]>([]);
   // Guarda contra el doble toque en "Aplicar" (por tarjeta).
   const applying = useRef(new Set<string>());
+  // Al empezar otra, la anterior se puede recuperar hasta que envíes un mensaje (no se guarda en ninguna parte).
+  const [previous, setPrevious] = useState<Turn[] | null>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   // Guarda contra el doble toque (el estado `busy` llega tarde al closure).
@@ -76,6 +78,8 @@ export function CoachChat({ name }: { name: string | null }) {
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const greeting = useRef<HTMLParagraphElement>(null);
+  const startOverButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     try {
@@ -102,7 +106,7 @@ export function CoachChat({ name }: { name: string | null }) {
   }, [turns]);
   // Solo al llegar un mensaje nuevo: aplicar o descartar una tarjeta no debe mover la vista.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
+    if (turns.length) endRef.current?.scrollIntoView({ block: "end" });
   }, [turns.length]);
 
   const send = async (message: string) => {
@@ -111,6 +115,7 @@ export function CoachChat({ name }: { name: string | null }) {
     sending.current = true;
     const next: Turn[] = [...turns, { role: "user", content }];
     setTurns(next);
+    setPrevious(null);
     setText("");
     setError(null);
     setBusy(true);
@@ -156,12 +161,26 @@ export function CoachChat({ name }: { name: string | null }) {
     }
   };
 
+  const startOver = () => {
+    setPrevious(turns);
+    setTurns([]);
+    setError(null);
+    // Al saludo y no al cuadro de texto: así no se abre el teclado sin pedirlo.
+    requestAnimationFrame(() => greeting.current?.focus());
+  };
+  const goBack = () => {
+    if (previous) setTurns(previous);
+    setPrevious(null);
+    requestAnimationFrame(() => startOverButton.current?.focus());
+  };
+  const waiting = busy || turns.some((t) => t.cards?.some((c) => c.state === "applying"));
+
   return (
     <div className="flex flex-1 flex-col">
       <div role="log" aria-live="polite" aria-label="Conversación con el coach" className="flex flex-1 flex-col gap-2.5">
         {turns.length === 0 && (
           <div className="rounded-[18px] border-[1.5px] border-line bg-white px-4 py-3.5">
-            <p className="font-semibold">Hola{name ? `, ${name}` : ""}. Pregúntame por tu semana, tu progreso o por qué te toca cada sesión. Si un día estás fuera o no puedes
+            <p ref={greeting} tabIndex={-1} className="font-semibold outline-none">Hola{name ? `, ${name}` : ""}. Pregúntame por tu semana, tu progreso o por qué te toca cada sesión. Si un día estás fuera o no puedes
               entrenar, cuéntamelo y te propongo el ajuste.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {SUGGESTIONS.map((s) => (
@@ -197,6 +216,21 @@ export function CoachChat({ name }: { name: string | null }) {
         )}
         <div ref={endRef} />
       </div>
+      {turns.length > 0 ? (
+        <button
+          ref={startOverButton}
+          type="button"
+          onClick={startOver}
+          disabled={waiting}
+          className="mt-2 h-11 self-center px-3 text-sm font-semibold underline underline-offset-4 disabled:opacity-60"
+        >
+          Nueva conversación
+        </button>
+      ) : previous ? (
+        <button type="button" onClick={goBack} className="mt-2 h-11 self-center px-3 text-sm font-semibold underline underline-offset-4">
+          Volver a la conversación anterior
+        </button>
+      ) : null}
       {/* Fuera del log: si no, se anunciaría dos veces. */}
       {error && (
         <p role="alert" className="mt-2.5 rounded-[14px] border-[1.5px] border-line bg-white px-3 py-2.5 text-sm">
