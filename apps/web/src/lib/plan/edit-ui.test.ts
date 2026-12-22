@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addGoalText, alternativeLabel, buildEditRequest, canRemove, dayOptions, initialStatus, removeGoalText, statusOptions } from "./edit-ui";
+import { addGoalText, alternativeLabel, buildEditRequest, buildLogStep, canRemove, dayOptions, initialStatus, pickLogged, removeGoalText, statusOptions } from "./edit-ui";
+import type { SessionView } from "./today-model";
 
 // Semana: lunes 7 … domingo 13 de diciembre de 2026. Hoy: miércoles 9.
 const WEEK = "2026-12-07";
@@ -145,5 +146,84 @@ describe("textos honestos sobre la meta", () => {
     expect(removeGoalText({ otherCounts: true, weekTargetDays: 3 })).toBe("Ese día tiene otra sesión, así que sigue contando: tu meta no cambia.");
     expect(removeGoalText({ otherCounts: false, weekTargetDays: 0 })).toBe("Tu meta de esta semana ya está en 0 días.");
     expect(removeGoalText({ otherCounts: false, weekTargetDays: 1 })).toBe("Tu meta de esta semana baja de 1 a 0 días. Tu meta habitual no cambia.");
+  });
+});
+
+describe("buildLogStep — \"La hice\" siempre pasa por el formulario de registro", () => {
+  const base: SessionView = {
+    id: "s1", date: TODAY, sportId: "swimming", sportName: "Natación", doneSportId: "swimming", title: "Natación, 45 min",
+    durationMin: 45, intensity: "moderate", status: "pending", editedByUser: false, why: [], planBLine: null,
+  };
+  const step = (session: SessionView | undefined, extra = {}, sportName = "Natación") => {
+    const s = session ?? base;
+    return buildLogStep({
+      session,
+      values: { date: s.date, sportId: s.sportId, durationMin: s.durationMin, intensity: s.intensity, ...extra },
+      sportName,
+      today: TODAY,
+    });
+  };
+
+  it("hoy, sin más cambios: solo se registra, el plan no se edita", () => {
+    expect(step(base).request).toBeNull();
+    expect(step({ ...base, status: "skipped" }).request).toBeNull();
+  });
+
+  it("los minutos y la intensidad son del registro: no cambian lo planificado", () => {
+    const r = step(base, { durationMin: 60, intensity: "hard" });
+    expect(r.request).toBeNull();
+    expect(r.session).toMatchObject({ durationMin: 60, intensity: "hard" });
+  });
+
+  it("un día pasado que pasa a hecho sí edita el plan (el motor rearma lo que queda)", () => {
+    expect(step({ ...base, date: "2026-12-08" }).request).toEqual({ kind: "update", sessionId: "s1", changes: { status: "done" } });
+  });
+
+  it("corregir una hecha sin cambiar día ni deporte: solo el registro, con lo que ya tenía", () => {
+    const done = { ...base, date: "2026-12-08", status: "done" as const, logged: { durationMin: 50, distanceM: 2000 } };
+    expect(step(done)).toMatchObject({ request: null, session: { logged: { durationMin: 50, distanceM: 2000 } } });
+  });
+
+  it("cambiar el deporte de una hecha conserva el tiempo, no la distancia", () => {
+    const done = { ...base, status: "done" as const, logged: { durationMin: 50, distanceM: 2000 } };
+    const r = step(done, { sportId: "tennis" }, "Tenis");
+    expect(r.request).toEqual({ kind: "update", sessionId: "s1", changes: { sportId: "tennis" } });
+    expect(r.session).toMatchObject({ sportId: "tennis", sportName: "Tenis", doneSportId: "tennis" });
+    expect(r.session.logged).toEqual({ durationMin: 50 });
+  });
+
+  const football: SessionView = {
+    ...base, date: "2026-12-08", sportId: "football", sportName: "Fútbol", doneSportId: "football",
+    alt: { sportId: "running", sportName: "Trote", durationMin: 40 },
+  };
+
+  it("el plan B se ofrece solo si no cambiaste el día ni el deporte", () => {
+    expect(step(football, {}, "Fútbol").session.alt).toBeDefined();
+    expect(step(football, { date: "2026-12-07" }, "Fútbol").session.alt).toBeUndefined();
+    expect(step(football, { sportId: "tennis" }, "Tenis").session.alt).toBeUndefined();
+  });
+
+  it("mover un plan B hecho: la sesión pasa a ser lo que de verdad hiciste, con su registro", () => {
+    const logged = { sportId: "running", durationMin: 38, distanceM: 6000 };
+    const r = step({ ...football, status: "done", doneSportId: "running", logged }, { date: "2026-12-07" }, "Fútbol");
+    expect(r.request).toEqual({ kind: "update", sessionId: "s1", changes: { date: "2026-12-07", sportId: "running" } });
+    expect(r.session).toMatchObject({ sportId: "running", sportName: "Trote", doneSportId: "running", logged });
+  });
+
+  it("registrar una sesión que no estaba: se agrega ese día", () => {
+    const r = step(undefined, { date: "2026-12-08" });
+    expect(r.session).toMatchObject({ id: "", date: "2026-12-08", sportId: "swimming" });
+    expect(r.request).toMatchObject({ kind: "add", session: { date: "2026-12-08", sportId: "swimming" } });
+  });
+});
+
+describe("pickLogged", () => {
+  it("con dos sesiones iguales el mismo día, elige la que no tenía registro", () => {
+    expect(pickLogged([{ id: "a", logIds: ["l1"] }, { id: "b", logIds: ["l2"] }], ["l1"])).toBe("b");
+  });
+  it("sin candidatas o con dudas, null: nunca se pisa otro registro", () => {
+    expect(pickLogged([], [])).toBeNull();
+    expect(pickLogged([{ id: "a", logIds: ["l1"] }], ["l1"])).toBeNull();
+    expect(pickLogged([{ id: "a", logIds: [] }, { id: "b", logIds: ["l2"] }], [])).toBeNull();
   });
 });

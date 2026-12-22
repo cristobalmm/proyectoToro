@@ -9,6 +9,7 @@ import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel } from "@/lib/plan/day-adjust";
 import { loggedSummary } from "@/lib/plan/log-input";
 import { intensityInfo } from "@/lib/plan/intensity";
+import type { LogStep } from "@/lib/plan/edit-ui";
 import { applyStatus } from "@/lib/plan/apply-status";
 import { DaySheet } from "./DaySheet";
 import { MetricCarousel } from "./MetricCarousel";
@@ -155,6 +156,17 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
     });
     if (message) setFlash(message);
   }, []);
+  // "La hice" desde editar o agregar: el mismo formulario de registro, con el cambio al plan si lo hay (ADR 0027).
+  // Guarda una copia de la sesión: al guardar, el plan nuevo trae otros ids.
+  const [logStep, setLogStep] = useState<(LogStep & { fromDay: string; planId: string | null }) | null>(null);
+  const closeLogStep = useCallback((message?: string) => {
+    setLogStep((cur) => {
+      if (cur) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${cur.fromDay}"]`)?.focus());
+      return null;
+    });
+    if (message) setFlash(message);
+  }, []);
+  const cancelLogStep = useCallback(() => closeLogStep(), [closeLogStep]);
   // Al cerrar la hoja, el foco vuelve al día que se tocó (la hoja se desmonta).
   const closeSheet = useCallback(() => {
     setOpenDay((date) => {
@@ -435,6 +447,38 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           weekTargetDays={m.weekTargetDays}
           preview={Boolean(preview)}
           onClose={closeEditing}
+          onLog={(step) => {
+            // El plan que ves queda fijo: reintentar sobre uno más nuevo podría agregar la sesión dos veces.
+            setLogStep({ ...step, planId: m.planId, fromDay: editing.fromDay });
+            setEditing(null);
+          }}
+        />
+      )}
+      {logStep && (
+        <LogSheet
+          key={`step-${logStep.session.id}`}
+          session={logStep.session}
+          sportName={logStep.session.sportName}
+          dateLabel={logStep.session.date === m.today ? undefined : longDateEs(logStep.session.date)}
+          edit={logStep.request ? { request: logStep.request, planId: logStep.planId } : undefined}
+          routeSuggestions={model.routeSuggestions}
+          gymSuggestions={model.gymSuggestions}
+          gymEnabled={model.gymEnabled}
+          preview={Boolean(preview)}
+          onPreviewSave={(logged) => {
+            const { session, request } = logStep;
+            if (!request && session.date === m.today) setLocalModel((cur) => applyStatus(cur, { id: session.id, status: "done", logged }));
+            else setFlash("Vista previa: no se guarda.");
+          }}
+          onClose={cancelLogStep}
+          onSaved={(result) => {
+            const notices = (result.notices ?? []).join(" ");
+            if (result.partial) return closeLogStep([result.partial, notices].filter(Boolean).join(" "));
+            if (notices) setFlash(notices);
+            const { fromDay, session } = logStep;
+            setLogStep(null);
+            setCardFor({ id: result.sessionId ?? session.id, justSaved: true, focus: `[data-day="${fromDay}"]` });
+          }}
         />
       )}
       <BottomNav />

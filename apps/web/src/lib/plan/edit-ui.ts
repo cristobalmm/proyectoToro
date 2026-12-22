@@ -2,6 +2,7 @@
 // Las mismas reglas las aplica el core (applyPlanEdit) en el servidor: esto solo evita ofrecer lo imposible.
 import { datesOfWeek, type PlannedSession, type SessionChanges } from "@coach/core";
 import { weekdayNameEs } from "./dates";
+import type { SessionView } from "./today-model";
 
 /**
  * Días a los que se puede mover una sesión: no se cruza "hoy" (lo pasado sigue en el pasado). Una sesión de hoy
@@ -58,6 +59,76 @@ export function buildEditRequest(input: {
   if (status !== session.status) changes.status = status;
   if (Object.keys(changes).length === 0) return { ok: false, error: "no_changes" };
   return { ok: true, request: { kind: "update", sessionId: session.id, changes } };
+}
+
+export type LogStep = {
+  /** La sesión tal como la muestra el formulario de registro (id vacío si todavía no existe). */
+  session: SessionView;
+  /** Lo que hay que cambiar en el plan junto con el registro; null si basta con registrar. */
+  request: BuiltRequest | null;
+};
+
+/**
+ * "La hice" siempre pasa por el formulario de registro (ADR 0027). Aquí se arma ese paso: lo que muestra y qué cambia
+ * en el plan. Los minutos y la intensidad que anotas son del registro: no cambian lo planificado.
+ */
+export function buildLogStep(input: {
+  session?: SessionView;
+  values: Pick<EditFormValues, "date" | "sportId" | "durationMin" | "intensity">;
+  sportName: string;
+  today: string;
+}): LogStep {
+  const { session, values: v, sportName, today } = input;
+  if (!session) {
+    const { date, sportId, durationMin, intensity } = v;
+    return {
+      session: {
+        id: "", date, sportId, sportName, durationMin, intensity, doneSportId: sportId, status: "pending",
+        title: `${sportName}, ${durationMin} min`, editedByUser: true, why: [], planBLine: null,
+      },
+      request: { kind: "add", session: { date, sportId, durationMin, intensity } },
+    };
+  }
+  const moved = v.date !== session.date;
+  // Al cambiar de día, el plan B se recalcula y puede desaparecer: si lo que hiciste fue el plan B, ese pasa a ser el
+  // deporte de la sesión (es lo que de verdad hiciste).
+  const didAlt = moved && v.sportId === session.sportId && session.status === "done" && session.doneSportId === session.alt?.sportId;
+  const sportId = didAlt ? session.alt!.sportId : v.sportId;
+  const newSport = sportId !== session.sportId;
+
+  const { alt, logged, ...rest } = session;
+  const keepAlt = !moved && !newSport;
+  // Con otro deporte, la distancia o los ejercicios de antes ya no corresponden; el tiempo sí.
+  const keepLog = keepAlt || sportId === session.doneSportId;
+  const shownLog = keepLog ? logged : logged && { durationMin: logged.durationMin };
+  const changes: SessionChanges = {
+    ...(moved ? { date: v.date } : {}),
+    ...(newSport ? { sportId } : {}),
+    ...(session.status !== "done" ? { status: "done" as const } : {}),
+  };
+  // Hoy, sin más cambios, basta con registrar (igual que "Lo hice" en la tarjeta). Un día pasado que pasa a hecho sí
+  // edita el plan: cambian los hechos y el motor rearma lo que queda (ADR 0018 §1).
+  const planChanges = moved || newSport || (session.date < today && session.status !== "done");
+  return {
+    session: {
+      ...rest,
+      date: v.date,
+      sportId,
+      sportName: didAlt ? alt!.sportName : sportName,
+      doneSportId: newSport ? sportId : session.doneSportId,
+      durationMin: v.durationMin,
+      intensity: v.intensity,
+      ...(keepAlt && alt ? { alt } : {}),
+      ...(shownLog ? { logged: shownLog } : {}),
+    },
+    request: planChanges ? { kind: "update", sessionId: session.id, changes } : null,
+  };
+}
+
+/** De las sesiones candidatas, la única que no tenía ya su registro (`others`); si no hay o hay duda, null. */
+export function pickLogged(candidates: { id: string; logIds: string[] }[], others: string[]): string | null {
+  const mine = candidates.filter((c) => !c.logIds.some((l) => others.includes(l)));
+  return mine.length === 1 ? mine[0]!.id : null;
 }
 
 const daysText = (n: number) => (n === 1 ? "1 día" : `${n} días`);
