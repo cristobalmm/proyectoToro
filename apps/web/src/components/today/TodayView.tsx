@@ -11,13 +11,14 @@ import { loggedSummary } from "@/lib/plan/log-input";
 import { intensityInfo } from "@/lib/plan/intensity";
 import type { LogStep } from "@/lib/plan/edit-ui";
 import { applyStatus } from "@/lib/plan/apply-status";
+import { CouldNotSheet } from "./CouldNotSheet";
 import { DaySheet } from "./DaySheet";
 import { MetricCarousel } from "./MetricCarousel";
 import { LogSheet } from "./LogSheet";
 import { PostSessionSheet } from "./PostSessionSheet";
 import { SessionDetailSheet } from "./SessionDetailSheet";
 import { SessionSheet } from "./SessionSheet";
-import { consistencyNow, honestText, type DayStatus, type SessionView, type TodayModel } from "@/lib/plan/today-model";
+import { canRelocateToday, consistencyNow, honestText, type DayStatus, type SessionView, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
 import { themeInfo } from "@/lib/sport-theme";
 
@@ -128,6 +129,10 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
     });
   }, []);
 
+  // "No pude": elegir entre otro día o dejarla como no hecha (UX-2).
+  const [couldNot, setCouldNot] = useState<string | null>(null);
+  const couldNotSession = m.todaySessions.find((s) => s.id === couldNot && s.status === "pending");
+
   const [openDay, setOpenDay] = useState<string | null>(null);
   // Con plan, todos los días se pueden tocar: desde hoy para ajustarlos, los pasados para corregir lo registrado.
   const canOpen = (d: { editable: boolean }) => d.editable || m.planId !== null;
@@ -234,7 +239,15 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                   </button>
                   <button
                     type="button"
-                    onClick={() => change(s.id, "skipped")}
+                    data-couldnot={s.id}
+                    aria-haspopup={canRelocateToday(m) ? "dialog" : undefined}
+                    // Sin otro día posible esta semana no hay nada que elegir: queda como no hecha.
+                    onClick={() => {
+                      setFlash(null);
+                      setError(null);
+                      if (canRelocateToday(m)) setCouldNot(s.id);
+                      else change(s.id, "skipped");
+                    }}
                     className="h-12 flex-1 rounded-[14px] border-[1.5px] border-btn-2 text-base font-semibold text-white transition-transform active:scale-[0.97]"
                   >
                     No pude
@@ -367,6 +380,27 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             setLogging(null);
             // Al cerrar la tarjeta, el foco vuelve a "Ver resumen" de esa sesión (o a su botón de registro).
             setCardFor({ id, justSaved: true, focus: `[data-card="${id}"], [data-log="${id}"]` });
+          }}
+        />
+      )}
+      {couldNotSession && (
+        <CouldNotSheet
+          key={couldNotSession.id}
+          session={couldNotSession}
+          planId={m.planId}
+          onSkip={() => {
+            const { id, date } = couldNotSession;
+            setCouldNot(null);
+            change(id, "skipped");
+            requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${date}"]`)?.focus());
+          }}
+          onClose={(message) => {
+            const { id, date } = couldNotSession;
+            setCouldNot(null);
+            if (message) setFlash(message);
+            // Al mover, la sesión ya no está hoy: el foco va al día, que siempre está.
+            const selector = message ? `[data-day="${date}"]` : `[data-couldnot="${id}"]`;
+            requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(selector)?.focus());
           }}
         />
       )}

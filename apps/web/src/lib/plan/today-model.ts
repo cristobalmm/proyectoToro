@@ -350,6 +350,18 @@ export function consistencyNow(m: TodayModel): LiveConsistency {
   });
 }
 
+/** ¿La meta de esta semana ya se cumplió o todavía se alcanza con lo planificado? */
+export function weekWithinReach(m: TodayModel): boolean {
+  const now = consistencyNow(m);
+  // Meta 0 (quitaste todos los días de esta semana): no hay nada que alcanzar.
+  return now.targetDays === 0 || consistencyOutlook(now.activeDays, now.targetDays, now.remainingDays).reachable;
+}
+
+/** ¿"No pude" puede ofrecer otro día? Hace falta un plan guardado y que quede algún día en la semana. */
+export function canRelocateToday(m: TodayModel): boolean {
+  return m.planId !== null && !m.isLastDay;
+}
+
 const days = (k: number) => (k === 1 ? "1 día" : `${k} días`);
 
 /**
