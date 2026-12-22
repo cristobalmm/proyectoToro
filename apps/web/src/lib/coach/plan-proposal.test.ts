@@ -53,11 +53,11 @@ describe("proposePlanChange", () => {
   });
 
   it("si el motor reacomoda la semana, la tarjeta lo dice; los avisos van tal cual", async () => {
-    const { w } = stub(save(`${REARRANGED_ON_EDIT} Tu meta de esta semana: 2 días.`, ["Ojo: el sábado tienes poco tiempo."]));
+    const { w } = stub(save(`${REARRANGED_ON_EDIT}: viernes, descanso (antes, tenis); sábado, tenis (antes, descanso). Tu meta de esta semana: 2 días.`, ["Ojo: el sábado tienes poco tiempo."]));
     const p = (await proposePlanChange({ action: "remove", date: "2026-12-18", sport: "tenis", mode: "relocate" }, w)).proposal as PlanChangeProposal;
     expect(p.title).toBe("Viernes 18 de diciembre: quitar tenis");
     expect(p.detail).toBe(
-      "El motor la pasa a otro día de esta semana. Al aplicarlo, el motor reacomoda lo que queda de la semana desde hoy. Tu meta de esta semana: 2 días. Ojo: el sábado tienes poco tiempo.",
+      "El motor la pasa a otro día de esta semana. Al aplicarlo, el motor reacomoda lo que queda de la semana: viernes, descanso (antes, tenis); sábado, tenis (antes, descanso). Tu meta de esta semana: 2 días. Ojo: el sábado tienes poco tiempo.",
     );
   });
 

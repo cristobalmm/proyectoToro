@@ -4,8 +4,8 @@
 /** El plan cambió entre que se mostró y se guardó. */
 export const STALE = "Tu plan cambió mientras lo editabas. Cierra y revisa tu plan actualizado.";
 
-/** Primera oración de un plan que reacomodó lo del motor al editar (la que muestra Hoy). */
-export const REARRANGED_ON_EDIT = "Editaste tu semana y reacomodé lo que queda desde hoy.";
+/** Cómo empieza la nota de un plan que reacomodó lo del motor al editar (la muestra Hoy); sigue qué cambió. */
+export const REARRANGED_ON_EDIT = "Editaste tu semana y reacomodé lo que queda";
 
 /** Pediste otro día y el motor no encontró ninguno: no se guarda nada (si no, la sesión desaparecería). */
 export const NO_OTHER_DAY = "El motor no encontró otro día para esta sesión esta semana, así que no cambié nada.";

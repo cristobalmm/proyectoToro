@@ -173,10 +173,13 @@ export async function proposePlanChange(
   const rationale = r.rpc.rationale;
   // La primera oración es "Editaste tu semana." o la de reacomodar: lo demás (la meta, si faltan días) va tal cual.
   const cut = rationale.indexOf(". ");
+  const first = cut === -1 ? rationale : rationale.slice(0, cut + 1);
   const rest = cut === -1 ? "" : rationale.slice(cut + 2);
   const detail = [
     what,
-    rationale.startsWith(REARRANGED_ON_EDIT) ? "Al aplicarlo, el motor reacomoda lo que queda de la semana desde hoy." : null,
+    rationale.startsWith(REARRANGED_ON_EDIT)
+      ? `Al aplicarlo, el motor reacomoda lo que queda de la semana${first.slice(REARRANGED_ON_EDIT.length)}`
+      : null,
     rest,
     ...r.notices,
   ]

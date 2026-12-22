@@ -168,6 +168,26 @@ describe("planEdit — días pasados y registros", () => {
     expect(futureDays.size).toBe(1);
   });
 
+  it("registrar un día pasado: la nota dice qué día cambió y a qué, sin repetir lo que registraste", () => {
+    const names = { swimming: "Natación", tennis: "Tenis" };
+    const r = save(planEdit(state({ sportNames: names }), { kind: "add", session: { date: D(1), sportId: "tennis", durationMin: 60, intensity: "moderate" } }, [], PLAN));
+    const [note] = r.rpc.rationale.split(". ");
+    expect(note).toMatch(new RegExp(`^${REARRANGED_ON_EDIT}: `));
+    expect(note).toMatch(/descanso \(antes, natación\)/);
+    expect(note).not.toMatch(/martes|hoy/);
+  });
+
+  it("si al rearmar todo queda igual, no dice que reacomodó", () => {
+    const base = state();
+    const first = save(planEdit(base, { kind: "add", session: { date: D(1), sportId: "tennis", durationMin: 60, intensity: "moderate" } }, [], PLAN));
+    const stored = first.rpc.sessions.map((x, i) => ({ ...x, sourceId: id(i + 10) })) as StoredSession[];
+    const past = stored.find((x) => x.date === D(1))!;
+    const logs = [...base.logs.map((l) => ({ ...l, plannedSessionId: stored.find((x) => x.date === D(0))!.sourceId })), { date: D(1), sportId: "tennis", durationMin: 60, source: "manual" as const, plannedSessionId: past.sourceId, tap: true }];
+    // Corregir los minutos de lo ya registrado no cambia lo que queda.
+    const again = save(planEdit(state({ currentSessions: stored, logs }), { kind: "update", sessionId: past.sourceId, changes: { durationMin: 55 } }, [], PLAN));
+    expect(again.rpc.rationale).toMatch(/^Editaste tu semana\. /);
+  });
+
   it("una hecha que no cambió no toca su registro", () => {
     const r = save(planEdit(state(), { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
     expect(r.rpc.sessions[0]).not.toHaveProperty("log");
@@ -278,7 +298,9 @@ describe("notas del plan en Hoy", () => {
     expect(showsPlanNote("daily_adapt", "Reacomodé…")).toBe(true);
     expect(showsPlanNote("calendar_changed", `${releasedNote(1)} Plan…`)).toBe(true);
     expect(showsPlanNote("daily_adapt", `${releasedNote(2)} Plan…`)).toBe(true);
-    expect(showsPlanNote("user_edit", `${REARRANGED_ON_EDIT} Tu meta…`)).toBe(true);
+    expect(showsPlanNote("user_edit", `${REARRANGED_ON_EDIT}: viernes, tenis (antes, natación). Tu meta…`)).toBe(true);
+    // Las notas guardadas antes de decir qué cambió se siguen mostrando.
+    expect(showsPlanNote("user_edit", "Editaste tu semana y reacomodé lo que queda desde hoy. Tu meta…")).toBe(true);
   });
 
   it("lo que pediste tal cual no necesita nota", () => {
