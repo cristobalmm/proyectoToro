@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { saveDayAdjustment, type DayAdjustState } from "@/app/actions/day-adjust";
 import { CHOICES, FACILITIES, FACILITY_LABEL, type DayAdjustment, type DayChoice, type Facility } from "@/lib/plan/day-adjust";
 import { loggedSummary } from "@/lib/plan/log-input";
@@ -66,6 +67,16 @@ export function DaySheet({
   const [facilities, setFacilities] = useState<Facility[]>(day.adjustment?.facilities ?? []);
   // La víspera parte marcada, salvo que el ajuste guardado ya sea "Carga normal" sin ella.
   const [prevDay, setPrevDay] = useState(day.adjustment?.choice === "light" ? day.adjustment.includePrevDay : true);
+
+  // El ajuste casi nunca hace falta (UX-2): parte plegado para ver primero tus sesiones, salvo que ese día ya tenga uno.
+  const [adjusting, setAdjusting] = useState((day.adjustment?.choice ?? "none") !== "none" || Boolean(day.derivedFromLabel));
+  const adjustTitle = useRef<HTMLHeadingElement>(null);
+  const openAdjust = () => {
+    // El botón desaparece: el foco (y la vista) pasan al título de lo que se abrió.
+    flushSync(() => setAdjusting(true));
+    adjustTitle.current?.focus({ preventScroll: true });
+    adjustTitle.current?.scrollIntoView({ block: "start" });
+  };
 
   useEffect(() => {
     if (!ref.current?.open) ref.current?.showModal();
@@ -161,17 +172,32 @@ export function DaySheet({
           )}
         </section>
 
-        {!day.editable ? (
-          <button
-            type="button"
-            onClick={close}
-            className="mt-5 h-[52px] w-full rounded-2xl border-[1.5px] border-line font-semibold"
-          >
-            Cerrar
-          </button>
+        {!day.editable || !adjusting ? (
+          <>
+            {day.editable && (
+              <button
+                type="button"
+                onClick={openAdjust}
+                className="mt-5 flex min-h-12 w-full items-center justify-between gap-3 border-t border-line pt-4 text-left"
+              >
+                <span>
+                  <span className="block font-semibold">Ajustar este día</span>
+                  <span className="block text-[13px] text-muted">Si estás fuera, no puedes entrenar o tienes otra carga.</span>
+                </span>
+                <span aria-hidden="true" className="text-xl">
+                  ›
+                </span>
+              </button>
+            )}
+            <button type="button" onClick={close} className="mt-5 h-[52px] w-full rounded-2xl border-[1.5px] border-line font-semibold">
+              Cerrar
+            </button>
+          </>
         ) : (
       <form action={action} onSubmit={submitKeeping(action, pending)} aria-busy={pending} className="mt-5 border-t border-line pt-4">
-        <h3 className="text-sm font-semibold text-muted">Ajuste del día</h3>
+        <h3 ref={adjustTitle} tabIndex={-1} className="text-sm font-semibold text-muted outline-none">
+          Ajuste del día
+        </h3>
         <p id="day-sheet-desc" className="mt-1 text-sm text-muted">
           Tu ajuste manda sobre lo que diga el calendario.
           {day.derivedFromLabel && ` Este día ya tiene “Carga normal” por tu ajuste del ${day.derivedFromLabel}; lo que elijas aquí manda.`}
