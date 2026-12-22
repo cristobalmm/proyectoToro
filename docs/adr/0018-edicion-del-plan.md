@@ -83,6 +83,15 @@ Decisiones del dueño (9 dic 2026): opción 1 para las exigentes, A y B recomend
   Límite conocido: la meta de una semana pasada se reconstruye con la meta del perfil de hoy más el ajuste que
   tuvo esa semana; si cambiaste tu meta habitual después, esa semana se mide con la meta nueva.
 
+- **"No pude" ofrece otro día** (UX-2, 22 dic 2026). En Inicio, "No pude" pregunta si poner la sesión otro día (es la
+  misma edición "Reubícala") o dejarla como no hecha (como antes: el motor revisa la semana al día siguiente). El
+  último día de la semana no hay a dónde moverla, así que se marca directo.
+- **Reubicar nunca pierde la sesión en silencio**: si después de rearmar quedan menos sesiones pendientes que antes,
+  no se guarda nada y se dice por qué: no hay otro día con lugar (`NO_OTHER_DAY`) o la meta queda cubierta sin ella
+  (`GOAL_COVERED`; el motor completa días de meta, no agrega extras). Cuando sí se guarda, un aviso nombra los días que quedan pendientes,
+  porque el motor puede haber movido también otras sesiones suyas.
+- Con la meta de la semana ya fuera de alcance, Inicio no muestra la sugerencia de subir los días (la de minutos sí).
+
 ### 5. Alternativa a cada advertencia
 `alternativeFor(warning, sessions, ctx, index)` propone un cambio a la sesión editada que elimina esa advertencia sin
 crear otra en esa sesión: exigente → moderada (`hard_back_to_back`, `no_hard_day`), duración → el tope

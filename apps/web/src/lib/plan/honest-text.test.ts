@@ -1,7 +1,7 @@
 import type { SessionLog } from "@coach/core";
 import { describe, expect, it } from "vitest";
 import { applyStatus } from "./apply-status";
-import { buildTodayModel, consistencyNow, honestText, type PlanSessionRow } from "./today-model";
+import { buildTodayModel, canRelocateToday, consistencyNow, honestText, weekWithinReach, type PlanSessionRow } from "./today-model";
 
 const WEEK = "2026-12-07";
 const TODAY = "2026-12-09"; // miércoles
@@ -29,6 +29,21 @@ describe("texto honesto de constancia", () => {
   it("no alcanzable: lo dice sin rodeos", () => {
     const m = model([row("t", TODAY, "pending")], [], 4);
     expect(honestText(m)).toBe("Llevas 0 de 4 días. Aunque cumplas todo lo planificado, llegas a 1 día: esta semana te faltarían 3 días.");
+  });
+
+  it("semana al alcance: no se ofrece subir la meta cuando esta ya no se cumple", () => {
+    const m = model([row("a", "2026-12-07", "done"), row("t", TODAY, "pending"), row("f", "2026-12-11", "pending")], [log("2026-12-07")]);
+    expect(weekWithinReach(m)).toBe(true);
+    expect(weekWithinReach(applyStatus(m, { id: "t", status: "skipped" }))).toBe(false);
+    expect(weekWithinReach(applyStatus(m, { id: "t", status: "done" }))).toBe(true);
+  });
+
+  it("'No pude' ofrece otro día solo si hay plan y quedan días en la semana", () => {
+    const base = { weekStart: WEEK, logs: [], history: [], sportNames: {}, targetDays: 3 };
+    const on = (today: string, planId: string | null) => buildTodayModel({ ...base, today, planId, sessions: [row("t", today, "pending")] });
+    expect(canRelocateToday(on(TODAY, "p"))).toBe(true);
+    expect(canRelocateToday(on(TODAY, null))).toBe(false);
+    expect(canRelocateToday(on("2026-12-13", "p"))).toBe(false);
   });
 
   it("cumplida y extra", () => {

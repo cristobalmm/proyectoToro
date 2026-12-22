@@ -41,7 +41,7 @@ import { gymWeekBySession } from "@/lib/plan/gym-input";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { parseLastProgression, progressionView } from "@/lib/plan/progression-text";
 import { parseReasons } from "@/lib/plan/reason-text";
-import { buildTodayModel, type PlanSessionRow } from "@/lib/plan/today-model";
+import { buildTodayModel, weekWithinReach, type PlanSessionRow } from "@/lib/plan/today-model";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -421,7 +421,10 @@ export default async function Home({ searchParams }: Props) {
         recentMaxMin: recentMaxBySport(history, addDays(today, 1)),
         last: parseLastProgression(progressionRes.data?.last_progression),
       });
-  const progressionCard = suggestion ? (
+  // Con la semana ya fuera de alcance no se ofrece subir los días de la meta: contradice la frase de la semana.
+  const raisesDays = suggestion?.direction === "up" && suggestion.change === "days";
+  const showSuggestion = suggestion && (!raisesDays || weekWithinReach(model));
+  const progressionCard = showSuggestion ? (
     <ProgressionCard suggestion={suggestion} view={progressionView(suggestion, (id) => sportNames[id] ?? id)} weekStart={weekStart} />
   ) : null;
 

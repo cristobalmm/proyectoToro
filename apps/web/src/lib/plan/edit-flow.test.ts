@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, datesOfWeek } from "@coach/core";
-import { keptOnReplan, planEdit, pruneNeighborReasons, REARRANGED_ON_EDIT, releasedNote, showsPlanNote, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
+import { GOAL_COVERED, keptOnReplan, NO_OTHER_DAY, pendingDaysNotice, planEdit, pruneNeighborReasons, REARRANGED_ON_EDIT, releasedNote, showsPlanNote, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
 
 // Semana: lunes 7 … domingo 13 de diciembre de 2026. Hoy: miércoles 9.
 const MON = "2026-12-07";
@@ -98,6 +98,39 @@ describe("planEdit — guardar", () => {
     // "Reubícala" de verdad: ninguna sesión pendiente queda el domingo que quitaste.
     expect(r.rpc.sessions.filter((x) => x.status === "pending").map((x) => x.date)).not.toContain(D(6));
     expect(r.rpc.rationale).toMatch(/reacomodé/);
+  });
+
+  it("'reubícala' dice qué días quedan con sesión", () => {
+    const r = save(planEdit(state(), { kind: "remove", sessionId: id(3), mode: "relocate" }, [], PLAN));
+    const dates = r.rpc.sessions.filter((x) => x.status === "pending").map((x) => x.date).sort();
+    expect(r.notices).toContain(pendingDaysNotice(dates));
+  });
+
+  it("'reubícala' la sesión de hoy (No pude): sale de hoy y no se pierde", () => {
+    const st = state({ currentSessions: [s(1, D(0), { status: "done" }), s(2, TODAY), s(3, D(6))] });
+    const r = save(planEdit(st, { kind: "remove", sessionId: id(2), mode: "relocate" }, [], PLAN));
+    const pending = r.rpc.sessions.filter((x) => x.status === "pending");
+    expect(pending).toHaveLength(2);
+    expect(pending.map((x) => x.date)).not.toContain(TODAY);
+  });
+
+  it("'reubícala' sin otro día posible no guarda nada: la sesión no desaparece en silencio", () => {
+    const st = state({
+      currentSessions: [s(1, D(0), { status: "done" }), s(2, TODAY), s(3, D(6))],
+      calendar: { availableDates: [D(0), TODAY, D(6)] },
+    });
+    expect(planEdit(st, { kind: "remove", sessionId: id(2), mode: "relocate" }, [], PLAN)).toEqual({ kind: "error", message: NO_OTHER_DAY });
+  });
+
+  it("'reubícala' si hoy ya cuenta con otro entrenamiento: dice que la meta está cubierta, no que faltan días", () => {
+    const st = state({ currentSessions: [s(1, D(0), { status: "done" }), s(2, TODAY), s(4, TODAY, { status: "done" }), s(3, D(6))] });
+    expect(planEdit(st, { kind: "remove", sessionId: id(2), mode: "relocate" }, [], PLAN)).toEqual({ kind: "error", message: GOAL_COVERED });
+  });
+
+  it("los días pendientes se nombran una vez, en orden y en español", () => {
+    expect(pendingDaysNotice([D(6), D(3), D(5), D(3)])).toBe("Con este cambio, te quedan sesiones el jueves, sábado y domingo.");
+    expect(pendingDaysNotice([D(3)])).toBe("Con este cambio, te queda una sesión el jueves.");
+    expect(pendingDaysNotice([D(3), D(3)])).toBe("Con este cambio, te quedan sesiones el jueves.");
   });
 
   it("un ajuste guardado ya en el máximo no sube más (meta 7)", () => {

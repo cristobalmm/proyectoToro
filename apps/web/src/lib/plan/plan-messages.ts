@@ -6,3 +6,10 @@ export const STALE = "Tu plan cambió mientras lo editabas. Cierra y revisa tu p
 
 /** Primera oración de un plan que reacomodó lo del motor al editar (la que muestra Hoy). */
 export const REARRANGED_ON_EDIT = "Editaste tu semana y reacomodé lo que queda desde hoy.";
+
+/** Pediste otro día y el motor no encontró ninguno: no se guarda nada (si no, la sesión desaparecería). */
+export const NO_OTHER_DAY = "El motor no encontró otro día para esta sesión esta semana, así que no cambié nada.";
+
+/** Pediste otro día, pero la meta se cumple sin esta sesión: el motor completa días de meta, no agrega extras. */
+export const GOAL_COVERED =
+  "Tu meta de esta semana queda cubierta sin esta sesión, así que el motor no agrega otro día y no cambié nada. Si la quieres hacer igual, elige tú el día en Editar.";

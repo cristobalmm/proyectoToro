@@ -3,7 +3,7 @@ import type { CoachSession } from "./find-session";
 import { describeChanges, proposePlanChange, type PlanEvaluation } from "./plan-proposal";
 import type { PlanChangeProposal } from "./proposals";
 import type { EditFlowResult } from "@/lib/plan/edit-flow";
-import { REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
+import { NO_OTHER_DAY, REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
 import type { EditRequest } from "@/lib/plan/edit-request";
 
 // Miércoles 16 de diciembre de 2026 (semana del 14 al 20).
@@ -61,12 +61,11 @@ describe("proposePlanChange", () => {
     );
   });
 
-  it("reubicar cuando no cabe: no promete otro día", async () => {
-    const { w } = stub(save(`${REARRANGED_ON_EDIT} Tu meta de esta semana: 3 días. Con los horarios que quedan esta semana no cabe 1 día de tu meta.`));
-    const p = (await proposePlanChange({ action: "remove", date: "2026-12-18", sport: "tenis", mode: "relocate" }, w)).proposal as PlanChangeProposal;
-    expect(p.detail).toMatch(/^Sale de ese día\./);
-    expect(p.detail).toContain("no cabe 1 día");
-    expect(p.detail).not.toContain("la pasa a otro día");
+  it("reubicar cuando no hay otro día: sin tarjeta, y el motivo va tal cual", async () => {
+    const { w } = stub({ kind: "error", message: NO_OTHER_DAY });
+    const r = await proposePlanChange({ action: "remove", date: "2026-12-18", sport: "tenis", mode: "relocate" }, w);
+    expect(r.proposal).toBeUndefined();
+    expect(JSON.stringify(r.forModel)).toContain(NO_OTHER_DAY);
   });
 
   it("pedir la intensidad que ya tiene no es un cambio", async () => {

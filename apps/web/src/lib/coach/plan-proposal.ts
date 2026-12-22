@@ -156,13 +156,8 @@ export async function proposePlanChange(
     what = `${v.session.durationMin} min · ${INTENSITY[v.session.intensity]}. ${past ? "Queda como hecha." : "Es una sesión extra."}`;
   } else if (v.kind === "remove") {
     title = `${dayLabel(original!.date, today)}: quitar ${name(original!.sport_id).toLowerCase()}`;
-    // "Reubícala": el resultado ya dice si cupo (el rationale lo cuenta si faltan días).
-    what =
-      v.mode === "fewer"
-        ? "Esta semana entrenas un día menos."
-        : /no cabe/.test(r.rpc.rationale)
-          ? "Sale de ese día."
-          : "El motor la pasa a otro día de esta semana.";
+    // "Reubícala" sin otro día posible no llega aquí: planEdit la rechaza (NO_OTHER_DAY o GOAL_COVERED).
+    what = v.mode === "fewer" ? "Esta semana entrenas un día menos." : "El motor la pasa a otro día de esta semana.";
   } else {
     title = `${dayLabel(original!.date, today)}: cambiar ${name(original!.sport_id).toLowerCase()}`;
     what = `Queda: ${describe(

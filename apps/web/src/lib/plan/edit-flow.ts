@@ -20,7 +20,8 @@ import {
   type SessionLog,
   type SportId,
 } from "@coach/core";
-import { REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
+import { weekdayNameEs } from "@/lib/plan/dates";
+import { GOAL_COVERED, NO_OTHER_DAY, REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
 import { editErrorMessage, logDirective, needsRegenerate, type EditRequest, type LogDirective } from "@/lib/plan/edit-request";
 
 /** Sesión del plan vigente, con el id de su fila (para re-enlazar sus registros en la versión nueva). */
@@ -46,7 +47,7 @@ export type EditFlowState = {
   prevWeekSessions: PlannedSession[];
 };
 
-export { REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
+export { GOAL_COVERED, NO_OTHER_DAY, REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
 
 export type EditWarning = { rule: string; message: string; alternative: SessionChanges | null };
 export type SessionPayload = {
@@ -233,6 +234,12 @@ export function planEdit(
   if (check.blocks.length > 0) return fail(check.blocks.map((b) => b.message).join(" "));
   if (result.foreign) return fail(NOT_YOURS);
   const notices = check.notices.map((n) => n.message);
+  if (req.kind === "remove" && req.mode === "relocate") {
+    const pending = (list: PlannedSession[]) => list.filter((s) => s.status === "pending" && s.date >= w.today);
+    const left = pending(sessions);
+    if (left.length < pending(current).length) return fail(shortBy > 0 ? NO_OTHER_DAY : GOAL_COVERED);
+    notices.push(pendingDaysNotice(left.map((s) => s.date)));
+  }
   if (needs.some((x) => !acceptedRules.includes(x.rule))) {
     return {
       kind: "confirm",
@@ -282,6 +289,14 @@ export function planEdit(
       acceptedRules: [...new Set(needs.map((x) => x.rule))],
     },
   };
+}
+
+/** En qué días quedó lo pendiente después de reubicar (el motor puede mover también otras sesiones suyas). */
+export function pendingDaysNotice(dates: string[]): string {
+  const names = [...new Set(dates)].sort().map(weekdayNameEs);
+  if (dates.length === 1) return `Con este cambio, te queda una sesión el ${names[0]}.`;
+  const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} y ${names.at(-1)}` : names[0];
+  return `Con este cambio, te quedan sesiones el ${list}.`;
 }
 
 /** Explicación honesta de la versión editada (la primera oración es la que muestra Hoy). */
