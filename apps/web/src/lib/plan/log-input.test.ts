@@ -39,7 +39,7 @@ describe("formato", () => {
     expect(formatPace(160)).toBe("2:40");
     expect(formatPace(59.6)).toBe("1:00");
     expect(loggedSummary({ durationMin: 40, distanceM: 1500 })).toBe("40 min · 1.500 m · 2:40/100 m");
-    expect(loggedSummary({ durationMin: 60, intensity: "hard" })).toBe("60 min · intensidad 3");
+    expect(loggedSummary({ durationMin: 60, intensity: "hard" })).toBe("60 min · intensidad exigente");
     expect(loggedSummary({ durationMin: 45 })).toBe("45 min");
   });
 

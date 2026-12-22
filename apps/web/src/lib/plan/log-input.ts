@@ -13,13 +13,20 @@ import {
   swimPace,
   type Intensity,
 } from "@coach/core";
+import { INTENSITIES, intensityInfo } from "@/lib/plan/intensity";
 
-/** Intensidad 1–3 (como la pide el usuario) ↔ intensidad del motor. */
-export const LEVELS: { value: Intensity; n: 1 | 2 | 3; label: string; help: Record<string, string> }[] = [
-  { value: "easy", n: 1, label: "Suave", help: { tennis: "Peloteo o dobles tranquilos", default: "Cómodo, podrías conversar" } },
-  { value: "moderate", n: 2, label: "Moderado", help: { tennis: "Juego normal, con algo de esfuerzo", default: "Te cuesta un poco conversar" } },
-  { value: "hard", n: 3, label: "Intenso", help: { tennis: "Partido competitivo", default: "Casi no puedes hablar" } },
-];
+/** Intensidad 1–3 al registrar, con los mismos nombres y descripciones que en el plan. */
+const TENNIS_HELP: Record<Intensity, string> = {
+  easy: "Peloteo o dobles tranquilos.",
+  moderate: "Juego normal, con algo de esfuerzo.",
+  hard: "Partido competitivo.",
+};
+export const LEVELS = INTENSITIES.map((i, k) => ({
+  value: i.value,
+  n: k + 1,
+  label: i.label,
+  help: { tennis: TENNIS_HELP[i.value], default: i.help } as Record<string, string>,
+}));
 
 export type LogInput = {
   sportId: string;
@@ -150,7 +157,7 @@ const km = (m: number) => `${(m / 1000).toLocaleString("es-CL", { maximumFractio
 
 /**
  * Resumen de lo registrado: "40 min · 1.500 m · 2:40/100 m", "30 min · 5 km · 6:00/km",
- * "180 min · 10,5 km · 600 m de desnivel" o "60 min · intensidad 3". Sin deporte, una distancia es de natación.
+ * "180 min · 10,5 km · 600 m de desnivel" o "60 min · intensidad exigente". Sin deporte, una distancia es de natación.
  */
 export function loggedSummary(l: {
   sportId?: string;
@@ -172,7 +179,7 @@ export function loggedSummary(l: {
     const p = swimPace(l.distanceM, l.durationMin);
     if (p) parts.push(`${formatPace(p.secPer100m)}/100 m`);
   } else if (l.intensity) {
-    parts.push(`intensidad ${LEVELS.find((x) => x.value === l.intensity)!.n}`);
+    parts.push(`intensidad ${intensityInfo(l.intensity).label.toLocaleLowerCase("es-CL")}`);
   }
   return parts.join(" · ");
 }

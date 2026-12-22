@@ -10,7 +10,7 @@ export const CHOICES: { value: DayChoice; label: string; help: string }[] = [
   { value: "none", label: "Sin ajuste", help: "Se usa lo que diga tu calendario." },
   { value: "away", label: "Fuera de casa", help: "Solo deportes que se puedan hacer donde estés." },
   { value: "home", label: "En casa", help: "Aunque tu calendario diga vacaciones o viaje." },
-  { value: "heavy", label: "Día pesado", help: "Nada intenso ese día." },
+  { value: "heavy", label: "Día pesado", help: "Nada exigente ese día." },
   { value: "light", label: "Carga normal", help: "Aunque haya evaluación: puede haber intensidad." },
   { value: "rest", label: "No puedo entrenar", help: "El día sale del plan." },
 ];

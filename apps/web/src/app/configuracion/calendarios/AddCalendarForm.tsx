@@ -4,10 +4,13 @@ import type { CalendarKind } from "@coach/core";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { addCalendar, type AddCalendarState } from "./actions";
 import { KindOptions, kindHelp } from "./KindSelect";
+import { orSaveFailure } from "@/lib/save-failure";
 import { submitKeeping } from "@/lib/submit-keeping";
 
+const addCalendarOrFail = orSaveFailure(addCalendar, (formError): AddCalendarState => ({ formError, at: Date.now() }));
+
 export function AddCalendarForm({ disabled }: { disabled: boolean }) {
-  const [state, action, pending] = useActionState<AddCalendarState, FormData>(addCalendar, {});
+  const [state, action, pending] = useActionState<AddCalendarState, FormData>(addCalendarOrFail, {});
   // Campos controlados: React 19 vacía los no controlados al terminar la acción, incluso con errores,
   // y obligaría a volver a copiar el link. El link nunca vuelve desde el servidor: vive solo aquí.
   const [label, setLabel] = useState("");
