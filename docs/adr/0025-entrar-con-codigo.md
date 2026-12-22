@@ -24,12 +24,16 @@
   de servidor (`codeLogin`) con tres intenciones: enviar, verificar y volver a empezar.
 
 ## Consecuencias
-- El dueño cambia la plantilla **Magic Link** de Supabase para que muestre `{{ .Token }}` (SETUP §2).
-- El servicio de correo gratis de Supabase permite 2 correos por hora y solo a correos del equipo del proyecto.
-  Sirve para el dueño; antes de abrir la app a más personas hace falta un SMTP propio (fase 5).
+- El dueño cambia la plantilla **Magic link or OTP** de Supabase para que muestre `{{ .Token }}` (SETUP §2).
+- **Hace falta un SMTP propio desde ya** (corregido el 22 dic 2026; antes decía que bastaba el correo gratis de Supabase
+  y que el SMTP propio quedaba para la fase 5). Desde el 3 de junio de 2026, Supabase
+  [no deja editar las plantillas](https://supabase.com/changelog/46599-changes-to-email-template-customisation-on-free-tier)
+  en proyectos gratis nuevos sin SMTP propio. Se usa el Gmail personal del dueño con una contraseña de aplicación:
+  gratis (ADR 0015) y sin dominio propio. Los códigos salen desde ese correo, así que para abrir la app a más personas
+  (fase 5) conviene un remitente propio de la app.
 - `signInWithOtp` y `verifyOtp` corren en el servidor: Supabase limita los intentos por la IP de Vercel, no por la
   de cada persona. Por eso el código es de 8 dígitos y vence en 15 minutos. Alguien que sepa el correo del dueño
-  puede gastar los 2 correos por hora del SMTP gratis (no entra, pero molesta). Antes de abrir la app a más
-  personas (fase 5): SMTP propio y un límite propio por correo.
+  puede hacer que le lleguen códigos no pedidos y gastar el límite de envío (30 por hora al activar un SMTP propio; no
+  entra, pero molesta). Antes de abrir la app a más personas (fase 5): un límite propio por correo.
 - La sesión que quedó dentro de la hoja de Safari no sirve para la app: hay que cerrar la hoja (X), abrir la app desde
   el ícono y entrar con el código.
