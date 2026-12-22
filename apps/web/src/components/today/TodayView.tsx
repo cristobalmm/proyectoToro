@@ -28,7 +28,7 @@ type Props = {
   account?: ReactNode;
   /** Vista previa sin Supabase: los toques cambian solo la pantalla. */
   preview?: boolean;
-  /** Tarjeta "Toca pesarte" (solo cuando corresponde). */
+  /** Avisos opcionales: progresión sugerida y "Toca pesarte" (solo cuando corresponde). */
   notice?: ReactNode;
   /** Por qué cambió el plan hoy (adaptación diaria), si cambió. */
   planNote?: string | null;
@@ -188,70 +188,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           {account}
         </header>
 
-        <div className="-mt-1">
-          <MetricCarousel slides={liveSlides} theme={m.theme} />
-        </div>
-
-        <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
-          {honestText(m)}
-        </p>
-
-        {planNote && (
-          <p className="mx-6 mt-3 text-[14px] leading-[1.45] text-muted">
-            <span className="sr-only">Cambio en tu plan: </span>
-            {planNote}
-          </p>
-        )}
-
-        {notice}
-
-        <p id="days-hint" className="sr-only">
-          {m.planId !== null ? "Toca un día para ver y editar sus sesiones; desde hoy, también para ajustarlo." : "Toca un día desde hoy para ajustarlo."}
-        </p>
-        <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana" aria-describedby="days-hint">
-          {m.days.map((d) => {
-            const cell = `relative flex h-[62px] w-full flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
-              d.isToday ? "border-ink bg-day-active" : "border-line bg-white"
-            }`;
-            const content = (
-              <>
-                <span className="text-xs font-semibold text-muted" aria-hidden="true">
-                  {d.letter}
-                </span>
-                <span className={`size-3.5 rounded-full border-2 ${DOT[d.status]}`} />
-                {/* Marca de ajuste: un punto que no depende solo del color (borde oscuro) */}
-                {d.adjustment && d.adjustment.choice !== "none" && (
-                  <span className="absolute right-1 top-1 size-2 rounded-full border border-[#8a5a00] bg-achievement" aria-hidden="true" />
-                )}
-                <span className="sr-only">
-                  {`${weekdayNameEs(d.date)}: ${DAY_LABEL[d.status]}`}
-                  {d.adjustment && d.adjustment.choice !== "none" ? `. Ajuste: ${adjustmentLabel(d.adjustment)}` : ""}
-                </span>
-              </>
-            );
-            return (
-              <li key={d.date}>
-                {canOpen(d) ? (
-                  <button
-                    type="button"
-                    data-day={d.date}
-                    onClick={() => setOpenDay(d.date)}
-                    className={`${cell} active:scale-[0.96]`}
-                    aria-haspopup="dialog"
-                    aria-current={d.isToday ? "date" : undefined}
-                  >
-                    {content}
-                  </button>
-                ) : (
-                  <div className={cell} aria-current={d.isToday ? "date" : undefined}>
-                    {content}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-
+        {/* Primero lo que vienes a hacer (la sesión de hoy y tu semana); después cómo vas y, al final, los avisos
+            opcionales. Así el "Lo hice" de la primera sesión se ve al abrir, sin bajar (UX-2). */}
         {m.todaySessions.length === 0 ? (
           <section className="mx-6 mt-4 rounded-[22px] bg-card p-[18px] text-white transition-colors duration-[400ms]">
             <h2 className="font-display text-[26px] font-bold">Hoy descansas</h2>
@@ -339,12 +277,78 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           ))
         )}
 
-        <div aria-live="assertive" className="mx-6 mt-3 min-h-5 text-sm text-buoy">
-          {error}
+        {/* Sin alto propio cuando están vacíos: así no queda un hueco entre la sesión y los días. */}
+        <div aria-live="assertive" className="mx-6 text-sm text-buoy">
+          {error && <p className="mt-3">{error}</p>}
         </div>
-        <p aria-live="polite" className="mx-6 min-h-5 text-sm leading-[1.45]">
-          {flash}
+        <div aria-live="polite" className="mx-6 text-sm leading-[1.45]">
+          {flash && <p className="mt-3">{flash}</p>}
+        </div>
+
+        {planNote && (
+          <p className="mx-6 mt-3 text-[14px] leading-[1.45] text-muted">
+            <span className="sr-only">Cambio en tu plan: </span>
+            {planNote}
+          </p>
+        )}
+
+        <p id="days-hint" className="sr-only">
+          {m.planId !== null ? "Toca un día para ver y editar sus sesiones; desde hoy, también para ajustarlo." : "Toca un día desde hoy para ajustarlo."}
         </p>
+        <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana" aria-describedby="days-hint">
+          {m.days.map((d) => {
+            const cell = `relative flex h-[62px] w-full flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
+              d.isToday ? "border-ink bg-day-active" : "border-line bg-white"
+            }`;
+            const content = (
+              <>
+                <span className="text-xs font-semibold text-muted" aria-hidden="true">
+                  {d.letter}
+                </span>
+                <span className={`size-3.5 rounded-full border-2 ${DOT[d.status]}`} />
+                {/* Marca de ajuste: un punto que no depende solo del color (borde oscuro) */}
+                {d.adjustment && d.adjustment.choice !== "none" && (
+                  <span className="absolute right-1 top-1 size-2 rounded-full border border-[#8a5a00] bg-achievement" aria-hidden="true" />
+                )}
+                <span className="sr-only">
+                  {`${weekdayNameEs(d.date)}: ${DAY_LABEL[d.status]}`}
+                  {d.adjustment && d.adjustment.choice !== "none" ? `. Ajuste: ${adjustmentLabel(d.adjustment)}` : ""}
+                </span>
+              </>
+            );
+            return (
+              <li key={d.date}>
+                {canOpen(d) ? (
+                  <button
+                    type="button"
+                    data-day={d.date}
+                    onClick={() => setOpenDay(d.date)}
+                    className={`${cell} active:scale-[0.96]`}
+                    aria-haspopup="dialog"
+                    aria-current={d.isToday ? "date" : undefined}
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div className={cell} aria-current={d.isToday ? "date" : undefined}>
+                    {content}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+
+        <div className="mt-2">
+          <MetricCarousel slides={liveSlides} theme={m.theme} />
+        </div>
+
+        <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
+          {honestText(m)}
+        </p>
+
+        {notice}
+
         {preview && <p className="mx-6 mb-8 mt-3 text-center text-xs text-muted">Vista previa con datos de ejemplo.</p>}
       </main>
       {loggingSession && (
