@@ -1,6 +1,5 @@
 import { Wordmark } from "@/components/brand/Wordmark";
-import { signInWithGoogle } from "./actions";
-import { GoogleButton } from "./GoogleButton";
+import { LoginOptions } from "./LoginOptions";
 
 type Props = { searchParams: Promise<{ error?: string }> };
 
@@ -38,15 +37,16 @@ export default async function LoginPage({ searchParams }: Props) {
           <p className="mb-8 text-[17px] leading-[1.45]">
             Planifica tu semana deportiva y mira tu avance real, sin adornos.
           </p>
-          <form action={signInWithGoogle}>
-            <GoogleButton />
-          </form>
+          <LoginOptions />
           {message && (
             <p className="mt-3 text-sm text-buoy" role="alert" aria-live="assertive">
               {message}
             </p>
           )}
-          <p className="mt-3 text-sm text-muted">Usamos tu cuenta de Google solo para identificarte: nombre y correo.</p>
+          <p className="mt-4 text-sm text-muted">
+            Usamos tu correo (y, si entras con Google, tu nombre) solo para identificarte. El código sirve para cuentas
+            que ya existen: la primera vez, entra con Google.
+          </p>
         </div>
       </main>
     </div>

@@ -42,6 +42,13 @@ Comandos útiles: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
    5. Supabase → *Authentication → URL Configuration*:
       - **Site URL**: `http://localhost:3000` (luego, la URL de Vercel).
       - **Redirect URLs**: `http://localhost:3000/auth/callback` y `https://<tu-proyecto>.vercel.app/auth/callback`.
+   6. **Entrar con código por correo** (ADR 0025, para la app instalada en iPhone): Supabase →
+      *Authentication → Emails → Templates* → **Magic Link**. Cambia el cuerpo para que muestre el código en vez
+      del link, por ejemplo: `<h2>Tu código para entrar a Toro</h2><p style="font-size:28px"><strong>{{ .Token }}</strong></p><p>Vence en 15 minutos. Si no lo pediste, ignora este correo.</p>`
+      (el asunto puede ser `Tu código para entrar a Toro`). En *Authentication → Sign In / Providers → Email* deja
+      **Email OTP Expiration** en `900` (15 minutos) y **Email OTP Length** en `8`: un código más largo y que vence
+      antes es más difícil de adivinar. El servicio de correo de Supabase es solo para pruebas:
+      2 correos por hora y solo a correos del equipo del proyecto. Para más usuarios, configura un SMTP propio.
 6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql` luego `0007_save_setup.sql`, `0008_explicit_grants.sql`, `0009_plans_and_checkin.sql`, `0010_event_category_exam_quiz.sql`, `0011_calendar_sync.sql`, `0012_day_adjustments.sql`, `0013_metrics_and_body.sql` y `0014_plan_v2.sql`. Puede ir antes o después de tu
    primer login con Google: un trigger actualiza el nombre cuando Google lo entrega.
 
