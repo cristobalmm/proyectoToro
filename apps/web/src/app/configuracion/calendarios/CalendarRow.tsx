@@ -5,6 +5,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import type { CalendarStatus } from "@/lib/calendar/status";
 import { changeKind, removeCalendar, type RowState } from "./actions";
 import { KindOptions, kindHelp } from "./KindSelect";
+import { submitKeeping } from "@/lib/submit-keeping";
 
 export type CalendarRowData = { id: number; label: string; kind: CalendarKind; status: CalendarStatus };
 
@@ -44,7 +45,7 @@ export function CalendarRow({ row, disabled }: { row: CalendarRowData; disabled:
       </div>
 
       {/* Se guarda con un botón (no al cambiar el selector): con teclado, cada flecha no dispara un guardado. */}
-      <form action={kindAction} className="mt-3">
+      <form action={kindAction} onSubmit={submitKeeping(kindAction, kindPending)} className="mt-3">
         <input type="hidden" name="id" value={row.id} />
         <label htmlFor={ids.select} className="text-[13px] font-semibold">
           Tipo

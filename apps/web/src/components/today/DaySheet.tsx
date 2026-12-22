@@ -7,6 +7,7 @@ import { loggedSummary } from "@/lib/plan/log-input";
 import type { CardView } from "@/lib/plan/post-session-text";
 import { saveFailure } from "@/lib/save-failure";
 import type { SessionView } from "@/lib/plan/today-model";
+import { submitKeeping } from "@/lib/submit-keeping";
 
 export type SheetDay = {
   date: string;
@@ -169,7 +170,7 @@ export function DaySheet({
             Cerrar
           </button>
         ) : (
-      <form action={action} aria-busy={pending} className="mt-5 border-t border-line pt-4">
+      <form action={action} onSubmit={submitKeeping(action, pending)} aria-busy={pending} className="mt-5 border-t border-line pt-4">
         <h3 className="text-sm font-semibold text-muted">Ajuste del día</h3>
         <p id="day-sheet-desc" className="mt-1 text-sm text-muted">
           Tu ajuste manda sobre lo que diga el calendario.
