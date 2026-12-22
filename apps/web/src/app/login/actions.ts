@@ -42,7 +42,7 @@ export type CodeState =
  * Entrar con un código por correo (ADR 0025). Un solo formulario con tres intenciones:
  * - "send": pide el código. Solo para cuentas que ya existen (`shouldCreateUser: false`): por correo no se crean
  *   cuentas. Si el correo no tiene cuenta, se responde igual que si la tuviera (no se revela qué correos existen).
- *   El correo trae el código porque la plantilla "Magic Link" de Supabase usa `{{ .Token }}` (ver SETUP).
+ *   El correo trae el código porque la plantilla "Magic link or OTP" de Supabase usa `{{ .Token }}` (ver SETUP).
  * - "verify": verifica el código y entra. La sesión queda en esta ventana (la app instalada, sin pasar por Safari).
  * - "restart": vuelve a pedir el correo.
  */

@@ -42,13 +42,20 @@ Comandos útiles: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
    5. Supabase → *Authentication → URL Configuration*:
       - **Site URL**: `http://localhost:3000` (luego, la URL de Vercel).
       - **Redirect URLs**: `http://localhost:3000/auth/callback` y `https://<tu-proyecto>.vercel.app/auth/callback`.
-   6. **Entrar con código por correo** (ADR 0025, para la app instalada en iPhone): Supabase →
-      *Authentication → Emails → Templates* → **Magic Link**. Cambia el cuerpo para que muestre el código en vez
-      del link, por ejemplo: `<h2>Tu código para entrar a Toro</h2><p style="font-size:28px"><strong>{{ .Token }}</strong></p><p>Vence en 15 minutos. Si no lo pediste, ignora este correo.</p>`
-      (el asunto puede ser `Tu código para entrar a Toro`). En *Authentication → Sign In / Providers → Email* deja
-      **Email OTP Expiration** en `900` (15 minutos) y **Email OTP Length** en `8`: un código más largo y que vence
-      antes es más difícil de adivinar. El servicio de correo de Supabase es solo para pruebas:
-      2 correos por hora y solo a correos del equipo del proyecto. Para más usuarios, configura un SMTP propio.
+   6. **Entrar con código por correo** (ADR 0025, para la app instalada en iPhone):
+      - **SMTP propio.** Desde el 3 de junio de 2026, los proyectos gratis nuevos de Supabase no pueden editar las
+        plantillas de correo sin un SMTP propio. Con tu Gmail **personal** es gratis: activa la verificación en dos
+        pasos y crea una [contraseña de aplicación](https://myaccount.google.com/apppasswords). Luego, en Supabase →
+        *Authentication → Emails → SMTP Settings*: *Sender email* y *Username* = tu Gmail, *Host* = `smtp.gmail.com`,
+        *Port* = `465` (si falla el envío, prueba `587`), *Password* = la contraseña de aplicación, sin espacios. Es un
+        secreto: va solo en Supabase. Si cambias la contraseña de Google, deja de servir y hay que crear otra.
+      - **Plantilla.** *Authentication → Emails → Templates* → **Magic link or OTP**. Asunto:
+        `Tu código para entrar a Toro`. Cuerpo, para que muestre el código en vez del link:
+        `<h2>Tu código para entrar a Toro</h2><p style="font-size:28px"><strong>{{ .Token }}</strong></p><p>Vence en 15 minutos. Si no lo pediste, ignora este correo.</p>`
+      - **Código.** *Authentication → Sign In / Providers → Email*: **Email OTP Expiration** en `900` (15 minutos) y
+        **Email OTP Length** en `8`. Un código más largo y que vence antes es más difícil de adivinar.
+      - **Límites.** Con SMTP propio, Supabase parte en 30 correos por hora (se cambia en *Rate Limits*). Sin él son 2, y
+        solo a correos del equipo del proyecto.
 6. **SQL Editor** → ejecutar `0006_profile_name_from_google.sql` luego `0007_save_setup.sql`, `0008_explicit_grants.sql`, `0009_plans_and_checkin.sql`, `0010_event_category_exam_quiz.sql`, `0011_calendar_sync.sql`, `0012_day_adjustments.sql`, `0013_metrics_and_body.sql` y `0014_plan_v2.sql`. Puede ir antes o después de tu
    primer login con Google: un trigger actualiza el nombre cuando Google lo entrega.
 
