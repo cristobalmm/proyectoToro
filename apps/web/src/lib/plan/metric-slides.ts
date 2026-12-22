@@ -98,10 +98,10 @@ export function metricSlides(m: MetricsInput): MetricSlide[] {
         ? `Esfuerzo: ${e.points} puntos esta semana. Aún no hay semanas previas para comparar.`
         : `Esfuerzo: ${e.points} puntos esta semana; tu promedio a esta altura de la semana es ${e.avgPrev4}.`,
     info: {
-      what: "Cuánto esfuerzo sumaste, considerando la intensidad: una hora de partido intenso vale más que una hora de nado suave.",
+      what: "Cuánto esfuerzo sumaste, considerando la intensidad: una hora de partido exigente vale más que una hora de nado suave.",
       how: [
         "Cada sesión suma su MET × minutos. El MET mide cuántas veces el gasto de estar en reposo implica la actividad.",
-        "Natación y trote con distancia: el MET sale de tu velocidad; trekking con distancia y desnivel, de la pendiente. Si no, sale de la intensidad 1–3 que anotaste.",
+        "Natación y trote con distancia: el MET sale de tu velocidad; trekking con distancia y desnivel, de la pendiente. Si no, sale de la intensidad que anotaste.",
         `Se compara con tus ${e.weeksCounted > 0 ? weeks(e.weeksCounted) : "semanas"} anteriores cortadas en el mismo día que hoy, para que un miércoles no parezca "bajo el promedio" solo por ser miércoles.`,
         `${fills} al alcanzar tu promedio.`,
       ],
@@ -272,14 +272,14 @@ export function metricSlides(m: MetricsInput): MetricSlide[] {
       ratio: fillRatio(m.minutesCmp.current, m.minutesCmp.avgPrev4),
       value: n(m.minutesCmp.current),
       label: `min de ${sport} esta semana`,
-      mark: `Intensidad: ${mins.easy} / ${mins.moderate} / ${mins.hard} min (1/2/3)`,
-      description: `Rendimiento en ${sport}: ${m.minutesCmp.current} minutos esta semana, ${mins.hard} de ellos a intensidad 3${
+      mark: `Suave ${mins.easy} · moderada ${mins.moderate} · exigente ${mins.hard} min`,
+      description: `Rendimiento en ${sport}: ${m.minutesCmp.current} minutos esta semana, ${mins.hard} de ellos a intensidad exigente${
         m.minutesCmp.avgPrev4 === null ? "" : `; tu promedio a esta altura es ${m.minutesCmp.avgPrev4} min`
       }.`,
       info: {
         what: "Cuánto entrenaste y a qué intensidad.",
         how: [
-          `Suma los minutos de ${sport} de lunes a hoy y los separa por la intensidad que anotaste (1 suave, 2 moderado, 3 intenso).`,
+          `Suma los minutos de ${sport} de lunes a hoy y los separa por la intensidad que anotaste (suave, moderada o exigente). Sin intensidad anotada, cuentan como moderados.`,
           m.minutesCmp.avgPrev4 === null
             ? "Cuando tengas semanas anteriores, el dibujo se completará al alcanzar tu promedio a esta altura de la semana."
             : `${fills} al alcanzar tu promedio a esta altura de la semana: ${n(m.minutesCmp.avgPrev4)} min.`,

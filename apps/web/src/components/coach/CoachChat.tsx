@@ -229,7 +229,7 @@ export function CoachChat({ name }: { name: string | null }) {
             }
           }}
           placeholder="Escribe tu pregunta…"
-          className="max-h-32 min-h-12 flex-1 resize-none rounded-[18px] border-[1.5px] border-line bg-white px-4 py-3 text-[15px]"
+          className="max-h-32 min-h-12 flex-1 resize-none rounded-[18px] border-[1.5px] border-line bg-white px-4 py-3 text-base"
         />
         <button
           type="submit"

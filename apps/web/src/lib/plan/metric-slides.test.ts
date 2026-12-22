@@ -44,7 +44,7 @@ describe("metricSlides", () => {
 
   it("tenis: minutos por intensidad y cancha llena al pasar el promedio", () => {
     const [, , p] = metricSlides({ ...base, theme: "tennis", sportName: "Tenis" });
-    expect(p).toMatchObject({ value: "90", ratio: 1, mark: "Intensidad: 0 / 60 / 30 min (1/2/3)", label: "min de tenis esta semana" });
+    expect(p).toMatchObject({ value: "90", ratio: 1, mark: "Suave 0 · moderada 60 · exigente 30 min", label: "min de tenis esta semana" });
     expect(p!.info.how[1]).toBe("La cancha se termina de trazar al alcanzar tu promedio a esta altura de la semana: 60 min.");
   });
 
@@ -63,13 +63,13 @@ describe("metricSlides", () => {
   it("esfuerzo: el (i) explica de dónde sale el MET en cada deporte", () => {
     const [, e] = metricSlides(base);
     expect(e!.info.how).toContain(
-      "Natación y trote con distancia: el MET sale de tu velocidad; trekking con distancia y desnivel, de la pendiente. Si no, sale de la intensidad 1–3 que anotaste.",
+      "Natación y trote con distancia: el MET sale de tu velocidad; trekking con distancia y desnivel, de la pendiente. Si no, sale de la intensidad que anotaste.",
     );
   });
 
   it("minutos: el texto alternativo dice contra qué se llena el dibujo", () => {
     const [, , p] = metricSlides({ ...base, theme: "football", sportName: "Fútbol" });
-    expect(p!.description).toBe("Rendimiento en fútbol: 90 minutos esta semana, 30 de ellos a intensidad 3; tu promedio a esta altura es 60 min.");
+    expect(p!.description).toBe("Rendimiento en fútbol: 90 minutos esta semana, 30 de ellos a intensidad exigente; tu promedio a esta altura es 60 min.");
   });
 
   it("sin semanas previas: el dibujo no se completa y lo explica", () => {

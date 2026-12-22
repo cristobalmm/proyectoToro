@@ -86,9 +86,8 @@ export default async function BodyPage() {
                 Peso
               </h2>
               <p className="mt-2 text-[15px] leading-[1.45] text-muted">
-                Con tu peso, la app podrá estimar la energía que gastas en cada sesión; esa parte llega en una próxima
-                versión y, por ahora, solo se guarda. Es opcional, solo lo ves tú y nunca se envía a una IA. La estatura
-                tampoco entra todavía en ningún cálculo.
+                Con tu último peso, la app estima la energía que gastas en cada sesión; la ves en su resumen. Es opcional,
+                solo lo ves tú y nunca se envía a una IA. Tu estatura solo se guarda: no entra en ningún cálculo.
               </p>
               <div className="mt-4 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line">
                 <WeightForm today={today} minDate={addDays(today, -MAX_WEIGHT_BACKDATE_DAYS)} />

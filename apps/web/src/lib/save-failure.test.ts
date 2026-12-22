@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { redirect } from "next/navigation";
 import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
-import { SAVE_FAILURE_TEXT, saveFailure } from "./save-failure";
+import { orSaveFailure, SAVE_FAILURE_TEXT, saveFailure } from "./save-failure";
 
 const thrown = (fn: () => unknown) => {
   try {
@@ -31,5 +31,19 @@ describe("saveFailure", () => {
 
   it("otro error: mensaje genérico y honesto", () => {
     expect(saveFailure(new Error("boom"), true)).toEqual({ reason: "unknown", message: SAVE_FAILURE_TEXT.unknown });
+  });
+});
+
+describe("orSaveFailure", () => {
+  const wrap = (action: () => Promise<{ error?: string; ok?: boolean }>) => orSaveFailure(action, (error) => ({ error }));
+  it("si la acción responde, devuelve su respuesta", async () => {
+    expect(await wrap(async () => ({ ok: true }))({}, new FormData())).toEqual({ ok: true });
+  });
+  it("si no llega a responder, el aviso queda en el formulario", async () => {
+    const r = await wrap(async () => Promise.reject(new TypeError("Failed to fetch")))({}, new FormData());
+    expect(Object.values(SAVE_FAILURE_TEXT)).toContain(r.error);
+  });
+  it("una redirección se deja pasar", async () => {
+    await expect(wrap(async () => redirect("/login"))({}, new FormData())).rejects.toThrow();
   });
 });

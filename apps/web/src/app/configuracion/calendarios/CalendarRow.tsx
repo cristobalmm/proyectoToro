@@ -5,15 +5,20 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import type { CalendarStatus } from "@/lib/calendar/status";
 import { changeKind, removeCalendar, type RowState } from "./actions";
 import { KindOptions, kindHelp } from "./KindSelect";
+import { orSaveFailure } from "@/lib/save-failure";
 import { submitKeeping } from "@/lib/submit-keeping";
 
 export type CalendarRowData = { id: number; label: string; kind: CalendarKind; status: CalendarStatus };
 
 const DOT = { ok: "bg-done", pending: "bg-line", error: "bg-buoy" } as const;
 
+const failed = (error: string): RowState => ({ error, at: Date.now() });
+const changeKindOrFail = orSaveFailure(changeKind, failed);
+const removeCalendarOrFail = orSaveFailure(removeCalendar, failed);
+
 export function CalendarRow({ row, disabled }: { row: CalendarRowData; disabled: boolean }) {
-  const [kindState, kindAction, kindPending] = useActionState<RowState, FormData>(changeKind, {});
-  const [removeState, removeAction, removing] = useActionState<RowState, FormData>(removeCalendar, {});
+  const [kindState, kindAction, kindPending] = useActionState<RowState, FormData>(changeKindOrFail, {});
+  const [removeState, removeAction, removing] = useActionState<RowState, FormData>(removeCalendarOrFail, {});
   const [kind, setKind] = useState(row.kind);
   const [confirming, setConfirming] = useState(false);
   const askRef = useRef<HTMLButtonElement>(null);

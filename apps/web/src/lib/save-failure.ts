@@ -6,7 +6,8 @@ export type SaveFailure = { reason: "new_version" | "offline" | "unknown"; messa
 export const SAVE_FAILURE_TEXT = {
   new_version: "La app se actualizó mientras la tenías abierta. Recarga la página para guardar: lo que ya guardaste sigue ahí.",
   offline: "Sin conexión. Inténtalo de nuevo cuando vuelvas a tener señal.",
-  unknown: "No se pudo guardar. Inténtalo de nuevo.",
+  // Puede que sí haya quedado y solo se perdiera la respuesta: no se afirma lo que no se sabe.
+  unknown: "No pudimos confirmar si quedó listo. Revisa y, si falta, inténtalo de nuevo.",
 } as const;
 
 /**
@@ -20,4 +21,18 @@ export function saveFailure(e: unknown, online: boolean = typeof navigator === "
   unstable_rethrow(e);
   const reason: SaveFailure["reason"] = unstable_isUnrecognizedActionError(e) ? "new_version" : !online ? "offline" : "unknown";
   return { reason, message: SAVE_FAILURE_TEXT[reason] };
+}
+
+/**
+ * Envuelve una server action de un formulario: si no llega a responder (sin señal, versión nueva), el aviso sale en el
+ * formulario y lo que escribiste sigue ahí, en vez de la pantalla de error.
+ */
+export function orSaveFailure<S>(action: (prev: S, data: FormData) => Promise<S>, toState: (message: string) => S) {
+  return async (prev: S, data: FormData): Promise<S> => {
+    try {
+      return await action(prev, data);
+    } catch (e) {
+      return toState(saveFailure(e).message);
+    }
+  };
 }

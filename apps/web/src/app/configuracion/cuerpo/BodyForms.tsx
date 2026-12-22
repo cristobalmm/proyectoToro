@@ -3,7 +3,13 @@
 import { useActionState, useEffect, useId, useRef, useState, type RefObject } from "react";
 import { formatKg, longDateOf } from "@/lib/body/format";
 import { addWeight, removeWeight, saveBodyProfile, type BodyFormState } from "./actions";
+import { orSaveFailure } from "@/lib/save-failure";
 import { submitKeeping } from "@/lib/submit-keeping";
+
+const failed = (formError: string): BodyFormState => ({ formError, at: Date.now() });
+const saveBodyProfileOrFail = orSaveFailure(saveBodyProfile, failed);
+const addWeightOrFail = orSaveFailure(addWeight, failed);
+const removeWeightOrFail = orSaveFailure(removeWeight, failed);
 
 const input =
   "h-11 w-full rounded-xl border-[1.5px] border-line bg-white px-3 text-base aria-[invalid=true]:border-buoy";
@@ -51,7 +57,7 @@ export type BodyProfile = { heightCm: number | null; reminder: boolean };
 
 /** Estatura y recordatorio. Campos controlados: React 19 no los vacía tras la acción. */
 export function ProfileForm({ initial }: { initial: BodyProfile }) {
-  const [state, action, pending] = useActionState<BodyFormState, FormData>(saveBodyProfile, {});
+  const [state, action, pending] = useActionState<BodyFormState, FormData>(saveBodyProfileOrFail, {});
   const [height, setHeight] = useState(initial.heightCm?.toString() ?? "");
   const [reminder, setReminder] = useState(initial.reminder);
   const id = useId();
@@ -90,7 +96,7 @@ export function ProfileForm({ initial }: { initial: BodyProfile }) {
         />
         <span>
           <span className="block text-base font-semibold">Recordarme pesarme cada 4 semanas</span>
-          <span className="block text-[13px] leading-[1.4] text-muted">Aparece una tarjeta en Hoy. Puedes posponerla.</span>
+          <span className="block text-[13px] leading-[1.4] text-muted">Aparece una tarjeta en Inicio. Puedes posponerla.</span>
         </span>
       </label>
 
@@ -106,7 +112,7 @@ export function ProfileForm({ initial }: { initial: BodyProfile }) {
 
 /** Registrar un peso. La fecha parte en hoy; el servidor la vuelve a validar. */
 export function WeightForm({ today, minDate }: { today: string; minDate: string }) {
-  const [state, action, pending] = useActionState<BodyFormState, FormData>(addWeight, {});
+  const [state, action, pending] = useActionState<BodyFormState, FormData>(addWeightOrFail, {});
   const [weight, setWeight] = useState("");
   const [date, setDate] = useState(today);
   const id = useId();
@@ -187,7 +193,7 @@ export type WeightRowData = { id: number; measuredOn: string; weightKg: number }
  * así que el aviso y el foco quedan en el título, que sí sigue en pantalla.
  */
 export function WeightHistory({ rows, disabled }: { rows: WeightRowData[]; disabled: boolean }) {
-  const [state, action, pending] = useActionState<BodyFormState, FormData>(removeWeight, {});
+  const [state, action, pending] = useActionState<BodyFormState, FormData>(removeWeightOrFail, {});
   const titleRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
