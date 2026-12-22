@@ -1,6 +1,6 @@
 import type { DayAdjustment } from "./day-adjust";
 import { metricSlides, type MetricSlide } from "./metric-slides";
-import { whyLines } from "./reason-text";
+import { canStretchSession, whyLines } from "./reason-text";
 import { sessionTitleOf } from "./session-title";
 import { cardAchievementsView } from "../achievements-text";
 import { gymCardView } from "./gym-card-text";
@@ -211,7 +211,7 @@ export function buildTodayModel(input: {
     id: s.id,
     date: s.date,
     editedByUser: s.editedByUser === true,
-    why: whyLines(s.reasons, s.editedByUser === true, name),
+    why: whyLines(s.reasons, s.editedByUser === true, name, canStretchSession(s, today)),
     ...(x.alt ? { alt: x.alt } : {}),
     doneSportId: x.doneSportId,
     planBLine: x.planBLine,

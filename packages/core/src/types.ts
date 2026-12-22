@@ -141,5 +141,7 @@ export type PlanReason =
   | { code: "recovery" }
   | { code: "moderate" }
   | { code: "long"; typicalMin: number; durationMin: number }
-  /** Más corta que tu duración típica por el tope de +10% sobre tu sesión más larga de 30 días (F24). */
-  | { code: "capped"; recentMaxMin: number; durationMin: number };
+  /** Más corta que tu duración típica por el tope de +10% sobre tu sesión más larga de 30 días (F24), redondeado hacia abajo (ADR 0026). */
+  | { code: "capped"; recentMaxMin: number; durationMin: number }
+  /** Al redondear no hubo sesión larga: puedes llegar a `maxMin` (el tope exacto) para que el tope suba (ADR 0026). */
+  | { code: "stretch"; recentMaxMin: number; maxMin: number };

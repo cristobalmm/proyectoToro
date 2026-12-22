@@ -68,10 +68,11 @@ Máximo de `durationMin` por deporte entre los registros válidos (`isValidLog`)
    anterior ni el siguiente. El día siguiente a una exigente, la sesión nueva es "easy" (purpose "recovery").
    El resto "moderate" (purpose "base").
 6. **Duración**: `base = round(typicalDurationMin)` limitada a `[1, min(300, 180)]`. Si hay `recentMaxMin[deporte] > 0`,
-   tope `cap = floor(max × 1,1)` y la duración es `min(base, cap)`.
+   tope `cap = floor(max × 1,1)`: si `base ≤ cap`, la duración es `base`; si no, el mayor múltiplo de 5 ≤ `cap` (ADR 0026;
+   con `cap < 10`, `cap`).
    **Progresión**: si hay foco con máximo reciente, UNA sesión nueva **base** del foco (ni exigente ni de recuperación;
    la de fecha más tardía) es
-   "long": `min(cap, 180, round(base × 1,25))` si eso supera `base`; si no, queda como base.
+   "long": el mayor múltiplo de 5 ≤ `min(cap, 180, base × 1,25)` si eso supera `base`; si no, queda como base.
 7. `shortBy = max(0, targetDays − cubiertos − k)`.
 8. **Garantía**: `validatePlanV2([...existentes, ...nuevas])` no tiene blocks ni warnings causados por sesiones nuevas
    (property test con semillas, como v1).

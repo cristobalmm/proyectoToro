@@ -8,13 +8,15 @@ import { saveFailure } from "@/lib/save-failure";
 import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel } from "@/lib/plan/day-adjust";
 import { loggedSummary } from "@/lib/plan/log-input";
+import { intensityInfo } from "@/lib/plan/intensity";
 import { applyStatus } from "@/lib/plan/apply-status";
 import { DaySheet } from "./DaySheet";
 import { MetricCarousel } from "./MetricCarousel";
 import { LogSheet } from "./LogSheet";
 import { PostSessionSheet } from "./PostSessionSheet";
+import { SessionDetailSheet } from "./SessionDetailSheet";
 import { SessionSheet } from "./SessionSheet";
-import { consistencyNow, honestText, type DayStatus, type TodayModel } from "@/lib/plan/today-model";
+import { consistencyNow, honestText, type DayStatus, type SessionView, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
 import { themeInfo } from "@/lib/sport-theme";
 
@@ -37,7 +39,13 @@ const DOT: Record<DayStatus, string> = {
   planned: "bg-white border-ink",
   rest: "bg-line border-line",
 };
-const INTENSITY_LABEL = { easy: "Suave", moderate: "Moderado", hard: "Intenso" } as const;
+/** Qué pasó con la sesión de hoy: igual en la tarjeta y en su detalle. */
+const sessionStatusText = (s: SessionView) =>
+  s.status === "done"
+    ? `Registrado: ${loggedSummary({ ...(s.logged ?? { durationMin: s.durationMin }), sportId: s.doneSportId })}.`
+    : s.status === "skipped"
+      ? "Quedó como no hecha."
+      : "Planificada para hoy.";
 const DAY_LABEL: Record<DayStatus, string> = {
   done: "cumplido",
   missed: "no cumplido",
@@ -109,12 +117,22 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
     });
   }, []);
 
+  // Detalle de una sesión de hoy al tocar su tarjeta (UX-1b).
+  const [detailFor, setDetailFor] = useState<string | null>(null);
+  const detailSession = m.todaySessions.find((s) => s.id === detailFor);
+  const closeDetail = useCallback(() => {
+    setDetailFor((id) => {
+      if (id) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-detail="${id}"]`)?.focus());
+      return null;
+    });
+  }, []);
+
   const [openDay, setOpenDay] = useState<string | null>(null);
   // Con plan, todos los días se pueden tocar: desde hoy para ajustarlos, los pasados para corregir lo registrado.
   const canOpen = (d: { editable: boolean }) => d.editable || m.planId !== null;
   const openDayView = m.days.find((d) => d.date === openDay && canOpen(d)) ?? null;
   // Hoja de una sesión (editar) o para agregar una en un día (ADR 0018).
-  const [editing, setEditing] = useState<{ sessionId?: string; addDate?: string; fromDay: string } | null>(null);
+  const [editing, setEditing] = useState<{ sessionId?: string; addDate?: string; fromDay: string; focus?: string } | null>(null);
   const editingSession = editing?.sessionId ? Object.values(m.sessionsByDay).flat().find((s) => s.id === editing.sessionId) : undefined;
   // Si la sesión ya no está (el plan se actualizó), no se abre una hoja vacía: se vuelve al día.
   useEffect(() => {
@@ -128,7 +146,11 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   const [flash, setFlash] = useState<string | null>(null);
   const closeEditing = useCallback((message?: string) => {
     setEditing((cur) => {
-      if (cur) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${cur.fromDay}"]`)?.focus());
+      if (cur) {
+        // Al guardar, el plan nuevo trae otras sesiones (otros ids): el foco va al día, que siempre está.
+        const selector = (!message && cur.focus) || `[data-day="${cur.fromDay}"]`;
+        requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus());
+      }
       return null;
     });
     if (message) setFlash(message);
@@ -227,21 +249,30 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           </section>
         ) : (
           m.todaySessions.map((s) => (
-            <section key={s.id} className="mx-6 mt-4 rounded-[22px] bg-card p-[18px] text-white transition-colors duration-[400ms]">
+            <section key={s.id} className="relative mx-6 mt-4 rounded-[22px] bg-card p-[18px] text-white transition-colors duration-[400ms]">
               <div className="flex items-baseline justify-between">
-                <h2 className="font-display text-[26px] font-bold">{s.title}</h2>
-                <p className="text-[13px] text-card-sub">{INTENSITY_LABEL[s.intensity]}</p>
+                <h2 className="font-display text-[26px] font-bold">
+                  {/* El botón cubre toda la tarjeta (after); los de registrar van encima, así no quedan anidados. */}
+                  <button
+                    type="button"
+                    data-detail={s.id}
+                    onClick={() => setDetailFor(s.id)}
+                    aria-haspopup="dialog"
+                    aria-describedby={`detail-hint-${s.id}`}
+                    className="text-left outline-none after:absolute after:inset-0 after:rounded-[22px] focus-visible:after:outline focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-ink active:after:bg-white/10"
+                  >
+                    {s.title}
+                  </button>
+                </h2>
+                <p className="text-[13px] text-card-sub">{intensityInfo(s.intensity).label}</p>
               </div>
               {s.planBLine && <p className="mt-0.5 text-sm font-semibold text-card-sub">{s.planBLine}</p>}
-              <p className="mb-3.5 mt-1 text-sm text-card-text">
-                {s.status === "done"
-                  ? `Registrado: ${loggedSummary({ ...(s.logged ?? { durationMin: s.durationMin }), sportId: s.doneSportId })}.`
-                  : s.status === "skipped"
-                    ? "Quedó como no hecha."
-                    : "Planificada para hoy."}
+              <p className="mt-1 text-sm text-card-text">{sessionStatusText(s)}</p>
+              <p id={`detail-hint-${s.id}`} className="mb-3.5 mt-1 text-sm font-semibold text-card-sub">
+                Ver detalle y por qué <span aria-hidden="true">›</span>
               </p>
               {s.status === "pending" ? (
-                <div className="flex gap-2.5">
+                <div className="relative z-10 flex gap-2.5">
                   <button
                     type="button"
                     onClick={() => setLogging(s.id)}
@@ -260,7 +291,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                   </button>
                 </div>
               ) : (
-                <div className="flex gap-2.5">
+                <div className="relative z-10 flex gap-2.5">
                   {s.status === "done" && m.cards[s.id] && (
                     <button
                       type="button"
@@ -321,6 +352,23 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             // Al cerrar la tarjeta, el foco vuelve a "Ver resumen" de esa sesión (o a su botón de registro).
             setCardFor({ id, justSaved: true, focus: `[data-card="${id}"], [data-log="${id}"]` });
           }}
+        />
+      )}
+      {detailSession && (
+        <SessionDetailSheet
+          key={detailSession.id}
+          session={detailSession}
+          statusText={sessionStatusText(detailSession)}
+          onClose={closeDetail}
+          onEdit={
+            m.planId !== null || preview
+              ? () => {
+                  setFlash(null);
+                  setEditing({ sessionId: detailSession.id, fromDay: detailSession.date, focus: `[data-detail="${detailSession.id}"]` });
+                  setDetailFor(null);
+                }
+              : undefined
+          }
         />
       )}
       {openDayView && (

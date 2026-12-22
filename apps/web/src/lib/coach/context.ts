@@ -22,7 +22,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { proposalLimiter, proposeDayContext } from "@/lib/coach/proposals";
 import { todayIn, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel, adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
-import { parseReasons, whyLines } from "@/lib/plan/reason-text";
+import { canStretchSession, parseReasons, whyLines } from "@/lib/plan/reason-text";
 import type { createClient } from "@/lib/supabase/server";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 
@@ -178,7 +178,7 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
               minutos: s.duration_min,
               intensidad: INTENSITY[s.intensity] ?? s.intensity,
               estado: STATUS[s.status] ?? s.status,
-              porQue: whyLines(parseReasons(s.reasons), s.edited_by_user, name),
+              porQue: whyLines(parseReasons(s.reasons), s.edited_by_user, name, canStretchSession(s, today)),
             }))
           : { sesiones: "ninguna ese día (descanso o sin plan)" },
       };

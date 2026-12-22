@@ -351,11 +351,27 @@ describe("generatePlanV2 — fútbol con plan B (ADR 0021 P3)", () => {
   });
 
   describe("duración del plan B", () => {
-    it("se acota por tu máxima reciente del deporte del plan B (+10%)", () => {
-      // Trote típico 40, máxima reciente 30 → tope floor(33) = 33.
+    it("se acota por tu máxima reciente del deporte del plan B (+10%, a múltiplo de 5 hacia abajo)", () => {
+      // Trote típico 40, máxima reciente 30 → tope 33, redondeado a 30 (ADR 0026).
       const { sessions } = gen({ context: { recentMaxMin: { running: 30 } } });
       expect(football(sessions).length).toBeGreaterThan(0);
-      for (const s of football(sessions)) expect(s.alt).toEqual({ sportId: "running", durationMin: 33 });
+      for (const s of football(sessions)) expect(s.alt).toEqual({ sportId: "running", durationMin: 30 });
+    });
+
+    it("una típica bajo el tope se respeta aunque no sea múltiplo de 5", () => {
+      // Trote típico 42, máxima reciente 40 → tope 44: sigue en 42.
+      const { sessions } = gen({
+        sports: [FOOTBALL, { sportId: "running", typicalDurationMin: 42 }],
+        context: { recentMaxMin: { running: 40 } },
+      });
+      expect(football(sessions).length).toBeGreaterThan(0);
+      for (const s of football(sessions)) expect(s.alt).toEqual({ sportId: "running", durationMin: 42 });
+    });
+
+    it("con un tope menor a 5 usa el tope, nunca 0", () => {
+      const { sessions } = gen({ context: { recentMaxMin: { running: 3 } } });
+      expect(football(sessions).length).toBeGreaterThan(0);
+      for (const s of football(sessions)) expect(s.alt).toEqual({ sportId: "running", durationMin: 3 });
     });
 
     it("el tope reciente del fútbol no afecta al plan B", () => {
@@ -523,8 +539,13 @@ describe("planBFor (recalcular al mover una sesión)", () => {
   };
   it("el plan B depende del día; no aplica a otros deportes", () => {
     expect(planBFor("football", "2026-12-08", input)).toEqual({ sportId: "swimming", durationMin: 45 });
-    expect(planBFor("football", "2026-12-09", input)).toEqual({ sportId: "running", durationMin: 33 });
+    expect(planBFor("football", "2026-12-09", input)).toEqual({ sportId: "running", durationMin: 30 });
     expect(planBFor("running", "2026-12-08", input)).toBeNull();
+  });
+  it("respeta la típica bajo el tope aunque no sea múltiplo de 5 (ADR 0026)", () => {
+    const sports = [{ sportId: "football", typicalDurationMin: 90 }, { sportId: "running", typicalDurationMin: 42 }];
+    const context = { ...input.context, recentMaxMin: { running: 40 } };
+    expect(planBFor("football", "2026-12-08", { ...input, sports, context })).toEqual({ sportId: "running", durationMin: 42 });
   });
   it("sin candidato posible: null", () => {
     expect(planBFor("football", "2026-12-08", { ...input, sports: [{ sportId: "football", typicalDurationMin: 90 }] })).toBeNull();
