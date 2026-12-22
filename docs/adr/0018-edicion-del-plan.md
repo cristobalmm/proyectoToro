@@ -92,6 +92,11 @@ Decisiones del dueño (9 dic 2026): opción 1 para las exigentes, A y B recomend
   porque el motor puede haber movido también otras sesiones suyas.
 - Con la meta de la semana ya fuera de alcance, Inicio no muestra la sugerencia de subir los días (la de minutos sí).
 
+- **Si el motor reacomodó, la nota dice qué cambió** (UX-2, 22 dic 2026): día por día, "viernes, gimnasio (antes,
+  natación)" (`planChanges`). Va en la primera oración de la explicación guardada con el plan, así Inicio la sigue
+  mostrando si vuelves a abrir la app ese día. No repite la sesión que cambiaste tú. Si
+  al rearmar todo quedó igual, no dice "reacomodé". El coach muestra lo mismo antes de aplicar.
+
 ### 5. Alternativa a cada advertencia
 `alternativeFor(warning, sessions, ctx, index)` propone un cambio a la sesión editada que elimina esa advertencia sin
 crear otra en esa sesión: exigente → moderada (`hard_back_to_back`, `no_hard_day`), duración → el tope

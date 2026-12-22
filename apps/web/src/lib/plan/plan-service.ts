@@ -182,7 +182,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
       .eq("week_start", addDays(weekStart, -7))
       .eq("is_current", true)
       .maybeSingle(),
-    admin.from("sports").select("id, requirements"),
+    admin.from("sports").select("id, name, requirements"),
     admin
       .from("calendar_events")
       .select("starts_at, ends_at, all_day, category")
@@ -289,6 +289,8 @@ export async function loadWeek(admin: Admin, userId: string, today: string) {
     // Deportes que necesitan compañero: no sirven de plan B del fútbol (ADR 0021).
     partnerSports: catalog.filter((c) => c.requirements.includes("partner")).map((c) => c.sportId),
     lastDoneBySport,
+    // Para decir qué cambió en el plan al editar (plan-changes).
+    sportNames: Object.fromEntries((catalogRes.data ?? []).map((s) => [s.id as string, s.name as string])),
     context,
     trainedDates,
     // Para volver a armar el contexto si una edición cambia los registros (edit-flow).

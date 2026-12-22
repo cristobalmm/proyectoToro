@@ -21,6 +21,7 @@ import {
   type SportId,
 } from "@coach/core";
 import { weekdayNameEs } from "@/lib/plan/dates";
+import { planChanges } from "@/lib/plan/plan-changes";
 import { GOAL_COVERED, NO_OTHER_DAY, REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
 import { editErrorMessage, logDirective, needsRegenerate, type EditRequest, type LogDirective } from "@/lib/plan/edit-request";
 
@@ -45,6 +46,8 @@ export type EditFlowState = {
   calendar: Parameters<typeof buildPlanContextV2>[0]["calendar"];
   logs: StoredLog[];
   prevWeekSessions: PlannedSession[];
+  /** Nombres de los deportes, para decir qué cambió. */
+  sportNames?: Record<string, string>;
 };
 
 export { GOAL_COVERED, NO_OTHER_DAY, REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
@@ -275,6 +278,12 @@ export function planEdit(
     };
   });
 
+  // Qué movió el motor. Lo que cambiaste tú no se repite, salvo al pedir otro día: ahí lo resolvió el motor.
+  const yours = [edited, req.kind === "remove" && req.mode === "relocate" ? null : original].filter((s): s is PlannedSession => Boolean(s));
+  const changes = regenerated
+    ? planChanges({ before: current, after: sessions, ignore: yours, trainedDates, today: w.today, sportNames: w.sportNames ?? {} })
+    : null;
+
   return {
     kind: "save",
     notices,
@@ -284,7 +293,7 @@ export function planEdit(
       sessions: payload,
       targetDaysAdjust,
       targetLoad: plannedWeekLoad(sessions, w.today),
-      rationale: editRationale(targetDays, regenerated, shortBy),
+      rationale: editRationale(targetDays, regenerated, shortBy, changes),
       warnings: needs.map((x) => ({ rule: x.rule, message: x.message })),
       acceptedRules: [...new Set(needs.map((x) => x.rule))],
     },
@@ -300,9 +309,10 @@ export function pendingDaysNotice(dates: string[]): string {
 }
 
 /** Explicación honesta de la versión editada (la primera oración es la que muestra Hoy). */
-function editRationale(targetDays: number, regenerated: boolean, shortBy: number): string {
+function editRationale(targetDays: number, regenerated: boolean, shortBy: number, changes: string | null): string {
   const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
-  const parts = [regenerated ? REARRANGED_ON_EDIT : "Editaste tu semana."];
+  // Si al rearmar quedó todo igual, no se dice "reacomodé".
+  const parts = [changes ? `${REARRANGED_ON_EDIT}: ${changes}.` : "Editaste tu semana."];
   parts.push(targetDays === 0 ? "Esta semana tu meta es 0 días." : `Tu meta de esta semana: ${days(targetDays)}.`);
   // Con meta 7 siempre queda 1 día de descanso: eso no es falta de horarios.
   const lacking = shortBy - (targetDays === 7 ? 1 : 0);
