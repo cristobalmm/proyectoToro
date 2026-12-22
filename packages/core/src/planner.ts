@@ -19,6 +19,8 @@ export const PLAN_V2 = {
   LONG_MAX_FACTOR: 1.25,
   /** Días sin un deporte para darle prioridad (retomar, ADR 0021; F44–F46). */
   RESUME_AFTER_DAYS: 14,
+  /** Las duraciones que calcula el motor van en múltiplos de 5 min, siempre hacia abajo (ADR 0026). */
+  ROUND_TO_MIN: 5,
 } as const;
 
 const WEEKDAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
@@ -116,6 +118,22 @@ export function spikeCap(recentMax: number | undefined): number {
   return recentMax !== undefined && Number.isFinite(recentMax) && recentMax >= 1
     ? Math.floor(recentMax * PLAN_V2.SPIKE_FACTOR)
     : Number.POSITIVE_INFINITY;
+}
+
+/** Mayor múltiplo de 5 que no pasa `min` (ADR 0026). Bajo 10 min no se redondea: recortaría hasta la mitad (o a 0). */
+function roundDown(min: number): number {
+  return min < 2 * PLAN_V2.ROUND_TO_MIN ? min : Math.floor(min / PLAN_V2.ROUND_TO_MIN) * PLAN_V2.ROUND_TO_MIN;
+}
+
+/** Lo que el motor propone cuando manda el tope: `spikeCap` redondeado hacia abajo (ADR 0026). */
+export function roundedSpikeCap(recentMax: number | undefined): number {
+  const cap = spikeCap(recentMax);
+  return Number.isFinite(cap) ? roundDown(cap) : cap;
+}
+
+/** Tu duración típica tal cual si cabe bajo el tope; si no, el tope redondeado (ADR 0026). */
+function plannedDuration(typical: number, recentMax: number | undefined): number {
+  return Math.max(1, typical <= spikeCap(recentMax) ? typical : roundedSpikeCap(recentMax));
 }
 
 /** Sesión más larga por deporte en `[fromDate − 30, fromDate)`, solo registros válidos. */
@@ -426,7 +444,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     const focusCap = spikeCap(ctx.recentMaxMin?.[focus]);
     if (!Number.isFinite(focusCap)) return null;
     const base = baseOf.get(focus)!;
-    const longDur = Math.min(focusCap, RULES.maxDailyMinutes, Math.round(base * PLAN_V2.LONG_MAX_FACTOR));
+    const longDur = roundDown(Math.min(focusCap, RULES.maxDailyMinutes, Math.floor(base * PLAN_V2.LONG_MAX_FACTOR)));
     return longDur > base ? longDur : null;
   })();
   const intensityPlan = (order: SportId[]) => {
@@ -524,18 +542,31 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   const { intensity, purpose, longIdx } = intensityPlan(assigned);
   const duration = days.map((_, i) => {
     const sp = assigned[i]!;
-    return Math.max(1, Math.min(baseOf.get(sp)!, spikeCap(ctx.recentMaxMin?.[sp])));
+    return plannedDuration(baseOf.get(sp)!, ctx.recentMaxMin?.[sp]);
   });
   if (longIdx !== undefined) {
     duration[longIdx] = longDurOf!;
     purpose[longIdx] = "long";
   }
+  // Si el tope deja crecer, pero menos de 5 min, el redondeo quita la larga y el plan no subiría nunca: la última sesión
+  // base del foco dice hasta dónde puedes llegar (ADR 0026).
+  const stretch = (() => {
+    const recent = focus ? ctx.recentMaxMin?.[focus] : undefined;
+    if (!focus || longDurOf !== null || recent === undefined) return null;
+    const base = baseOf.get(focus)!;
+    const cap = spikeCap(recent);
+    if (cap <= base || cap >= base + PLAN_V2.ROUND_TO_MIN) return null;
+    const maxMin = Math.min(cap, RULES.maxDailyMinutes, Math.floor(base * PLAN_V2.LONG_MAX_FACTOR));
+    if (maxMin <= base || maxMin <= recent) return null;
+    const idx = days.map((_, i) => i).filter((i) => assigned[i] === focus && purpose[i] === "base").at(-1);
+    return idx === undefined ? null : { idx, recentMaxMin: recent, maxMin };
+  })();
 
   // Plan B del fútbol: tu deporte preferido sin compañero que se pueda ese día, con su duración (sin "larga").
   const altOf = (i: number): { sportId: SportId; durationMin: number } | null => {
     if (!needsPlanB(assigned[i]!)) return null;
     const sp = planBOn(days[i]!)!;
-    return { sportId: sp, durationMin: Math.max(1, Math.min(baseOf.get(sp)!, spikeCap(ctx.recentMaxMin?.[sp]))) };
+    return { sportId: sp, durationMin: plannedDuration(baseOf.get(sp)!, ctx.recentMaxMin?.[sp]) };
   };
 
   // 5. Razones (ADR 0021): solo lo que se decidió arriba, en orden día → deporte → intensidad → duración.
@@ -560,6 +591,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     const typical = baseOf.get(sportId)!;
     if (purpose[i] === "long") out.push({ code: "long", typicalMin: typical, durationMin: duration[i]! });
     else if (duration[i]! < typical) out.push({ code: "capped", recentMaxMin: ctx.recentMaxMin![sportId]!, durationMin: duration[i]! });
+    if (stretch?.idx === i) out.push({ code: "stretch", recentMaxMin: stretch.recentMaxMin, maxMin: stretch.maxMin });
     return out;
   };
 
@@ -646,7 +678,7 @@ export function planBFor(
     seen.add(s.sportId);
     if (PLAN_B_SPORTS.includes(s.sportId) || partner.has(s.sportId) || !canDoHere(s.sportId)) continue;
     const base = Math.min(cap, Math.round(s.typicalDurationMin));
-    return { sportId: s.sportId, durationMin: Math.max(1, Math.min(base, spikeCap(ctx.recentMaxMin?.[s.sportId]))) };
+    return { sportId: s.sportId, durationMin: plannedDuration(base, ctx.recentMaxMin?.[s.sportId]) };
   }
   return null;
 }

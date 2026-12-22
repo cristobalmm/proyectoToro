@@ -88,9 +88,9 @@ export function previewModel(demo: PreviewDemo): { model: TodayModel; today: str
       // Fútbol: siempre con plan B (ADR 0021).
       sportId === "football"
         ? {
-            ...row("o4", TODAY, sportId, 90, "pending"),
+            ...row("o4", TODAY, sportId, 35, "pending"),
             alt: { sportId: "running", durationMin: 40 },
-            reasons: [{ code: "spread" }, { code: "focus", sportId }, { code: "plan_b", sportId: "running" }, { code: "moderate" }],
+            reasons: [{ code: "spread" }, { code: "focus", sportId }, { code: "plan_b", sportId: "running" }, { code: "moderate" }, { code: "capped", recentMaxMin: 35, durationMin: 35 }],
           } satisfies PlanSessionRow
         : row("o4", TODAY, sportId, 60, "pending"),
     ],

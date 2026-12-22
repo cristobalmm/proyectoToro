@@ -1,4 +1,4 @@
-import type { PlanReason } from "@coach/core";
+import { spikeCap, type PlanReason } from "@coach/core";
 
 const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety"]);
 const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone"]);
@@ -19,12 +19,16 @@ export function parseReasons(raw: unknown): PlanReason[] | null {
     else if (x.code === "long" && isPosInt(x.typicalMin) && isPosInt(x.durationMin)) out.push({ code: "long", typicalMin: x.typicalMin, durationMin: x.durationMin });
     else if (x.code === "capped" && isPosInt(x.recentMaxMin) && isPosInt(x.durationMin))
       out.push({ code: "capped", recentMaxMin: x.recentMaxMin, durationMin: x.durationMin });
+    else if (x.code === "stretch" && isPosInt(x.recentMaxMin) && isPosInt(x.maxMin)) out.push({ code: "stretch", recentMaxMin: x.recentMaxMin, maxMin: x.maxMin });
   }
   return out.length ? out : null;
 }
 
-/** Una línea en español por razón (ADR 0021). `name` da el nombre del deporte. */
-export function reasonText(r: PlanReason, name: (sportId: string) => string): string {
+/**
+ * Una línea en español por razón (ADR 0021). `name` da el nombre del deporte; `canStretch`, si tiene sentido decir
+ * hasta dónde alargarla (no en una sesión ya resuelta ni en una de recuperación).
+ */
+export function reasonText(r: PlanReason, name: (sportId: string) => string, canStretch = true): string {
   switch (r.code) {
     case "spread":
       return "Se eligió entre tus horarios disponibles sin pegarlo a otra sesión de la semana.";
@@ -61,16 +65,38 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string): st
     case "long":
       return `Tu sesión larga de la semana: ${r.durationMin} min en vez de tus ${r.typicalMin} habituales, para progresar de a poco.`;
     case "capped":
-      return `${r.durationMin} min y no más: tu sesión más larga de los últimos 30 días fue de ${r.recentMaxMin} min, y conviene no pasarla por más de 10%.`;
+      return cappedText(r, canStretch);
+    case "stretch":
+      return `Si ese día andas bien, puedes llegar a ${r.maxMin} min: tu sesión más larga de este deporte en los últimos 30 días fue de ${r.recentMaxMin} min. Al registrar una más larga, sube tu tope para las próximas.`;
   }
+}
+
+/**
+ * Por qué dura menos que lo habitual (ADR 0026). Si el redondeo deja la sesión sin crecer, dice hasta dónde puedes
+ * llegar: sin eso, con sesiones cortas el tope no subiría nunca.
+ */
+function cappedText({ recentMaxMin, durationMin }: Extract<PlanReason, { code: "capped" }>, canStretch: boolean): string {
+  const cap = spikeCap(recentMaxMin);
+  const why = `tu sesión más larga de este deporte en los últimos 30 días fue de ${recentMaxMin} min, y conviene no pasarla por más de 10%`;
+  // Sin redondeo de por medio (o un plan guardado antes del ADR 0026): la duración es el tope.
+  if (durationMin >= cap) return `${durationMin} min y no más: ${why}.`;
+  const rounded = `${durationMin} min: ${why} (${cap} min). Lo redondeamos hacia abajo.`;
+  return canStretch && durationMin <= recentMaxMin && cap > recentMaxMin
+    ? `${rounded} Si ese día andas bien, puedes llegar a ${cap}: al registrar una más larga, sube tu tope para las próximas.`
+    : rounded;
+}
+
+/** ¿Tiene sentido invitar a alargarla? Solo pendientes desde hoy, y nunca las suaves (el motor las pone para recuperar). */
+export function canStretchSession(s: { status: string; date: string; intensity: string }, today: string): boolean {
+  return s.status === "pending" && s.date >= today && s.intensity !== "easy";
 }
 
 /**
  * Qué mostrar en "¿Por qué esta sesión?": las razones guardadas o, sin ellas, la verdad de por qué no hay
  * (sesión tuya o de un plan anterior a las explicaciones). Nunca se reconstruyen razones después.
  */
-export function whyLines(reasons: PlanReason[] | null | undefined, editedByUser: boolean, name: (sportId: string) => string): string[] {
+export function whyLines(reasons: PlanReason[] | null | undefined, editedByUser: boolean, name: (sportId: string) => string, canStretch = true): string[] {
   if (editedByUser) return ["La editaste tú: el motor la conserva tal cual y no tiene razones propias."];
   if (!reasons || reasons.length === 0) return ["Esta sesión es de un plan anterior a las explicaciones: el motor no guardó por qué la puso."];
-  return reasons.map((r) => reasonText(r, name));
+  return reasons.filter((r) => r.code !== "stretch" || canStretch).map((r) => reasonText(r, name, canStretch));
 }

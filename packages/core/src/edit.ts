@@ -1,6 +1,6 @@
 // Edición del plan (ADR 0018). Puro: sin I/O.
 import { addDays, isIsoDate } from "./dates";
-import { PLAN_V2, validatePlanV2 } from "./planner";
+import { roundedSpikeCap, validatePlanV2 } from "./planner";
 import type { PlanCheck, PlanContextV2, PlanValidationV2 } from "./planner";
 import type { ISODate, PlannedSession, SessionStatus } from "./types";
 
@@ -137,7 +137,7 @@ export function alternativeFor(warning: PlanCheck, sessions: PlannedSession[], c
     case "session_spike": {
       const max = ctx.recentMaxMin?.[s.sportId];
       if (max === undefined || !Number.isFinite(max) || max < 1) return null;
-      return checked({ durationMin: Math.floor(max * PLAN_V2.SPIKE_FACTOR) });
+      return checked({ durationMin: roundedSpikeCap(max) });
     }
     case "date_not_available": {
       const weekEnd = addDays(ctx.weekStart, 7);

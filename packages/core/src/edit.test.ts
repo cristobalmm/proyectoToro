@@ -432,8 +432,8 @@ describe("alternativeFor", () => {
     });
   });
 
-  describe("session_spike → el tope", () => {
-    it("propone floor(máximo reciente × 1,1)", () => {
+  describe("session_spike → el tope redondeado a múltiplo de 5 (ADR 0026)", () => {
+    it("propone el tope (+10%) redondeado hacia abajo a múltiplo de 5", () => {
       const c = pc({ recentMaxMin: { swimming: 55 } });
       const sessions = [session(D(4), { durationMin: 90, editedByUser: true })];
       const w = warningFor(sessions, c, "session_spike", 0);
@@ -444,7 +444,14 @@ describe("alternativeFor", () => {
       const c = pc({ recentMaxMin: { swimming: 30, tennis: 40 } });
       const sessions = [session(D(3)), session(D(5), { sportId: "tennis", durationMin: 120 })];
       const w = warningFor(sessions, c, "session_spike", 1);
-      expect(alternativeFor(w, sessions, c, 1)).toEqual({ durationMin: 44 });
+      expect(alternativeFor(w, sessions, c, 1)).toEqual({ durationMin: 40 });
+    });
+
+    it.each([[40, 40], [37, 40], [46, 50], [9, 9], [3, 3]])("máximo %d → propone %d", (max, expected) => {
+      const c = pc({ recentMaxMin: { swimming: max } });
+      const sessions = [session(D(4), { durationMin: 90, editedByUser: true })];
+      const w = warningFor(sessions, c, "session_spike", 0);
+      expect(alternativeFor(w, sessions, c, 0)).toEqual({ durationMin: expected });
     });
 
     it("aplicar la alternativa elimina la advertencia de esa sesión", () => {

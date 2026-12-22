@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseReasons, reasonText, whyLines } from "./reason-text";
+import { canStretchSession, parseReasons, reasonText, whyLines } from "./reason-text";
 
 const NAMES: Record<string, string> = { swimming: "Natación", tennis: "Tenis" };
 const name = (id: string) => NAMES[id] ?? id;
@@ -16,6 +16,8 @@ describe("parseReasons", () => {
         { code: "resume", sportId: "swimming", days: 20 },
         { code: "resume", sportId: "swimming", days: 3 },
         { code: "zone" },
+        { code: "stretch", recentMaxMin: 45, maxMin: 49 },
+        { code: "stretch", recentMaxMin: 45 },
         { code: "inventada" },
         { code: "focus" },
         { code: "long", typicalMin: "45", durationMin: 56 },
@@ -30,6 +32,7 @@ describe("parseReasons", () => {
       { code: "capped", recentMaxMin: 30, durationMin: 33 },
       { code: "resume", sportId: "swimming", days: 20 },
       { code: "zone" },
+      { code: "stretch", recentMaxMin: 45, maxMin: 49 },
     ]);
   });
   it("sin lista o sin nada válido = null", () => {
@@ -50,9 +53,6 @@ describe("reasonText", () => {
     expect(reasonText({ code: "long", typicalMin: 45, durationMin: 56 }, name)).toBe(
       "Tu sesión larga de la semana: 56 min en vez de tus 45 habituales, para progresar de a poco.",
     );
-    expect(reasonText({ code: "capped", recentMaxMin: 30, durationMin: 33 }, name)).toBe(
-      "33 min y no más: tu sesión más larga de los últimos 30 días fue de 30 min, y conviene no pasarla por más de 10%.",
-    );
     expect(reasonText({ code: "place", sportId: "tennis" }, name)).toContain("tenis sí se puede");
     expect(reasonText({ code: "plan_b", sportId: "swimming" }, name)).toBe(
       "Va con plan B: el fútbol depende de juntar gente; si no se arma, natación cuenta igual para tu semana.",
@@ -67,9 +67,43 @@ describe("reasonText", () => {
   });
 });
 
+describe("reasonText: sesión acortada por el tope (ADR 0026)", () => {
+  const capped = (recentMaxMin: number, durationMin: number) => reasonText({ code: "capped", recentMaxMin, durationMin }, name);
+  it("redondeada y sin crecer: dice el tope real y hasta dónde puedes llegar", () => {
+    expect(capped(35, 35)).toBe(
+      "35 min: tu sesión más larga de este deporte en los últimos 30 días fue de 35 min, y conviene no pasarla por más de 10% (38 min). Lo redondeamos hacia abajo. Si ese día andas bien, puedes llegar a 38: al registrar una más larga, sube tu tope para las próximas.",
+    );
+  });
+  it("redondeada pero ya más larga que la anterior: no invita a alargarla", () => {
+    expect(capped(47, 50)).toContain("(51 min). Lo redondeamos hacia abajo.");
+    expect(capped(47, 50)).not.toContain("puedes llegar");
+  });
+  it("el tope justo, o un plan guardado antes del redondeo: no habla de redondear", () => {
+    expect(capped(50, 55)).toBe(
+      "55 min y no más: tu sesión más larga de este deporte en los últimos 30 días fue de 50 min, y conviene no pasarla por más de 10%.",
+    );
+    expect(capped(35, 38)).toContain("38 min y no más");
+  });
+  it("con un máximo muy corto el tope no crece: no promete que suba", () => {
+    expect(capped(9, 9)).not.toContain("puedes llegar");
+  });
+});
+
 describe("whyLines", () => {
   it("con razones: una línea por razón", () => {
     expect(whyLines([{ code: "spread" }, { code: "moderate" }], false, name)).toHaveLength(2);
+  });
+  it("invita a alargarla solo cuando corresponde", () => {
+    const capped = { code: "capped", recentMaxMin: 35, durationMin: 35 } as const;
+    const stretch = { code: "stretch", recentMaxMin: 45, maxMin: 49 } as const;
+    expect(whyLines([capped], false, name)[0]).toContain("puedes llegar a 38");
+    expect(whyLines([stretch], false, name)[0]).toContain("puedes llegar a 49 min");
+    expect(whyLines([capped, stretch], false, name, false).join()).not.toContain("puedes llegar");
+    const s = { status: "pending", date: "2026-12-22", intensity: "moderate" };
+    expect(canStretchSession(s, "2026-12-22")).toBe(true);
+    expect(canStretchSession({ ...s, intensity: "easy" }, "2026-12-22")).toBe(false);
+    expect(canStretchSession({ ...s, status: "done" }, "2026-12-22")).toBe(false);
+    expect(canStretchSession(s, "2026-12-23")).toBe(false);
   });
   it("editada por ti: lo dice, aunque llegaran razones", () => {
     expect(whyLines([{ code: "spread" }], true, name)).toEqual(["La editaste tú: el motor la conserva tal cual y no tiene razones propias."]);

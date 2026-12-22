@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { RULES, type SessionChanges } from "@coach/core";
 import { editPlan } from "@/app/actions/plan-edit";
 import { longDateEs } from "@/lib/plan/dates";
+import { INTENSITIES } from "@/lib/plan/intensity";
 import { STALE } from "@/lib/plan/edit-flow";
 import { saveFailure } from "@/lib/save-failure";
 import {
@@ -40,11 +41,6 @@ export type SessionSheetProps = {
   onClose: (message?: string) => void;
 };
 
-const INTENSITIES: { value: Intensity; label: string; help: string }[] = [
-  { value: "easy", label: "Suave", help: "Puedes conversar sin esfuerzo." },
-  { value: "moderate", label: "Moderada", help: "Cuesta, pero es sostenible." },
-  { value: "hard", label: "Exigente", help: "Al límite; necesitas recuperarte." },
-];
 const STATUS_LABEL: Record<Status, string> = { pending: "Pendiente", done: "La hice", skipped: "No la hice", moved: "Movida" };
 const MAX_MIN = RULES.maxSessionMinutes;
 
@@ -111,7 +107,8 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
   const submit = (override: SessionChanges = {}, accepted: string[] = []) => {
     const built = buildEditRequest({ session, values: { date, sportId, durationMin, intensity, status }, today, override });
     if (!built.ok) {
-      if (built.error === "no_changes") onClose();
+      // Una alternativa puede ser justo lo que ya tenía (p. ej. volver al tope): se dice, para no dejar la duda.
+      if (built.error === "no_changes") onClose(Object.keys(override).length ? "Tu sesión queda como estaba." : undefined);
       else {
         setPickStatus(true);
         setPhase("form");
