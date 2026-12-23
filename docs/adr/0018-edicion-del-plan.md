@@ -80,6 +80,7 @@ Decisiones del dueño (9 dic 2026): opción 1 para las exigentes, A y B recomend
   Hoy dice "1 de 2" y la semana cuenta para la racha al cumplir 2. Cada semana pasada se mide con su propia meta
   si la tuvo (`weekTargets` en `consistencyStreak`/`consistencyBase`); si no, con la del perfil. Una semana con
   meta 0 es una semana libre: no suma y corta la racha (salvo la semana en curso, que nunca la corta).
+  La semana en que empezaste tiene su propia regla (ADR 0029).
   Límite conocido: la meta de una semana pasada se reconstruye con la meta del perfil de hoy más el ajuste que
   tuvo esa semana; si cambiaste tu meta habitual después, esa semana se mide con la meta nueva.
 

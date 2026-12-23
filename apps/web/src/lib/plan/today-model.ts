@@ -10,6 +10,8 @@ import {
   routeKey,
   addDays,
   consistencyBase,
+  firstWeekTargetDays,
+  weekStartOf,
   consistencyStreak,
   MAX_STREAK_WEEKS,
   consistencyOutlook,
@@ -121,6 +123,8 @@ export type TodayModel = {
   todaySessions: SessionView[];
   /** Las tres métricas del carrusel (ADR 0016). */
   slides: MetricSlide[];
+  /** Meta rebajada porque partiste a mitad de esta semana (ADR 0029). null si no aplica o si ya la cambiaste tú. */
+  firstWeek: { from: number; to: number } | null;
   /** Base de la constancia para recalcularla en pantalla (registro optimista); las reglas están en el core. */
   consistency: ConsistencyBase & {
     /** Días posteriores a hoy con sesiones planificadas pendientes. */
@@ -172,6 +176,8 @@ export function buildTodayModel(input: {
   userSports?: string[];
   /** Meta de días de cada semana que tiene una propia (lunes → días; ADR 0018 §4). La de esta semana incluida. */
   weekTargets?: Partial<Record<string, number>>;
+  /** Día en que armaste tu semana por primera vez (ADR 0029). */
+  startedOn?: string | null;
   /** Último peso registrado (kg), para la energía estimada de las tarjetas. Nunca sale del servidor. */
   weightKg?: number | null;
   /** Tus trekkings con nombre, para comparar el mismo cerro y sugerir nombres. */
@@ -316,6 +322,9 @@ export function buildTodayModel(input: {
     futureDays: new Set(future.map((s) => s.date)).size,
     todayOutsidePlan: input.todayOutsidePlan ?? false,
   };
+  const startedOn = input.startedOn ?? null;
+  const firstTarget = startedOn && weekStartOf(startedOn) === weekStart ? firstWeekTargetDays(targetDays, startedOn) : targetDays;
+  const firstWeek = firstTarget !== targetDays && weekTargetDays === firstTarget ? { from: targetDays, to: firstTarget } : null;
   const isLastDay = today === addDays(weekStart, 6);
 
   return {
@@ -337,6 +346,7 @@ export function buildTodayModel(input: {
     todaySessions,
     next,
     slides,
+    firstWeek,
     consistency,
     isLastDay,
   };
@@ -369,6 +379,12 @@ const days = (k: number) => (k === 1 ? "1 día" : `${k} días`);
  * (así coincide con el carrusel incluso durante la actualización optimista).
  */
 export function honestText(m: TodayModel): string {
+  const text = weekText(m);
+  if (!m.firstWeek) return text;
+  return `${text} Partiste con la semana ya empezada, así que por esta semana tu meta es de ${days(m.firstWeek.to)}, no de ${m.firstWeek.from}.`;
+}
+
+function weekText(m: TodayModel): string {
   const now = consistencyNow(m);
   const o = consistencyOutlook(now.activeDays, now.targetDays, now.remainingDays);
   const { activeDays: a, targetDays: t } = now;

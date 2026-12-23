@@ -2,7 +2,8 @@ import {
   achievements,
   addDays,
   consistencyStreak,
-  effectiveTargetDays,
+  firstWeekTargetDays,
+  weekTargetsOf,
   isValidLog,
   dominantSportInRange,
   MAX_STREAK_WEEKS,
@@ -18,7 +19,7 @@ import { achievementsView } from "@/lib/achievements-text";
 import { ACHIEVEMENT_COLUMNS, toFullLog, type LogRow } from "@/lib/plan/achievements-input";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { isSupabaseConfigured } from "@/lib/env";
-import { todayIn } from "@/lib/plan/dates";
+import { startedOnOf, todayIn } from "@/lib/plan/dates";
 import { progressHeadline } from "@/lib/progress-text";
 import { SPORT_THEMES, themeFor } from "@/lib/sport-theme";
 import { createClient } from "@/lib/supabase/server";
@@ -82,7 +83,9 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   let gymRows: (GymRow & { date: string })[] = [];
   let gymMissing = false;
   /** Metas propias por semana (como en Hoy). */
-  let weekTargets: Record<string, number> = {};
+  let weekTargets: Partial<Record<string, number>> = {};
+  let firstWeekTarget: number | null = null; // solo si partiste con la semana empezada y no la ajustaste (ADR 0029)
+  let firstWeekStart = "";
   let firstActivity: string | undefined;
   let sportNames: Record<string, string> = NAMES;
   const preview = !isSupabaseConfigured();
@@ -202,9 +205,13 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
         .map(({ r, date }) => ({ date, exercise: r.exercise as string, sets: r.sets as number, reps: r.reps as number, kg: r.kg === null ? null : Number(r.kg) }));
     }
     if (weekAdjustRes.error) console.error("[progreso] metas por semana", weekAdjustRes.error);
-    weekTargets = Object.fromEntries(
-      (weekAdjustRes.data ?? []).map((w) => [w.week_start as string, effectiveTargetDays(targetDays, w.target_days_adjust as number)]),
-    );
+    const startedOn = startedOnOf(profile);
+    weekTargets = weekTargetsOf(targetDays, startedOn, (weekAdjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number })));
+    if (startedOn) {
+      firstWeekStart = weekStartOf(startedOn);
+      const goal = firstWeekTargetDays(targetDays, startedOn);
+      if (goal !== targetDays && weekTargets[firstWeekStart] === goal) firstWeekTarget = goal;
+    }
     firstActivity = firstRes.data?.date ?? undefined;
     sportNames = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id, s.name]));
   }
@@ -231,6 +238,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
         gymMissing,
       )}
       targetDays={targetDays}
+      // El gráfico usa una sola línea de meta; si la primera semana tuvo otra, se dice (ADR 0029).
+      firstWeekTarget={weeks.some((w) => w.weekStart === firstWeekStart) ? firstWeekTarget : null}
       sportNames={sportNames}
       preview={preview}
     />

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, datesOfWeek } from "./dates";
-import { alternativeFor, applyPlanEdit, effectiveTargetDays, nextTargetAdjust, releaseBlockedEdits, unacceptedWarnings } from "./edit";
+import { alternativeFor, applyPlanEdit, effectiveTargetDays, firstWeekTargetDays, weekTargetsOf, nextTargetAdjust, releaseBlockedEdits, unacceptedWarnings } from "./edit";
 import type { EditCtx, PlanEdit, SessionChanges } from "./edit";
 import * as core from "./index";
 import { validatePlanV2 } from "./planner";
@@ -828,5 +828,50 @@ describe("releaseBlockedEdits — al replanificar, tus sesiones bloqueadas vuelv
     const r = releaseBlockedEdits(sessions, awayFri);
     expect(sessions).toEqual(snapshot);
     expect(r.kept).not.toBe(sessions);
+  });
+});
+
+describe("firstWeekTargetDays — primera semana a medias (ADR 0029)", () => {
+  // 2026-12-21 es lunes.
+  it("si partes el lunes, la meta es la completa", () => {
+    for (let t = 1; t <= 7; t++) expect(firstWeekTargetDays(t, "2026-12-21")).toBe(t);
+  });
+
+  it("con meta 3 baja según los días que quedan, contando el que partes", () => {
+    const byDay = [21, 22, 23, 24, 25, 26, 27].map((d) => firstWeekTargetDays(3, `2026-12-${d}`));
+    expect(byDay).toEqual([3, 3, 2, 2, 1, 1, 1]);
+  });
+
+  it("siempre queda entre 1 y los días que quedan, y nunca sobre la meta", () => {
+    for (let t = 1; t <= 7; t++) {
+      for (let i = 0; i < 7; i++) {
+        const r = firstWeekTargetDays(t, `2026-12-${21 + i}`);
+        expect(r).toBeGreaterThanOrEqual(1);
+        expect(r).toBeLessThanOrEqual(Math.min(t, 7 - i));
+      }
+    }
+  });
+
+  it("sin fecha válida usa la meta completa; meta 0 sigue en 0", () => {
+    expect(firstWeekTargetDays(3, null)).toBe(3);
+    expect(firstWeekTargetDays(3, "no-es-fecha")).toBe(3);
+    expect(firstWeekTargetDays(0, "2026-12-24")).toBe(0);
+  });
+});
+
+describe("weekTargetsOf", () => {
+  it("la primera semana lleva su propia meta y las demás quedan sin entrada", () => {
+    expect(weekTargetsOf(3, "2026-12-24", [])).toEqual({ "2026-12-21": 2 });
+    expect(weekTargetsOf(3, "2026-12-21", [])).toEqual({});
+    expect(weekTargetsOf(3, null, [])).toEqual({});
+  });
+
+  it("los ajustes se suman a la meta de su semana", () => {
+    const adjusts = [
+      { weekStart: "2026-12-21", adjust: 1 },
+      { weekStart: "2026-12-28", adjust: -1 },
+    ];
+    expect(weekTargetsOf(3, "2026-12-24", adjusts)).toEqual({ "2026-12-21": 3, "2026-12-28": 2 });
+    expect(weekTargetsOf(3, null, adjusts)).toEqual({ "2026-12-21": 4, "2026-12-28": 2 });
   });
 });

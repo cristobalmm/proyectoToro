@@ -13,6 +13,21 @@ const model = (sessions: PlanSessionRow[], history: SessionLog[], targetDays = 3
   buildTodayModel({ weekStart: WEEK, today: TODAY, sessions, logs: history, history, sportNames: {}, targetDays });
 
 describe("texto honesto de constancia", () => {
+  it("primera semana a medias: explica la meta rebajada, y deja de hacerlo si la cambiaste (ADR 0029)", () => {
+    const at = (startedOn: string, target: number) =>
+      honestText(
+        buildTodayModel({
+          weekStart: WEEK, today: TODAY, sessions: [row("t", TODAY, "pending"), row("f", "2026-12-11", "pending")], logs: [], history: [],
+          sportNames: {}, targetDays: 3, startedOn, weekTargets: { [WEEK]: target },
+        }),
+      );
+    expect(at(TODAY, 2)).toBe(
+      "Llevas 0 de 2 días. Te faltan 2 y quedan 2 días con sesión: tienes que cumplirlos todos. Partiste con la semana ya empezada, así que por esta semana tu meta es de 2 días, no de 3.",
+    );
+    expect(at(TODAY, 3)).not.toContain("Partiste");
+    expect(at("2026-12-02", 3)).not.toContain("Partiste");
+  });
+
   it("alcanzable: dice cuántos días faltan y si hay margen", () => {
     const m = model([row("a", "2026-12-07", "done"), row("t", TODAY, "pending"), row("f", "2026-12-11", "pending"), row("g", "2026-12-12", "pending")], [log("2026-12-07")]);
     expect(honestText(m)).toBe("Llevas 1 de 3 días. Te faltan 2 y quedan 3 días con sesión: basta con cumplir 2 días.");

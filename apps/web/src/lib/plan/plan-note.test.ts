@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dateIn, planNoteOf } from "./dates";
+import { dateIn, planNoteOf, startedOnOf } from "./dates";
 
 describe("dateIn", () => {
   it("usa la zona horaria del usuario: a las 01:30 UTC en Chile todavía es el día anterior", () => {
@@ -8,6 +8,13 @@ describe("dateIn", () => {
   });
   it("con una zona inválida usa la de Chile", () => {
     expect(dateIn("Marte/Olimpo", "2026-12-09T01:30:00Z")).toBe("2026-12-08");
+  });
+});
+
+describe("startedOnOf (ADR 0029)", () => {
+  it("un domingo en la noche en Chile sigue siendo domingo, aunque en UTC ya sea lunes", () => {
+    expect(startedOnOf({ setup_completed_at: "2026-12-21T02:30:00Z", timezone: "America/Santiago" })).toBe("2026-12-20");
+    expect(startedOnOf({ setup_completed_at: null, timezone: "America/Santiago" })).toBeNull();
   });
 });
 

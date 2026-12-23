@@ -18,6 +18,8 @@ type Props = {
   achievements: AchievementsView;
   /** Meta actual de días por semana (la de "Arma tu semana"). */
   targetDays: number;
+  /** Meta de la primera semana, si partiste a mitad y se ve en el gráfico (ADR 0029). */
+  firstWeekTarget?: number | null;
   sportNames: Record<string, string>;
   preview?: boolean;
 };
@@ -36,7 +38,7 @@ const BAR_NOT_MET = "#4691ab";
 
 const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
 
-export function ProgressView({ theme, headline, weeks, summary, streak, records, achievements, targetDays, sportNames, preview = false }: Props) {
+export function ProgressView({ theme, headline, weeks, summary, streak, records, achievements, targetDays, firstWeekTarget = null, sportNames, preview = false }: Props) {
   const [selected, setSelected] = useState(weeks.length - 1);
   // Escala fija (7 días + un poco de aire para la boya): una semana completa siempre se ve igual de alta.
   const MAX_DAYS = 7.5;
@@ -126,6 +128,8 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
           <p id="weeks-note" className={`mt-2 text-[12px] leading-[1.4] ${muted}`}>
             La línea marca tu meta actual ({days(targetDays)}). Las semanas pasadas también se miden con esa meta, aunque
             antes tuvieras otra.
+            {firstWeekTarget !== null &&
+              ` Partiste con la primera semana ya empezada: para tu racha y tus logros, su meta es de ${days(firstWeekTarget)}.`}
           </p>
         </section>
 
