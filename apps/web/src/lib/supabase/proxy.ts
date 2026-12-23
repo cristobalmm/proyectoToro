@@ -4,7 +4,7 @@ import { isSupabaseConfigured, publicEnv } from "@/lib/env";
 
 /**
  * Rutas que se pueden ver sin sesión.
- * `/api/` queda fuera del middleware: cada ruta de API valida su propia autorización
+ * `/api/` queda fuera del proxy: cada ruta de API valida su propia autorización
  * (sesión, o CRON_SECRET en los cron). Así un cron nunca recibe un redirect a /login.
  */
 function isPublicPath(pathname: string): boolean {

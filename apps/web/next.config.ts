@@ -17,7 +17,10 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Las reglas para agentes viven en CLAUDE.md: Next no genera su propio AGENTS.md en `pnpm dev` (ADR 0033).
+  agentRules: false,
   experimental: {
+    agentUpgrade: false,
     // Volver a una pestaña ya visitada en los últimos 30 s es instantáneo (no se pide de nuevo al servidor).
     // Guardar algo (server actions con revalidatePath) invalida este caché: nunca se ve un dato viejo tuyo.
     staleTimes: { dynamic: 30 },

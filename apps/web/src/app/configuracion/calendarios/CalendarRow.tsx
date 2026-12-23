@@ -27,6 +27,7 @@ export function CalendarRow({ row, disabled }: { row: CalendarRowData; disabled:
 
   // Si no se pudo guardar, el selector vuelve a mostrar el tipo real.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- patrón anterior a Next 16 (ADR 0033)
     if (kindState.error) setKind(row.kind);
   }, [kindState, row.kind]);
 

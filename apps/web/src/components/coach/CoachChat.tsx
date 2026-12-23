@@ -85,6 +85,7 @@ export function CoachChat({ name }: { name: string | null }) {
     try {
       const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "[]");
       if (Array.isArray(saved)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- la conversación vive en el navegador
         setTurns(
           saved
             .filter((t) => t && (t.role === "user" || t.role === "assistant") && typeof t.content === "string")

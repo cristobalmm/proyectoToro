@@ -96,12 +96,14 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
   useEffect(() => {
     if (!userId) return;
     const draft = restoreDraft(readDraft(userId), saved, catalog.map((s) => s.id));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- el borrador vive en el navegador
     if (draft) show(draft);
     setDraftRead(true);
     // Solo al abrir: después manda el formulario.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- patrón anterior a Next 16 (ADR 0033)
     if (dirty) setDiscarded(false);
     // Mientras se guarda manda la marca de "enviado" (abajo).
     if (userId && draftRead && !sending.current) writeDraft(userId, dirty ? serializeDraft(saved, values) : null);
