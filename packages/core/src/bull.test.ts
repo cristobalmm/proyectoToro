@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACHIEVEMENTS, achievements, type Achievements, type EarnedMilestone, type Milestone, type NextMilestone } from "./achievements";
-import { bullParts, closestPart, type BullPart, type BullPartState } from "./bull";
+import { bullLevels, bullParts, bullSteps, closestPart, type BullLevels, type BullPart, type BullPartState } from "./bull";
 import { addDays } from "./dates";
 import type { ISODate, SessionLog } from "./types";
 
@@ -159,5 +159,90 @@ describe("closestPart", () => {
     const good = state("head", nextOf("head", 1, 10));
     expect(closestPart([bad, good])?.part).toBe("head");
     expect(closestPart([good, { ...bad, part: "bell" }])?.part).toBe("head");
+  });
+});
+
+const levels = (some: Partial<BullLevels> = {}): BullLevels => ({ horns: 0, head: 0, goggles: 0, headband: 0, bell: 0, ...some });
+const hit = (part: BullPart, value: number, date: ISODate, logId?: string): EarnedMilestone => ({
+  milestone: FAMILIES[part].make(value),
+  date,
+  ...(logId !== undefined ? { logId } : {}),
+});
+
+describe("bullLevels", () => {
+  it("da el nivel de cada pieza, con 0 en las que no tienen hitos", () => {
+    expect(bullLevels(bullParts(made([])))).toEqual(levels());
+    const a = made([earnedOf("goggles", 5), earnedOf("goggles", 10), earnedOf("bell", 1000)]);
+    expect(bullLevels(bullParts(a))).toEqual(levels({ goggles: 2, bell: 1 }));
+  });
+});
+
+describe("bullSteps", () => {
+  it("un registro que cruza varios hitos de una pieza la sube todos esos niveles de una vez", () => {
+    // Desordenados a propósito: cuenta la posición por umbral, no el orden de entrada.
+    const a = made([hit("goggles", 50, "2026-12-02", "x"), hit("goggles", 5, "2026-12-01", "w"), hit("goggles", 10, "2026-12-02", "x"), hit("goggles", 25, "2026-12-02", "x")]);
+    expect(bullSteps(a, "x")).toEqual({ before: levels({ goggles: 1 }), after: levels({ goggles: 4 }), parts: ["goggles"] });
+  });
+
+  it("lista las piezas ganadas en el orden del toro y sin repetir", () => {
+    const a = made([
+      hit("bell", 1000, "2026-12-01", "x"),
+      hit("head", 25, "2026-12-01", "x"),
+      hit("head", 10, "2026-12-01", "x"),
+      hit("horns", 2, "2026-12-01", "x"),
+    ]);
+    expect(bullSteps(a, "x")).toEqual({ before: levels(), after: levels({ horns: 1, head: 2, bell: 1 }), parts: ["horns", "head", "bell"] });
+  });
+
+  it("las demás piezas quedan iguales, con lo ganado hasta ese día inclusive y nada posterior", () => {
+    const a = made([
+      hit("head", 10, "2026-11-30", "antes"),
+      hit("headband", 10, "2026-12-01", "mismo-dia"),
+      hit("goggles", 5, "2026-12-01", "x"),
+      hit("goggles", 10, "2026-12-02", "despues"),
+      hit("head", 25, "2026-12-02", "despues"),
+      hit("bell", 1000, "2026-12-02", "despues"),
+    ]);
+    expect(bullSteps(a, "x")).toEqual({
+      before: levels({ head: 1, headband: 1 }),
+      after: levels({ head: 1, headband: 1, goggles: 1 }),
+      parts: ["goggles"],
+    });
+  });
+
+  it("dos registros del mismo día que suben la misma pieza muestran cada uno su propio paso", () => {
+    const a = made([hit("goggles", 5, "2026-11-01", "w"), hit("goggles", 10, "2026-12-01", "x"), hit("goggles", 25, "2026-12-01", "y")]);
+    expect(bullSteps(a, "x")).toEqual({ before: levels({ goggles: 1 }), after: levels({ goggles: 2 }), parts: ["goggles"] });
+    expect(bullSteps(a, "y")).toEqual({ before: levels({ goggles: 2 }), after: levels({ goggles: 3 }), parts: ["goggles"] });
+  });
+
+  it("devuelve null con un id vacío o desconocido, y los hitos sin logId nunca calzan", () => {
+    const a = made([hit("head", 10, "2026-12-01"), hit("goggles", 5, "2026-12-01", ""), hit("bell", 1000, "2026-12-01", "x")]);
+    for (const id of ["", "otro", "undefined"]) expect(bullSteps(a, id)).toBeNull();
+    expect(bullSteps(made([]), "x")).toBeNull();
+  });
+
+  it("con registros reales muestra el toro del momento de cada sesión", () => {
+    const a = calc([
+      log(monday(2), "swimming", 300, { id: "a", distanceM: 5000 }),
+      log(monday(1), "swimming", 300, { id: "b", distanceM: 5000 }), // 10 km, 10 horas y 2 semanas seguidas
+      log(addDays(monday(1), 1), "tennis", 30, { id: "sin-hito" }),
+      log(monday(0), "hiking", 120, { id: "c", elevationGainM: 1200 }),
+    ]);
+    expect(bullSteps(a, "a")).toEqual({ before: levels(), after: levels({ goggles: 1 }), parts: ["goggles"] });
+    const afterB = levels({ horns: 1, head: 1, goggles: 2 });
+    expect(bullSteps(a, "b")).toEqual({ before: levels({ goggles: 1 }), after: afterB, parts: ["horns", "head", "goggles"] });
+    expect(bullSteps(a, "sin-hito")).toBeNull();
+    const last = bullSteps(a, "c");
+    expect(last).toEqual({ before: afterB, after: { ...afterB, bell: 1 }, parts: ["bell"] });
+    // El último hito deja el toro como está hoy.
+    expect(last?.after).toEqual(bullLevels(bullParts(a)));
+  });
+
+  it("no muta la entrada", () => {
+    const a = made([hit("head", 25, "2026-12-01", "x"), hit("horns", 2, "2026-12-02", "y"), hit("head", 10, "2026-12-01", "x")]);
+    const copy = structuredClone(a);
+    expect(bullSteps(a, "x")).not.toBeNull();
+    expect(a).toEqual(copy);
   });
 });

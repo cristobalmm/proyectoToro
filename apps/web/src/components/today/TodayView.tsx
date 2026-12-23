@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
+import { AchievementBull } from "@/components/brand/AchievementBull";
 import { RememberTheme } from "@/components/brand/RememberTheme";
-import { useCallback, useEffect, useOptimistic, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
 import { BottomNav } from "@/components/nav/BottomNav";
 import { saveFailure } from "@/lib/save-failure";
@@ -89,6 +91,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
 
   // Hoja "Registrar sesión": al cerrarla, el foco vuelve al botón que la abrió.
   const [logging, setLogging] = useState<string | null>(null);
+  // ¿Se abrió para corregir una sesión ya hecha? Entonces sus logros no se celebran de nuevo.
+  const correcting = useRef(false);
   const loggingSession = m.todaySessions.find((s) => s.id === logging) ?? null;
   const closeLog = useCallback(() => {
     setLogging((id) => {
@@ -98,7 +102,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   }, []);
 
   // Tarjeta de una sesión hecha (fase 3a-6): al registrarla o al tocar "Ver resumen".
-  const [cardFor, setCardFor] = useState<{ id: string; justSaved: boolean; focus: string } | null>(null);
+  const [cardFor, setCardFor] = useState<{ id: string; justSaved: boolean; celebrate?: boolean; focus: string } | null>(null);
   const openCard = cardFor ? m.cards[cardFor.id] : undefined;
   // Si la tarjeta no llegó con el plan actualizado (sesión reemplazada, error), no queda nada colgando: se cierra
   // y el foco vuelve a la sesión. Así nunca aparece sola más tarde.
@@ -230,7 +234,10 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                 <div className="relative z-10 flex gap-2.5">
                   <button
                     type="button"
-                    onClick={() => setLogging(s.id)}
+                    onClick={() => {
+                      correcting.current = false;
+                      setLogging(s.id);
+                    }}
                     aria-haspopup="dialog"
                     data-log={s.id}
                     className="h-12 flex-1 rounded-[14px] bg-btn text-base font-semibold text-btn-text transition-transform active:scale-[0.97]"
@@ -269,7 +276,10 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                   {s.status === "done" && (
                     <button
                       type="button"
-                      onClick={() => setLogging(s.id)}
+                      onClick={() => {
+                        correcting.current = true;
+                        setLogging(s.id);
+                      }}
                       aria-haspopup="dialog"
                       data-log={s.id}
                       className="h-11 rounded-[14px] border-[1.5px] border-btn-2 px-4 text-sm font-medium text-white"
@@ -352,6 +362,23 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           })}
         </ol>
 
+        {m.nextPiece && (
+          <Link href="/progreso" className="mx-6 mt-3 flex items-center gap-3 rounded-[16px] border-[1.5px] border-line bg-white px-3 py-2.5 active:scale-[0.98]">
+            <AchievementBull levels={m.nextPiece.levels} only={m.nextPiece.part} className="h-10 w-12 shrink-0" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-semibold leading-tight">
+                <span className="font-normal text-muted">Próximo logro: </span>
+                {m.nextPiece.title}
+              </span>
+              <span aria-hidden="true" className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-page ring-1 ring-line">
+                <span className="block h-full rounded-full bg-achievement" style={{ width: `${Math.round(m.nextPiece.ratio * 100)}%` }} />
+              </span>
+              <span className="mt-1 block text-[12px] text-muted">{m.nextPiece.progress}</span>
+            </span>
+            <span aria-hidden="true" className="text-muted">›</span>
+          </Link>
+        )}
+
         <div className="mt-2">
           <MetricCarousel slides={liveSlides} theme={m.theme} />
         </div>
@@ -379,7 +406,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             const id = loggingSession.id;
             setLogging(null);
             // Al cerrar la tarjeta, el foco vuelve a "Ver resumen" de esa sesión (o a su botón de registro).
-            setCardFor({ id, justSaved: true, focus: `[data-card="${id}"], [data-log="${id}"]` });
+            setCardFor({ id, justSaved: true, celebrate: !correcting.current, focus: `[data-card="${id}"], [data-log="${id}"]` });
           }}
         />
       )}
@@ -469,6 +496,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           weekText={honestText(m)}
           next={m.next}
           justSaved={cardFor.justSaved}
+          celebrate={cardFor.celebrate ?? false}
           onClose={closeCard}
         />
       )}
@@ -515,7 +543,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             if (notices) setFlash(notices);
             const { fromDay, session } = logStep;
             setLogStep(null);
-            setCardFor({ id: result.sessionId ?? session.id, justSaved: true, focus: `[data-day="${fromDay}"]` });
+            setCardFor({ id: result.sessionId ?? session.id, justSaved: true, celebrate: session.status !== "done", focus: `[data-day="${fromDay}"]` });
           }}
         />
       )}

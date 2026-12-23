@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Achievements } from "@coach/core";
-import { bullView } from "./bull-text";
+import { bullView, nextPieceView, stepLines } from "./bull-text";
 
 const empty: Achievements = { earned: [], next: [], records: [], currentStreak: 0 };
 const hours = { milestone: { kind: "hours", hours: 10 }, current: 0, target: 10, remaining: 10 } as const;
@@ -44,5 +44,24 @@ describe("bullView", () => {
     const earned = [1000, 5000, 10000, 25000, 50000].map((meters) => ({ milestone: { kind: "elevation" as const, meters }, date: "2026-11-30" }));
     const bell = bullView({ ...empty, earned }, false)!.parts.find((p) => p.part === "bell")!;
     expect([bell.level, bell.max, bell.next]).toEqual([5, 5, null]);
+  });
+});
+
+describe("nextPieceView (Inicio)", () => {
+  it("la pieza más avanzada, con lo que falta", () => {
+    expect(nextPieceView({ ...empty, next: [streak, hours] }, true)).toMatchObject({
+      part: "horns", name: "Cuernos", title: "2 semanas seguidas cumpliendo tu meta", progress: "Llevas 1 semana; te falta 1 semana.", ratio: 0.5,
+    });
+  });
+  it("sin avance, o con el historial incompleto: nada", () => {
+    expect(nextPieceView({ ...empty, next: [hours] }, true)).toBeNull();
+    expect(nextPieceView({ ...empty, next: [streak, hours] }, false)).toBeNull();
+  });
+});
+
+describe("stepLines", () => {
+  it("una línea por pieza que subió, con su nivel", () => {
+    const none = { horns: 0, head: 0, goggles: 0, headband: 0, bell: 0 };
+    expect(stepLines({ before: none, after: { ...none, horns: 1, bell: 2 }, parts: ["horns", "bell"] })).toEqual(["Cuernos: nivel 1 de 6.", "Cencerro: nivel 2 de 5."]);
   });
 });

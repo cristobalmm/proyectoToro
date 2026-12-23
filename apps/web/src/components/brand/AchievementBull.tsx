@@ -1,6 +1,5 @@
 import type { CSSProperties } from "react";
-import type { BullPart } from "@coach/core";
-import type { BullLevels } from "@/lib/bull-text";
+import type { BullLevels, BullPart } from "@coach/core";
 
 const GOLD = "#f4b942";
 const GOLD_EDGE = "#c98f12";
@@ -73,11 +72,13 @@ const CROP: Record<BullPart, string> = {
 
 /**
  * El toro de los logros (UX-3, ADR 0030): el mismo dibujo de BullLogo, por piezas que suben de nivel. Los accesorios de
- * un deporte no se dibujan hasta ganar su primer nivel. Con `only` se ve una sola pieza. Decorativo: los niveles
+ * un deporte no se dibujan hasta ganar su primer nivel. Con `only` se ve una sola pieza; `pop` anima las recién ganadas. Decorativo: los niveles
  * van siempre en texto al lado.
  */
-export function AchievementBull({ levels, only, className }: { levels: BullLevels; only?: BullPart; className?: string }) {
+export function AchievementBull({ levels, only, pop, className }: { levels: BullLevels; only?: BullPart; pop?: BullPart[]; className?: string }) {
   const show = (p: BullPart) => (only ? only === p : p === "horns" || p === "head" || levels[p] > 0);
+  /** Las piezas recién ganadas saltan una vez (`.bull-pop`). */
+  const pieceClass = (p: BullPart) => (pop?.includes(p) ? "bull-pop" : undefined);
   const style = {
     "--ghost": "color-mix(in srgb, var(--ink) 9%, white)",
     "--ghost-edge": "color-mix(in srgb, var(--ink) 38%, white)",
@@ -90,13 +91,13 @@ export function AchievementBull({ levels, only, className }: { levels: BullLevel
   return (
     <svg viewBox={only ? CROP[only] : `0 ${top} 100 ${bottom - top}`} className={className} style={style} aria-hidden="true">
       {show("horns") && (
-        <>
+        <g className={pieceClass("horns")}>
           <Horn level={levels.horns} />
           <Horn level={levels.horns} right />
-        </>
+        </g>
       )}
       {show("head") && (
-        <>
+        <g className={pieceClass("head")}>
           {HEAD.map((h, i) => (
             <polygon
               key={h.points}
@@ -116,10 +117,10 @@ export function AchievementBull({ levels, only, className }: { levels: BullLevel
               <path d="M61.5 57 L54 59.5 L60 61 Z" fill={levels.head >= 5 ? "white" : "var(--ghost-edge)"} />
             </>
           )}
-        </>
+        </g>
       )}
       {show("goggles") && (
-        <g>
+        <g className={pieceClass("goggles")}>
           <path d="M34.3 58 L20 54 M65.7 58 L80 54 M47 58.5 L53 58.5" stroke="var(--ink)" strokeWidth={3} strokeLinecap="round" fill="none" />
           {[false, true].map((r) => (
             <g key={String(r)} transform={r ? "translate(100 0) scale(-1 1)" : undefined}>
@@ -132,7 +133,7 @@ export function AchievementBull({ levels, only, className }: { levels: BullLevel
         </g>
       )}
       {show("headband") && (
-        <g>
+        <g className={pieceClass("headband")}>
           <path d="M61 47 L72 43 L69 48 L74 51 L61 49.5 Z" fill="#c8452f" />
           {Array.from({ length: 6 }, (_, i) => (
             <rect key={i} x={BAND_X[0] + i * bandW} y={45.6} width={bandW} height={5} fill={i < levels.headband ? "#c8452f" : "white"} stroke="#8f2c1b" strokeWidth={0.45} />
@@ -140,7 +141,7 @@ export function AchievementBull({ levels, only, className }: { levels: BullLevel
         </g>
       )}
       {show("bell") && (
-        <g>
+        <g className={pieceClass("bell")}>
           {!only && <path d="M34 65 Q35 87 47 93 M66 65 Q65 87 53 93" stroke="#8a5a2b" strokeWidth={2.4} strokeLinecap="round" fill="none" />}
           <path d="M46.5 95 v-3 h7 v3" fill="none" stroke={GOLD_EDGE} strokeWidth={1.8} />
           <circle cx={50} cy={110} r={2.4} fill={GOLD_EDGE} />

@@ -1,6 +1,6 @@
 // Entradas de los logros (ADR 0022), las mismas en Hoy y en Progreso: de filas de session_logs a SessionLog, y qué
 // logró cada sesión de esta semana para la tarjeta (3a-2).
-import { achievements, achievementsOfLog, type Milestone, type PersonalRecord, type SessionLog } from "@coach/core";
+import { achievements, achievementsOfLog, bullSteps, type Achievements, type BullSteps, type Milestone, type PersonalRecord, type SessionLog } from "@coach/core";
 
 export type LogRow = {
   id: string;
@@ -32,7 +32,13 @@ export function toFullLog(l: LogRow): SessionLog {
   };
 }
 
-export type LogAchievements = Record<string, { milestones: Milestone[]; records: PersonalRecord[] }>;
+/** `bull`: cómo cambió el toro con ese registro (ADR 0030). */
+export type LogAchievements = Record<string, { milestones: Milestone[]; records: PersonalRecord[]; bull?: BullSteps }>;
+
+type Context = { today: string; targetDays: number; weekTargets: Partial<Record<string, number>> };
+/** Los logros de todo el historial, para Inicio. */
+export const achievementsOfRows = (rows: LogRow[], ctx: Context): Achievements =>
+  achievements({ logs: rows.map(toFullLog), today: ctx.today, targetDays: ctx.targetDays, weekTargets: ctx.weekTargets });
 
 /**
  * Qué logró cada sesión del plan de esta semana (registros por toque). Sin historial completo no se destaca nada:
@@ -41,15 +47,17 @@ export type LogAchievements = Record<string, { milestones: Milestone[]; records:
 export function logAchievementsOf(
   rows: LogRow[],
   complete: boolean,
-  ctx: { today: string; weekStart: string; targetDays: number; weekTargets: Partial<Record<string, number>> },
+  ctx: Context & { weekStart: string },
+  a: Achievements = achievementsOfRows(rows, ctx),
 ): LogAchievements {
   if (!complete) return {};
-  const a = achievements({ logs: rows.map(toFullLog), today: ctx.today, targetDays: ctx.targetDays, weekTargets: ctx.weekTargets });
   const out: LogAchievements = {};
   for (const l of rows) {
     if (l.source !== "tap" || !l.planned_session_id || l.date < ctx.weekStart || l.date > ctx.today) continue;
     const x = achievementsOfLog(a, l.id);
-    if (x.milestones.length + x.records.length > 0) out[l.planned_session_id] = x;
+    if (x.milestones.length + x.records.length === 0) continue;
+    const bull = bullSteps(a, l.id);
+    out[l.planned_session_id] = { ...x, ...(bull ? { bull } : {}) };
   }
   return out;
 }

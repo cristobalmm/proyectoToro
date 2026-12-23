@@ -1,5 +1,5 @@
 // Textos de los logros (fase 3a, ADR 0022). Solo formato: qué se ganó y cuánto falta lo decide core (achievements).
-import { ACHIEVEMENTS, type Achievements, type Milestone, type NextMilestone, type PersonalRecord } from "@coach/core";
+import { ACHIEVEMENTS, type Achievements, type BullSteps, type Milestone, type NextMilestone, type PersonalRecord } from "@coach/core";
 import { formatPace } from "./plan/log-input";
 import { formatDuration } from "./plan/post-session-text";
 
@@ -121,7 +121,8 @@ export function achievementsView(a: Achievements, partial: boolean, gymMissing =
   };
 }
 
-export type CardAchievements = { title: string; lines: string[] };
+/** `bull`: el toro antes y después de esta sesión, si subió alguna pieza (ADR 0030). */
+export type CardAchievements = { title: string; lines: string[]; bull?: BullSteps & { lines: string[] } };
 
 /** Destacado de la tarjeta tras la sesión (3a-2): lo que logró este registro. null si nada. */
 export function cardAchievementsView(x: { milestones: Milestone[]; records: PersonalRecord[] }): CardAchievements | null {
