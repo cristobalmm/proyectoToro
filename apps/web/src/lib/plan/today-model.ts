@@ -42,6 +42,7 @@ import {
   hikePerformance,
   weekConsistency,
   weekEffort,
+  weekStep,
 } from "@coach/core";
 import { themeFor, type SportTheme } from "@/lib/sport-theme";
 import { weekdayNameEs } from "./dates";
@@ -307,7 +308,8 @@ export function buildTodayModel(input: {
         });
         const highlight = input.logAchievements?.[s.id];
         const ach = highlight ? cardAchievementsView(highlight) : null;
-        const view = { ...cardView(card, name(doneSport)), ...(ach ? { achievements: { ...ach, ...(highlight?.bull ? { bull: { ...highlight.bull, lines: stepLines(highlight.bull) } } : {}) } } : {}) };
+        const week = weekStep(history, s.date, today, targetDays, weekTargets);
+        const view = { ...cardView(card, name(doneSport)), ...(week ? { week } : {}), ...(ach ? { achievements: { ...ach, ...(highlight?.bull ? { bull: { ...highlight.bull, lines: stepLines(highlight.bull) } } : {}) } } : {}) };
         // Gimnasio con ejercicios (ADR 0019, paso 5b): volumen, mejores pesos y qué trabajaste (solo con fuente).
         const rows = doneSport === "gym" ? (logged?.exercises ?? []) : [];
         if (rows.length > 0) {

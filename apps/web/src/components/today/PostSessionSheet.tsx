@@ -3,13 +3,18 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AchievementBull } from "@/components/brand/AchievementBull";
+import { WeekRing } from "@/components/brand/WeekRing";
 import type { CardAchievements } from "@/lib/achievements-text";
 import type { CardView } from "@/lib/plan/post-session-text";
+import { weekStepTitle } from "@/lib/plan/week-step-text";
+import type { WeekStep } from "@coach/core";
 
 type Props = {
   card: CardView;
   /** El texto honesto de la semana (el mismo de Hoy). */
   weekText: string;
+  /** Tus días de la semana, los mismos que muestra Inicio. */
+  week: { activeDays: number; targetDays: number };
   /** Tu próxima sesión planificada, si hay. */
   next: { when: string; title: string } | null;
   /** Recién registrada (el título lo dice). */
@@ -23,7 +28,7 @@ type Props = {
  * Tarjeta después de una sesión (fase 3a-6, sin IA): qué hiciste, energía estimada, qué trabajaste, tu progreso
  * y tu semana. Cada parte aparece solo si hay datos para decirla con honestidad (core: postSessionCard).
  */
-export function PostSessionSheet({ card, weekText, next, justSaved, celebrate, onClose }: Props) {
+export function PostSessionSheet({ card, weekText, week, next, justSaved, celebrate, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -59,6 +64,20 @@ export function PostSessionSheet({ card, weekText, next, justSaved, celebrate, o
         </h2>
         {card.pace && <p className="mt-1 text-[15px]">{card.pace}</p>}
 
+        {/* Primero lo que esta sesión le sumó a tu semana (UX-4): es la recompensa de todos los días. */}
+        <section aria-labelledby="card-week" className={section}>
+          <div className="flex items-center gap-3.5">
+            {card.week && <RingStep step={card.week} now={week} animate={celebrate} />}
+            <div className="min-w-0 flex-1">
+              <h3 id="card-week" className={celebrate && card.week ? "text-[17px] font-bold leading-tight" : heading}>
+                {celebrate && card.week ? weekStepTitle(card.week) : "Tu semana"}
+              </h3>
+              <p className="mt-1 text-[15px] leading-[1.45]">{weekText}</p>
+            </div>
+          </div>
+          {next && <p className="mt-2 text-[15px] leading-[1.45]">{`Lo que sigue: ${next.when}, ${next.title.toLowerCase()}.`}</p>}
+        </section>
+
         {card.achievements && (
           <section aria-labelledby="card-achievements" className="mt-4 rounded-[18px] border-2 border-[#c98f12] bg-achievement px-4 py-3 text-ink">
             <h3 id="card-achievements" className="flex items-center gap-2 font-display text-xl font-bold">
@@ -70,7 +89,7 @@ export function PostSessionSheet({ card, weekText, next, justSaved, celebrate, o
                 <li key={l}>{l}</li>
               ))}
             </ul>
-            {card.achievements.bull && <BullStep bull={card.achievements.bull} animate={celebrate} />}
+            {card.achievements.bull && <BullStep bull={card.achievements.bull} animate={celebrate} afterRing={card.week !== undefined && card.week.daysAfter > card.week.daysBefore} />}
           </section>
         )}
 
@@ -157,14 +176,6 @@ export function PostSessionSheet({ card, weekText, next, justSaved, celebrate, o
           </section>
         )}
 
-        <section aria-labelledby="card-week" className={section}>
-          <h3 id="card-week" className={heading}>
-            Tu semana
-          </h3>
-          <p className="mt-1 text-[15px] leading-[1.45]">{weekText}</p>
-          {next && <p className="mt-1 text-[15px] leading-[1.45]">{`Lo que sigue: ${next.when}, ${next.title.toLowerCase()}.`}</p>}
-        </section>
-
         <form method="dialog" className="mt-5">
           <button className="h-[52px] w-full rounded-2xl bg-btn font-semibold text-btn-text">Listo</button>
         </form>
@@ -173,16 +184,28 @@ export function PostSessionSheet({ card, weekText, next, justSaved, celebrate, o
   );
 }
 
+/** El aro de la semana. Recién registrada, parte como estaba y se llena el tramo de ese día; si cumple la meta, se cierra. */
+function RingStep({ step, now, animate }: { step: WeekStep; now: { activeDays: number; targetDays: number }; animate: boolean }) {
+  const moves = animate && step.daysAfter > step.daysBefore;
+  const [filled, setFilled] = useState(() => !moves || window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    if (filled) return;
+    const t = setTimeout(() => setFilled(true), 450);
+    return () => clearTimeout(t);
+  }, [filled]);
+  return <WeekRing days={filled ? now.activeDays : step.daysBefore} target={now.targetDays} pop={moves && filled} className="h-[110px] w-[95px] shrink-0 overflow-visible [--ring-bg:white]" />;
+}
+
 /** El toro con la pieza que ganaste. Recién registrada, parte como estaba y la pieza sube a la vista. */
-function BullStep({ bull, animate }: { bull: NonNullable<CardAchievements["bull"]>; animate: boolean }) {
+function BullStep({ bull, animate, afterRing }: { bull: NonNullable<CardAchievements["bull"]>; animate: boolean; afterRing: boolean }) {
   // Con "reducir movimiento" se ve directo como quedó. (La hoja solo se abre con un toque: aquí siempre hay navegador.)
   const [raised, setRaised] = useState(() => !animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => {
     if (raised) return;
-    // Un momento para ver cómo estaba, con la hoja ya abierta.
-    const t = setTimeout(() => setRaised(true), 700);
+    // Un momento para ver cómo estaba; si el aro de la semana se mueve, después de él: una cosa a la vez.
+    const t = setTimeout(() => setRaised(true), afterRing ? 1700 : 700);
     return () => clearTimeout(t);
-  }, [raised]);
+  }, [raised, afterRing]);
   return (
     <div className="mt-3 rounded-[14px] bg-white px-3 pb-3 pt-3">
       <AchievementBull levels={raised ? bull.after : bull.before} pop={animate && raised ? bull.parts : undefined} className="mx-auto h-[170px] w-full overflow-visible" />

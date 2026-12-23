@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { AchievementBull } from "@/components/brand/AchievementBull";
+import { WeekRing } from "@/components/brand/WeekRing";
 import { RememberTheme } from "@/components/brand/RememberTheme";
 import { useCallback, useEffect, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 import { setSessionStatus, type CheckinStatus } from "@/app/actions/checkin";
@@ -22,6 +23,7 @@ import { SessionDetailSheet } from "./SessionDetailSheet";
 import { SessionSheet } from "./SessionSheet";
 import { canRelocateToday, consistencyNow, honestText, type DayStatus, type SessionView, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
+import { streakLine } from "@/lib/plan/week-step-text";
 import { themeInfo } from "@/lib/sport-theme";
 
 type Props = {
@@ -189,12 +191,15 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
       {/* La vista previa (datos de ejemplo) no cambia el color de tu pantalla de carga. */}
       {!preview && <RememberTheme theme={m.theme} />}
       <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col pb-24">
-        <header className="flex items-end justify-between gap-3 px-6 pt-12">
+        <header className="flex items-center justify-between gap-3 px-6 pt-12">
           <div className="min-w-0 flex-1">
+            {account}
             <p className="text-sm text-muted">{dateLabel}</p>
             <h1 className="mt-0.5 font-display text-[34px] font-extrabold leading-none tracking-[0.5px]">{info.title}</h1>
+            {streakLine(now.streak) && <p className="mt-1 text-sm font-semibold">{streakLine(now.streak)}</p>}
           </div>
-          {account}
+          {/* Los mismos días van en texto en la lámina de constancia y en la frase de la semana. */}
+          <WeekRing days={now.activeDays} target={now.targetDays} className="h-[92px] w-[80px] shrink-0" />
         </header>
 
         {/* Primero lo que vienes a hacer (la sesión de hoy y tu semana); después cómo vas y, al final, los avisos
@@ -494,6 +499,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           key={cardFor.id}
           card={openCard}
           weekText={honestText(m)}
+          week={now}
           next={m.next}
           justSaved={cardFor.justSaved}
           celebrate={cardFor.celebrate ?? false}
