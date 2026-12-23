@@ -38,6 +38,7 @@ export default async function CalendarsPage() {
       .order("label");
     loadError = Boolean(error);
     if (error) console.error("[calendarios] error al cargar", error.code);
+    // eslint-disable-next-line react-hooks/purity -- componente de servidor: se dibuja una vez por visita
     const now = Date.now();
     rows = (data ?? []).map((c) => ({
       id: c.id as number,

@@ -14,6 +14,7 @@ const isStandalone = () =>
  */
 export function LoginOptions() {
   const [installed, setInstalled] = useState<boolean | null>(null);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- el servidor no sabe si la app está instalada
   useEffect(() => setInstalled(isStandalone()), []);
 
   const google = (

@@ -21,7 +21,7 @@ export async function createClient() {
             cookieStore.set(name, value, options),
           );
         } catch {
-          // Llamado desde un Server Component: las cookies se refrescan en el middleware (fase 1).
+          // Llamado desde un Server Component: las cookies se refrescan en el proxy (src/proxy.ts).
         }
       },
     },

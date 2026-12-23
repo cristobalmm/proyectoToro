@@ -9,10 +9,5 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "build": "pnpm --filter web build",
     "eval": "pnpm --filter @coach/agent eval"
-  },
-  "pnpm": {
-    "patchedDependencies": {
-      "next@15.5.29": "patches/next@15.5.29.patch"
-    }
   }
 }

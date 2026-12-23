@@ -22,6 +22,7 @@ export function AddCalendarForm({ disabled }: { disabled: boolean }) {
   useEffect(() => {
     if (!state.at) return;
     if (state.ok) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- patrón anterior a Next 16 (ADR 0033)
       setLabel("");
       setUrl("");
       setKind("mixed");

@@ -123,7 +123,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
       if (cur) requestAnimationFrame(() => document.querySelector<HTMLElement>(cur.focus)?.focus());
       return null;
     });
-  }, []);
+  }, [setCardFor]);
 
   // Detalle de una sesión de hoy al tocar su tarjeta (UX-1b).
   const [detailFor, setDetailFor] = useState<string | null>(null);
@@ -150,6 +150,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   useEffect(() => {
     if (editing?.sessionId && !editingSession) {
       const day = editing.fromDay;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- patrón anterior a Next 16 (ADR 0033)
       setEditing(null);
       requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${day}"]`)?.focus());
     }
@@ -166,7 +167,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
       return null;
     });
     if (message) setFlash(message);
-  }, []);
+  }, [setEditing, setFlash]);
   // "La hice" desde editar o agregar: el mismo formulario de registro, con el cambio al plan si lo hay (ADR 0027).
   // Guarda una copia de la sesión: al guardar, el plan nuevo trae otros ids.
   const [logStep, setLogStep] = useState<(LogStep & { fromDay: string; planId: string | null }) | null>(null);
@@ -176,7 +177,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
       return null;
     });
     if (message) setFlash(message);
-  }, []);
+  }, [setLogStep, setFlash]);
   const cancelLogStep = useCallback(() => closeLogStep(), [closeLogStep]);
   // Al cerrar la hoja, el foco vuelve al día que se tocó (la hoja se desmonta).
   const closeSheet = useCallback(() => {

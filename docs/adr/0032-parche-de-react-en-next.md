@@ -1,6 +1,6 @@
 # ADR 0032 — Parche a React dentro de Next 15 ("Guardando…" pegado)
 
-Fecha: 22 dic 2026 · Estado: aceptada, temporal
+Fecha: 22 dic 2026 · Estado: reemplazada por el ADR 0033 (el parche se quitó al subir a Next 16)
 
 ## Contexto
 A veces, al registrar una sesión, la hoja se quedaba en "Guardando…" para siempre. El registro sí quedaba guardado y el

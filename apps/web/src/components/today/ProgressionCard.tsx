@@ -23,6 +23,7 @@ export function ProgressionCard({ suggestion, view, weekStart }: { suggestion: P
         const k = window.localStorage.key(i);
         if (k?.startsWith("progresion-ahora-no-") && !k.startsWith(`progresion-ahora-no-${weekStart}-`)) window.localStorage.removeItem(k);
       }
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- "Ahora no" vive en el navegador
       setHidden(window.localStorage.getItem(storageKey) === "1");
     } catch {
       setHidden(false);

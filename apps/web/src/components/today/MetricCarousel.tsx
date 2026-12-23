@@ -25,6 +25,7 @@ export function MetricCarousel({ slides, theme }: Props) {
       return;
     }
     const s = slides[active];
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- patrón anterior a Next 16 (ADR 0033)
     if (s) setAnnounced(`Lámina ${active + 1} de ${slides.length}: ${s.name}. ${s.description}`);
     // Solo cuando cambia la lámina activa.
     // eslint-disable-next-line react-hooks/exhaustive-deps

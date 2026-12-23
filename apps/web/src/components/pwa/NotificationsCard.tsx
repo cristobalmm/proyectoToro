@@ -69,6 +69,7 @@ export function NotificationsCard() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- el estado de los avisos vive en el navegador
     refresh().catch(() => setView("unsupported"));
   }, []);
 
