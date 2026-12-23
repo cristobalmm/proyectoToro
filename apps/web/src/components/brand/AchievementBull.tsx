@@ -1,0 +1,173 @@
+import type { CSSProperties } from "react";
+import type { BullPart } from "@coach/core";
+import type { BullLevels } from "@/lib/bull-text";
+
+const GOLD = "#f4b942";
+const GOLD_EDGE = "#c98f12";
+type Pt = readonly [number, number];
+const lerp = (a: Pt, b: Pt, t: number): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+const poly = (...p: Pt[]) => p.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+const mirror = ([x, y]: Pt): Pt => [100 - x, y];
+
+/** Tono de cada faceta: mezcla la tinta del tema con blanco, para que se note el plegado. */
+const shade = (white: number) => `color-mix(in srgb, var(--ink) ${100 - white}%, white)`;
+
+/** Las 7 facetas de la cabeza, en el orden en que se ganan (del hocico a la frente). */
+const HEAD: { points: string; tone: number }[] = [
+  { points: "37,73 63,73 50,89", tone: 0 },
+  { points: "35.1,62 50,62 50,73 37,73", tone: 14 },
+  { points: "50,62 64.9,62 63,73 50,73", tone: 6 },
+  { points: "33.6,53 50,53 50,62 35.1,62", tone: 22 },
+  { points: "50,53 66.4,53 64.9,62 50,62", tone: 12 },
+  { points: "40,44 50,44 50,55 36,55", tone: 10 },
+  { points: "50,44 60,44 64,55 50,55", tone: 0 },
+];
+
+const HORN_LEVELS = 6;
+const A: Pt = [24, 39]; // borde de arriba, donde nace el cuerno
+const B: Pt = [14, 46]; // borde de abajo
+const ROOT: Pt[] = [[40, 44], [36, 55]];
+
+const hornTip = (level: number) => lerp([13, 33], [3, 3], level / HORN_LEVELS);
+
+/** Un cuerno: crece con cada nivel y suma un anillo dorado por hito. */
+function Horn({ level, right = false }: { level: number; right?: boolean }) {
+  const f = right ? mirror : (p: Pt) => p;
+  const tip = hornTip(level);
+  const lit = level > 0;
+  return (
+    <g>
+      <polygon
+        points={poly(f(tip), f(A), f(ROOT[0]!), f(ROOT[1]!), f(B))}
+        fill={lit ? shade(right ? 0 : 10) : "var(--ghost)"}
+        stroke={lit ? shade(right ? 0 : 10) : "var(--ghost-edge)"}
+        strokeWidth={0.6}
+        strokeLinejoin="round"
+      />
+      {Array.from({ length: level }, (_, i) => {
+        const from = 0.04 + (i * 0.8) / HORN_LEVELS;
+        const to = from + 0.07;
+        return <polygon key={i} points={poly(f(lerp(A, tip, from)), f(lerp(A, tip, to)), f(lerp(B, tip, to)), f(lerp(B, tip, from)))} fill={GOLD} />;
+      })}
+    </g>
+  );
+}
+
+const LENS = "M37 55 L47 55 L48.5 59 L46 63 L38 63 L36 59 Z";
+/** Cencerro: arriba y abajo del cuerpo, que se ensancha 5 por lado. */
+const BELL_TOP = 95;
+const BELL_BOTTOM = 109;
+const BELL_W = 6.5;
+const bellHalf = (y: number) => BELL_W + ((y - BELL_TOP) * 5) / (BELL_BOTTOM - BELL_TOP);
+const BELL = `M${50 - BELL_W} ${BELL_TOP} H${50 + BELL_W} L${50 + bellHalf(BELL_BOTTOM)} ${BELL_BOTTOM} H${50 - bellHalf(BELL_BOTTOM)} Z`;
+const BAND_X = [38.6, 61.4] as const;
+
+/** Encuadre de cada pieza, para mostrarla sola. */
+const CROP: Record<BullPart, string> = {
+  horns: "0 0 100 60",
+  head: "20 38 60 56",
+  goggles: "16 47 68 24",
+  headband: "30 38 48 20",
+  bell: "34 88 32 27",
+};
+
+/**
+ * El toro de los logros (UX-3, ADR 0030): el mismo dibujo de BullLogo, por piezas que suben de nivel. Los accesorios de
+ * un deporte no se dibujan hasta ganar su primer nivel. Con `only` se ve una sola pieza. Decorativo: los niveles
+ * van siempre en texto al lado.
+ */
+export function AchievementBull({ levels, only, className }: { levels: BullLevels; only?: BullPart; className?: string }) {
+  const show = (p: BullPart) => (only ? only === p : p === "horns" || p === "head" || levels[p] > 0);
+  const style = {
+    "--ghost": "color-mix(in srgb, var(--ink) 9%, white)",
+    "--ghost-edge": "color-mix(in srgb, var(--ink) 38%, white)",
+  } as CSSProperties;
+  // El encuadre parte en la punta de los cuernos: así el toro ocupa todo el alto en cualquier nivel.
+  const top = Math.min(hornTip(levels.horns)[1] - 3, 26);
+  const bottom = levels.bell > 0 ? 114 : 91;
+  const water = 63 - (8 * levels.goggles) / 6;
+  const bandW = (BAND_X[1] - BAND_X[0]) / 6;
+  return (
+    <svg viewBox={only ? CROP[only] : `0 ${top} 100 ${bottom - top}`} className={className} style={style} aria-hidden="true">
+      {show("horns") && (
+        <>
+          <Horn level={levels.horns} />
+          <Horn level={levels.horns} right />
+        </>
+      )}
+      {show("head") && (
+        <>
+          {HEAD.map((h, i) => (
+            <polygon
+              key={h.points}
+              points={h.points}
+              fill={i < levels.head ? shade(h.tone) : "var(--ghost)"}
+              stroke={i < levels.head ? shade(h.tone) : "var(--ghost-edge)"}
+              strokeWidth={0.5}
+              strokeLinejoin="round"
+            />
+          ))}
+          <path d="M41 74 L46 74 L44 79 Z M54 74 L59 74 L56 79 Z" fill={levels.head > 0 ? "white" : "var(--ghost-edge)"} />
+          {/* Ojos, mientras no haya antiparras */}
+          {!only && levels.goggles === 0 && (
+            <>
+              {/* Cada ojo, según si su faceta (la 4.ª y la 5.ª) ya está encendida */}
+              <path d="M38.5 57 L46 59.5 L40 61 Z" fill={levels.head >= 4 ? "white" : "var(--ghost-edge)"} />
+              <path d="M61.5 57 L54 59.5 L60 61 Z" fill={levels.head >= 5 ? "white" : "var(--ghost-edge)"} />
+            </>
+          )}
+        </>
+      )}
+      {show("goggles") && (
+        <g>
+          <path d="M34.3 58 L20 54 M65.7 58 L80 54 M47 58.5 L53 58.5" stroke="var(--ink)" strokeWidth={3} strokeLinecap="round" fill="none" />
+          {[false, true].map((r) => (
+            <g key={String(r)} transform={r ? "translate(100 0) scale(-1 1)" : undefined}>
+              <path d={LENS} fill="white" />
+              {/* El lente se llena de agua: los cortes siguen el borde del lente */}
+              <path d={lensWater(water)} fill="#2ba3c6" />
+              <path d={LENS} fill="none" stroke={GOLD} strokeWidth={1.3} strokeLinejoin="round" />
+            </g>
+          ))}
+        </g>
+      )}
+      {show("headband") && (
+        <g>
+          <path d="M61 47 L72 43 L69 48 L74 51 L61 49.5 Z" fill="#c8452f" />
+          {Array.from({ length: 6 }, (_, i) => (
+            <rect key={i} x={BAND_X[0] + i * bandW} y={45.6} width={bandW} height={5} fill={i < levels.headband ? "#c8452f" : "white"} stroke="#8f2c1b" strokeWidth={0.45} />
+          ))}
+        </g>
+      )}
+      {show("bell") && (
+        <g>
+          {!only && <path d="M34 65 Q35 87 47 93 M66 65 Q65 87 53 93" stroke="#8a5a2b" strokeWidth={2.4} strokeLinecap="round" fill="none" />}
+          <path d="M46.5 95 v-3 h7 v3" fill="none" stroke={GOLD_EDGE} strokeWidth={1.8} />
+          <circle cx={50} cy={110} r={2.4} fill={GOLD_EDGE} />
+          {Array.from({ length: 5 }, (_, i) => {
+            // De abajo hacia arriba, como se sube un cerro.
+            const step = (BELL_BOTTOM - BELL_TOP) / 5;
+            const y1 = BELL_BOTTOM - i * step;
+            const y0 = y1 - step;
+            return (
+              <polygon
+                key={i}
+                points={poly([50 - bellHalf(y0), y0], [50 + bellHalf(y0), y0], [50 + bellHalf(y1), y1], [50 - bellHalf(y1), y1])}
+                fill={i < levels.bell ? (i % 2 ? "#e0a32e" : GOLD) : "white"}
+              />
+            );
+          })}
+          <path d={BELL} fill="none" stroke={GOLD_EDGE} strokeWidth={1.2} strokeLinejoin="round" />
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/** La parte del lente bajo la línea de agua `y` (55 = lleno, 63 = vacío). */
+function lensWater(y: number): string {
+  const left = y <= 59 ? 37 - (y - 55) / 4 : 36 + (y - 59) / 2;
+  const right = y <= 59 ? 47 + ((y - 55) * 1.5) / 4 : 48.5 - ((y - 59) * 2.5) / 4;
+  const middle = y < 59;
+  return `M${left} ${y} L${right} ${y} ${middle ? "L48.5 59 " : ""}L46 63 L38 63 ${middle ? "L36 59 " : ""}Z`;
+}
