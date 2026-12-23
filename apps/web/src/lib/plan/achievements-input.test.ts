@@ -21,6 +21,8 @@ describe("logAchievementsOf", () => {
   it("la sesión tap de esta semana que cruza un hito lo lleva", () => {
     const out = logAchievementsOf([...before, row("t", "2026-12-08", 20)], true, ctx);
     expect(out["p-t"]?.milestones).toEqual([{ kind: "hours", hours: 10 }]);
+    // Y lleva cómo cambió el toro (ADR 0030).
+    expect(out["p-t"]?.bull).toMatchObject({ parts: ["head"], before: { head: 0 }, after: { head: 1 } });
   });
   it("historial incompleto: nada", () => {
     expect(logAchievementsOf([...before, row("t", "2026-12-08", 20)], false, ctx)).toEqual({});

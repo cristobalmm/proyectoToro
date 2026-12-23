@@ -37,7 +37,8 @@ import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
 import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
-import { ACHIEVEMENT_COLUMNS, logAchievementsOf, type LogAchievements, type LogRow } from "@/lib/plan/achievements-input";
+import { nextPieceView } from "@/lib/bull-text";
+import { ACHIEVEMENT_COLUMNS, achievementsOfRows, logAchievementsOf, type LogRow } from "@/lib/plan/achievements-input";
 import { gymWeekBySession } from "@/lib/plan/gym-input";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { parseLastProgression, progressionView } from "@/lib/plan/progression-text";
@@ -114,7 +115,7 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
@@ -197,6 +198,22 @@ export default async function Home({ searchParams }: Props) {
           .range(from, to),
       GYM_LIMIT,
       { key: (r) => `${r.log_id}:${r.position}` },
+    ),
+    // Todo el historial, para los logros (columnas mínimas). En paralelo con lo demás: no suma una espera aparte.
+    fetchAll<LogRow>(
+      (from, to, withCount) =>
+        supabase
+          .from("session_logs")
+          .select(ACHIEVEMENT_COLUMNS, withCount ? { count: "exact" } : undefined)
+          .lte("date", today)
+          .order("date", { ascending: false })
+          // El mismo día, en el orden en que se registraron: el hito es de la sesión que lo cruzó.
+          .order("created_at")
+          .order("id")
+          .range(from, to) as unknown as PromiseLike<FetchPage<LogRow>>,
+      ACHIEVEMENT_LOGS,
+      // Con más registros que el máximo no se dice nada: no vale la pena leer todas las páginas.
+      { key: (r) => r.id, stopIfOver: true },
     ),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
@@ -349,27 +366,14 @@ export default async function Home({ searchParams }: Props) {
   const weekAdjusts = (weekAdjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number }));
   const startedOn = startedOnOf(profile);
   const weekTargets = weekTargetsOf(baseTarget, startedOn, weekAdjusts);
-  // Logros de cada sesión de esta semana (ADR 0022, 3a-2). Solo si hay alguna sesión registrada por toque esta semana
-  // (si no, no hay tarjeta que destacar). Con historial fallido o incompleto no se destaca nada (sería afirmar algo falso).
-  let logAchievements: LogAchievements = {};
-  if ((logsRes.data ?? []).some((l) => l.source === "tap" && l.planned_session_id)) {
-    const all = await fetchAll<LogRow>(
-      (from, to, withCount) =>
-        supabase
-          .from("session_logs")
-          .select(ACHIEVEMENT_COLUMNS, withCount ? { count: "exact" } : undefined)
-          .lte("date", today)
-          .order("date", { ascending: false })
-          .order("id")
-          .range(from, to) as unknown as PromiseLike<FetchPage<LogRow>>,
-      ACHIEVEMENT_LOGS,
-      // Con más registros que el máximo no se destaca nada: no vale la pena leer todas las páginas.
-      { key: (r) => r.id, stopIfOver: true },
-    );
-    if (all.error) console.error("[home] historial para logros", all.error);
-    else if (!all.complete) console.warn("[home] historial largo: sin destacar logros");
-    logAchievements = logAchievementsOf(all.rows, all.complete && !all.error, { today, weekStart, targetDays: baseTarget, weekTargets });
-  }
+  // Logros de cada sesión de esta semana (ADR 0022, 3a-2) y la próxima pieza del toro (ADR 0030). Con historial fallido
+  // o incompleto no se dice nada (sería afirmar algo falso).
+  if (allLogsRes.error) console.error("[home] historial para logros", allLogsRes.error);
+  else if (!allLogsRes.complete) console.warn("[home] historial largo: sin destacar logros");
+  const achievementsReady = allLogsRes.complete && !allLogsRes.error;
+  const achievementContext = { today, weekStart, targetDays: baseTarget, weekTargets };
+  const earned = achievementsOfRows(achievementsReady ? allLogsRes.rows : [], achievementContext);
+  const logAchievements = logAchievementsOf(allLogsRes.rows, achievementsReady, achievementContext, earned);
 
   const routeLogs: SessionLog[] = routeRows.map((l) => ({
     date: l.date,
@@ -386,6 +390,7 @@ export default async function Home({ searchParams }: Props) {
     gymHistory,
     gymHistoryComplete,
     logAchievements,
+    nextPiece: nextPieceView(earned, achievementsReady),
     gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
     history,

@@ -16,7 +16,7 @@ export interface BullPartState {
   next: NextMilestone | null;
 }
 
-const MAX_LEVEL: Record<BullPart, number> = {
+export const BULL_MAX_LEVEL: Record<BullPart, number> = {
   horns: ACHIEVEMENTS.STREAK_WEEKS.length,
   head: ACHIEVEMENTS.TOTAL_HOURS.length,
   goggles: ACHIEVEMENTS.SWIM_KM.length,
@@ -47,7 +47,7 @@ export function bullParts(a: Achievements): BullPartState[] {
     return {
       part,
       level: earned.length,
-      max: MAX_LEVEL[part],
+      max: BULL_MAX_LEVEL[part],
       earned,
       next: a.next.find((n) => placeOf(n.milestone).part === part) ?? null,
     };
@@ -67,4 +67,43 @@ export function closestPart(parts: BullPartState[]): BullPartState | null {
     }
   }
   return best;
+}
+
+export type BullLevels = Record<BullPart, number>;
+
+export function bullLevels(parts: BullPartState[]): BullLevels {
+  const levels: BullLevels = { horns: 0, head: 0, goggles: 0, headband: 0, bell: 0 };
+  for (const p of parts) levels[p.part] = p.level;
+  return levels;
+}
+
+/** Cómo estaba el toro antes y después de un registro, y qué piezas subió. */
+export interface BullSteps {
+  before: BullLevels;
+  after: BullLevels;
+  parts: BullPart[];
+}
+
+/** null si ese registro no ganó ningún hito. Muestra el toro de ese momento: lo ganado después no cuenta. */
+export function bullSteps(a: Achievements, logId: string): BullSteps | null {
+  if (logId === "") return null;
+  const date = a.earned.find((e) => e.logId === logId)?.date;
+  if (date === undefined) return null;
+  const all = bullParts(a);
+  const before = bullLevels(all);
+  const after = bullLevels(all);
+  const parts: BullPart[] = [];
+  for (const p of all) {
+    const own = p.earned.filter((e) => e.logId === logId).length;
+    if (own > 0) {
+      parts.push(p.part);
+      // La posición de su hito más alto, no el conteo del día: otra sesión del mismo día pudo subirla más.
+      after[p.part] = Math.max(...p.earned.map((e, i) => (e.logId === logId ? i + 1 : 0)));
+      before[p.part] = after[p.part] - own;
+    } else {
+      after[p.part] = p.earned.filter((e) => e.date <= date).length;
+      before[p.part] = after[p.part];
+    }
+  }
+  return { before, after, parts };
 }

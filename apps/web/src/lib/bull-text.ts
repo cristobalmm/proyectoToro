@@ -1,5 +1,5 @@
 // Textos del toro de los logros (UX-3, ADR 0030). Solo formato: piezas y niveles los decide core (bullParts).
-import { bullParts, closestPart, type Achievements, type BullPart } from "@coach/core";
+import { BULL_MAX_LEVEL, bullLevels, bullParts, closestPart, type Achievements, type BullLevels, type BullPart, type BullSteps } from "@coach/core";
 import { milestoneTitle, progressText, ratioOf, shortDate } from "./achievements-text";
 
 const PARTS: Record<BullPart, { name: string; rule: string; start: string }> = {
@@ -9,8 +9,6 @@ const PARTS: Record<BullPart, { name: string; rule: string; start: string }> = {
   headband: { name: "Cintillo", rule: "Se pinta con los km que trotas.", start: "cintillo (trote)" },
   bell: { name: "Cencerro", rule: "Se llena con el desnivel que subes en trekking.", start: "cencerro (trekking)" },
 };
-
-export type BullLevels = Record<BullPart, number>;
 
 export type BullPartView = {
   part: BullPart;
@@ -46,10 +44,9 @@ export function bullView(a: Achievements, partial: boolean): BullView | null {
   const open = all.filter((p) => p.level > 0 || p.next !== null);
   const locked = all.filter((p) => !open.includes(p)).map((p) => PARTS[p.part].start).filter(Boolean);
   const total = all.reduce((sum, p) => sum + p.level, 0);
-  const levelOf = (part: BullPart) => all.find((p) => p.part === part)!.level;
   const closest = closestPart(all);
   return {
-    levels: { horns: levelOf("horns"), head: levelOf("head"), goggles: levelOf("goggles"), headband: levelOf("headband"), bell: levelOf("bell") },
+    levels: bullLevels(all),
     summary:
       total === 0
         ? "Todavía es una silueta. Se arma con lo que registras."
@@ -68,3 +65,24 @@ export function bullView(a: Achievements, partial: boolean): BullView | null {
     locked: locked.length ? `Otras piezas aparecen al anotar distancia o desnivel: ${list.format(locked)}.` : null,
   };
 }
+
+export type NextPiece = { part: BullPart; levels: BullLevels; name: string; title: string; progress: string; ratio: number };
+
+/** La próxima pieza para Inicio: la más cerca de subir. null si aún no avanzas hacia ninguna o no se puede afirmar. */
+export function nextPieceView(a: Achievements, complete: boolean): NextPiece | null {
+  if (!complete) return null;
+  const parts = bullParts(a);
+  const p = closestPart(parts);
+  if (!p?.next || p.next.current <= 0) return null;
+  return {
+    part: p.part,
+    levels: bullLevels(parts),
+    name: PARTS[p.part].name,
+    title: milestoneTitle(p.next.milestone),
+    progress: progressText(p.next),
+    ratio: ratioOf(p.next),
+  };
+}
+
+/** "Cuernos: nivel 2 de 6." por cada pieza que subió con un registro. */
+export const stepLines = (s: BullSteps): string[] => s.parts.map((p) => `${PARTS[p].name}: nivel ${s.after[p]} de ${BULL_MAX_LEVEL[p]}.`);

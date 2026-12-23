@@ -29,6 +29,10 @@ Hay **un solo toro que se arma con lo que entrenas**. Cada familia de hitos es u
 - **Con el historial cortado no hay toro**, porque no se puede afirmar su nivel (ADR 0022). Queda la racha y su siguiente hito.
 - El dibujo es decorativo para lectores de pantalla: pieza, nivel y avance van siempre en texto.
 
+- **Se celebra al ganarla:** el resumen de la sesión muestra el toro como estaba y la pieza sube a la vista (`bullSteps`).
+  Al volver a abrir el resumen, al corregir una sesión ya hecha o con "reducir movimiento", no se anima. Muestra el toro de ese momento, no el de hoy.
+- **Inicio muestra la próxima pieza** en una fila bajo los días, si ya hay algún avance hacia ella.
+
 ## Alternativas descartadas
 - **Un toro distinto por logro:** son 30 dibujos, y la mayoría se vería bloqueada para siempre si no haces ese deporte.
 - **Medallas o puntos con niveles de usuario:** es lo genérico que se quería evitar.
@@ -36,4 +40,5 @@ Hay **un solo toro que se arma con lo que entrenas**. Cada familia de hitos es u
 ## Consecuencias
 - Agregar un umbral en `ACHIEVEMENTS` agrega un nivel: hay que revisar el dibujo de esa pieza (`AchievementBull`).
 - Tenis, fútbol y gimnasio suman a la cabeza por sus horas y a los cuernos por la racha, sin pieza propia.
-- Falta celebrar la pieza al ganarla y mostrar la próxima en Inicio: van en el PR siguiente.
+- Inicio lee ahora el historial completo (columnas mínimas, hasta 5.000 registros) en cada carga, en paralelo con lo demás.
+  Antes lo hacía solo si había una sesión registrada esa semana.
