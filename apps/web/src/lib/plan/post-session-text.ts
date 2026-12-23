@@ -2,7 +2,7 @@ import type { CardAchievements } from "../achievements-text";
 import type { GymCardView } from "./gym-card-text";
 // Textos de la tarjeta después de cada sesión (fase 3a-6). El core decide los datos (postSessionCard);
 // aquí solo se dicen en español de Chile, sin inventar nada que no esté en la tarjeta.
-import type { PostSessionCard } from "@coach/core";
+import type { PostSessionCard, WeekStep } from "@coach/core";
 
 export type CardView = {
   title: string;
@@ -19,6 +19,8 @@ export type CardView = {
   gym?: GymCardView;
   /** Logros de esta sesión (ADR 0022, 3a-2). */
   achievements?: CardAchievements;
+  /** Qué le sumó a tu semana (UX-4, ADR 0031). */
+  week?: WeekStep;
 };
 
 const nf = new Intl.NumberFormat("es-CL");

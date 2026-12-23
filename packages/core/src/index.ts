@@ -21,3 +21,4 @@ export * from "./gym";
 export * from "./gym-card";
 export * from "./achievements";
 export * from "./bull";
+export * from "./week-step";
