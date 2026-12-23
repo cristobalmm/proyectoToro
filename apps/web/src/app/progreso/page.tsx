@@ -16,6 +16,7 @@ import {
 } from "@coach/core";
 import { redirect } from "next/navigation";
 import { achievementsView } from "@/lib/achievements-text";
+import { bullView } from "@/lib/bull-text";
 import { ACHIEVEMENT_COLUMNS, toFullLog, type LogRow } from "@/lib/plan/achievements-input";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -223,6 +224,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
   // Tema: el deporte con más minutos en la ventana que se muestra.
   const theme = themeFor(dominantSportInRange(logs, weeks[0]!.weekStart, today));
 
+  const earned = achievements({ logs: all, today, targetDays, weekTargets, gymRows, historyComplete });
+
   return (
     <ProgressView
       theme={theme}
@@ -232,11 +235,8 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
       // La misma racha que la lámina de Constancia en Hoy (hasta 52 semanas, no solo las 8 que se muestran).
       streak={consistencyStreak(logs, today, targetDays, MAX_STREAK_WEEKS, weekTargets)}
       records={personalRecords(all)}
-      achievements={achievementsView(
-        achievements({ logs: all, today, targetDays, weekTargets, gymRows, historyComplete }),
-        !historyComplete,
-        gymMissing,
-      )}
+      bull={bullView(earned, !historyComplete)}
+      achievements={achievementsView(earned, !historyComplete, gymMissing)}
       targetDays={targetDays}
       // El gráfico usa una sola línea de meta; si la primera semana tuvo otra, se dice (ADR 0029).
       firstWeekTarget={weeks.some((w) => w.weekStart === firstWeekStart) ? firstWeekTarget : null}

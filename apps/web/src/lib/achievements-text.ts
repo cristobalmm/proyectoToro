@@ -1,5 +1,5 @@
 // Textos de los logros (fase 3a, ADR 0022). Solo formato: qué se ganó y cuánto falta lo decide core (achievements).
-import { ACHIEVEMENTS, type Achievements, type Milestone, type PersonalRecord } from "@coach/core";
+import { ACHIEVEMENTS, type Achievements, type Milestone, type NextMilestone, type PersonalRecord } from "@coach/core";
 import { formatPace } from "./plan/log-input";
 import { formatDuration } from "./plan/post-session-text";
 
@@ -38,7 +38,7 @@ export function milestoneTitle(m: Milestone): string {
 
 const key = (m: Milestone) => `${m.kind}-${"sportId" in m ? m.sportId : ""}-${m.kind === "streak" ? m.weeks : m.kind === "hours" ? m.hours : m.kind === "distance" ? m.km : m.meters}`;
 
-function progressText(x: Achievements["next"][number]): string {
+export function progressText(x: NextMilestone): string {
   const m = x.milestone;
   if (m.kind === "streak") {
     return `Llevas ${plural(x.current, "semana", "semanas")}; te ${x.remaining === 1 ? "falta 1 semana" : `faltan ${n(x.remaining)} semanas`}.`;
@@ -51,6 +51,9 @@ function progressText(x: Achievements["next"][number]): string {
   const unit = m.kind === "hours" ? "h" : m.kind === "distance" ? "km" : "m";
   return `Llevas ${n(x.current)} ${unit}; te ${x.remaining === 1 ? "falta" : "faltan"} ${n(x.remaining)} ${unit}.`;
 }
+
+/** Avance hacia el siguiente hito, de 0 a 1. */
+export const ratioOf = (x: NextMilestone) => (x.target > 0 ? Math.max(0, Math.min(1, x.current / x.target)) : 0);
 
 function recordView(r: PersonalRecord, i: number): AchievementsView["records"][number] {
   const k = `${r.kind}-${i}`;
@@ -108,7 +111,7 @@ export function achievementsView(a: Achievements, partial: boolean, gymMissing =
       key: key(x.milestone),
       title: milestoneTitle(x.milestone),
       progress: progressText(x),
-      ratio: x.target > 0 ? Math.max(0, Math.min(1, x.current / x.target)) : 0,
+      ratio: ratioOf(x),
     })),
     // Los más recientes primero.
     earned: [...a.earned].reverse().map((e) => ({ key: key(e.milestone), title: milestoneTitle(e.milestone), date: shortDate(e.date) })),

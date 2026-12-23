@@ -5,7 +5,9 @@ import type { PersonalRecords, ProgressOverview, WeekProgress } from "@coach/cor
 import { useState } from "react";
 import { BottomNav } from "@/components/nav/BottomNav";
 import type { AchievementsView } from "@/lib/achievements-text";
+import type { BullView } from "@/lib/bull-text";
 import type { SportTheme } from "@/lib/sport-theme";
+import { BullSection } from "./BullSection";
 
 type Props = {
   theme: SportTheme;
@@ -14,7 +16,9 @@ type Props = {
   summary: ProgressOverview;
   streak: number;
   records: PersonalRecords;
-  /** Logros (fase 3a): por conseguir, conseguidos y récords personales. */
+  /** Tu toro: los logros como piezas (UX-3, ADR 0030). null con el historial cortado. */
+  bull: BullView | null;
+  /** Récords personales y, con el historial cortado, lo único que se puede afirmar de los logros. */
   achievements: AchievementsView;
   /** Meta actual de días por semana (la de "Arma tu semana"). */
   targetDays: number;
@@ -38,7 +42,7 @@ const BAR_NOT_MET = "#4691ab";
 
 const days = (n: number) => (n === 1 ? "1 día" : `${n} días`);
 
-export function ProgressView({ theme, headline, weeks, summary, streak, records, achievements, targetDays, firstWeekTarget = null, sportNames, preview = false }: Props) {
+export function ProgressView({ theme, headline, weeks, summary, streak, records, bull, achievements, targetDays, firstWeekTarget = null, sportNames, preview = false }: Props) {
   const [selected, setSelected] = useState(weeks.length - 1);
   // Escala fija (7 días + un poco de aire para la boya): una semana completa siempre se ve igual de alta.
   const MAX_DAYS = 7.5;
@@ -58,6 +62,8 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
           <h1 className="font-display text-[34px] font-extrabold leading-none">Progreso</h1>
           <p className="mt-2.5 text-[15px] leading-[1.45]">{headline}</p>
         </header>
+
+        {bull && <BullSection bull={bull} />}
 
         {/* Días entrenados por semana (misma definición que Constancia en Hoy): columnas de agua en natación,
             columnas con los colores del deporte en los demás temas */}
@@ -191,40 +197,20 @@ export function ProgressView({ theme, headline, weeks, summary, streak, records,
   );
 }
 
-/** Cuántos logros conseguidos se ven antes de "Ver todos". */
-const EARNED_SHOWN = 5;
-
+/** Récords personales y, si el historial vino cortado (sin toro), la racha y su siguiente hito. */
 function AchievementsSection({ a }: { a: AchievementsView }) {
-  const earnedFirst = a.earned.slice(0, EARNED_SHOWN);
-  const earnedRest = a.earned.slice(EARNED_SHOWN);
-  const item = (e: AchievementsView["earned"][number]) => (
-    <li key={e.key} className="flex items-center gap-3 border-b border-line py-2.5">
-      <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full border-2 border-[#c98f12] bg-achievement text-sm">
-        ★
-      </span>
-      <span className="min-w-0 flex-1 text-[15px]">{e.title}</span>
-      <span className="shrink-0 text-[13px] text-muted">{e.date}</span>
-    </li>
-  );
+  if (!a.partial && !a.gymMissing && a.records.length === 0) return null;
   return (
     <section className="mx-6 mt-6" aria-labelledby="achievements-title">
       <h2 id="achievements-title" className="text-[15px] font-semibold">
-        Logros
+        {a.partial ? "Logros" : "Récords personales"}
       </h2>
       {a.partial && (
-        <p className="mt-1 text-[13px] text-muted">
-          Tu historial es muy largo para cargarlo entero: por ahora solo mostramos tu racha actual y lo que te falta para la
-          siguiente, no tus logros conseguidos, acumulados ni récords.
-        </p>
-      )}
-
-      {a.gymMissing && (
-        <p className="mt-1 text-[13px] text-muted">No pudimos cargar tus ejercicios del gimnasio: por ahora faltan esos récords.</p>
-      )}
-
-      {a.next.length > 0 && (
         <>
-          <h3 className="mt-3 text-[13px] font-semibold text-muted">Por conseguir</h3>
+          <p className="mt-1 text-[13px] text-muted">
+            Tu historial es muy largo para cargarlo entero: por ahora solo mostramos tu racha actual y lo que te falta para la
+            siguiente, no tu toro ni tus récords.
+          </p>
           <ul className="mt-1">
             {a.next.map((x) => (
               <li key={x.key} className="border-b border-line py-2.5">
@@ -238,37 +224,19 @@ function AchievementsSection({ a }: { a: AchievementsView }) {
           </ul>
         </>
       )}
-
-      {!a.partial && <h3 className="mt-4 text-[13px] font-semibold text-muted">Conseguidos</h3>}
-      {a.partial ? null : a.earned.length === 0 ? (
-        <p className="mt-1 text-sm text-muted">Aparecen aquí cuando los consigas.</p>
-      ) : (
-        <>
-          <ul className="mt-1">{earnedFirst.map(item)}</ul>
-          {earnedRest.length > 0 && (
-            <details className="mt-1">
-              <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-semibold">
-                {earnedRest.length === 1 ? "Ver 1 más" : `Ver los otros ${earnedRest.length}`}
-              </summary>
-              <ul>{earnedRest.map(item)}</ul>
-            </details>
-          )}
-        </>
+      {a.gymMissing && (
+        <p className="mt-1 text-[13px] text-muted">No pudimos cargar tus ejercicios del gimnasio: por ahora faltan esos récords.</p>
       )}
-
       {a.records.length > 0 && (
-        <>
-          <h3 className="mt-4 text-[13px] font-semibold text-muted">Récords personales</h3>
-          <dl className="mt-1">
-            {a.records.map((r) => (
-              <div key={r.key} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 border-b border-line py-2.5">
-                <dt className="min-w-0 text-[15px]">{r.title}</dt>
-                <dd className="font-display text-[22px] font-bold">{r.value}</dd>
-                <dd className="col-span-2 text-[13px] text-muted">{r.detail}</dd>
-              </div>
-            ))}
-          </dl>
-        </>
+        <dl className="mt-1">
+          {a.records.map((r) => (
+            <div key={r.key} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 border-b border-line py-2.5">
+              <dt className="min-w-0 text-[15px]">{r.title}</dt>
+              <dd className="font-display text-[22px] font-bold">{r.value}</dd>
+              <dd className="col-span-2 text-[13px] text-muted">{r.detail}</dd>
+            </div>
+          ))}
+        </dl>
       )}
     </section>
   );
