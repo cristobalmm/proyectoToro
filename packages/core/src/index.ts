@@ -13,6 +13,7 @@ export * from "./body";
 export * from "./planner";
 export * from "./plan-context";
 export * from "./adapt";
+export * from "./ease";
 export * from "./edit";
 export * from "./post-session";
 export * from "./routes";

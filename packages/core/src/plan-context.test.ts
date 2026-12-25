@@ -224,3 +224,42 @@ describe("plannedWeekLoad", () => {
     expect(plannedWeekLoad(sessions, TODAY)).toBe(440);
   });
 });
+
+describe("buildPlanContextV2 — loggedIntensity", () => {
+  it("es {} sin registros o si ninguno dice la intensidad", () => {
+    expect(build().context.loggedIntensity).toEqual({});
+    expect(build({ logs: [log(D(0)), log(TODAY, { rpe: 9 })] }).context.loggedIntensity).toEqual({});
+  });
+
+  it("agrupa por fecha y deporte, desde el lunes hasta hoy inclusive", () => {
+    const logs = [
+      log(D(0), { intensity: "easy" }),
+      log(D(0), { sportId: "tennis", intensity: "hard" }),
+      log(TODAY, { intensity: "moderate" }),
+    ];
+    expect(build({ logs }).context.loggedIntensity).toEqual({
+      [D(0)]: { swimming: "easy", tennis: "hard" },
+      [TODAY]: { swimming: "moderate" },
+    });
+  });
+
+  it("con varios registros del mismo deporte y día se queda con la más alta, en cualquier orden", () => {
+    const logs = [
+      log(D(0), { intensity: "hard" }), log(D(0), { intensity: "easy" }), log(D(0)),
+      log(D(1), { intensity: "easy" }), log(D(1), { intensity: "moderate" }),
+    ];
+    const expected = { [D(0)]: { swimming: "hard" }, [D(1)]: { swimming: "moderate" } };
+    expect(build({ logs }).context.loggedIntensity).toEqual(expected);
+    expect(build({ logs: [...logs].reverse() }).context.loggedIntensity).toEqual(expected);
+  });
+
+  it("ignora registros inválidos, futuros y de otra semana", () => {
+    const logs = [
+      log(D(1), { intensity: "hard", durationMin: 0 }),
+      log(addDays(TODAY, 1), { intensity: "hard" }),
+      log(PREV_SUN, { intensity: "hard" }),
+      log(D(7), { intensity: "hard" }),
+    ];
+    expect(build({ logs }).context.loggedIntensity).toEqual({});
+  });
+});

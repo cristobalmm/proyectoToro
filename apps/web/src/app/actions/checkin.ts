@@ -1,14 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { weekStartOf } from "@coach/core";
 import { todayIn } from "@/lib/plan/dates";
-import { afterLateLog } from "@/lib/plan/plan-service";
+import { easeAfterLog } from "@/lib/plan/plan-service";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { doneSportOf } from "@/lib/plan/log-input";
 import { WEEK_CLOSED } from "@/lib/plan/plan-messages";
 import { LOG_STALE } from "@/lib/plan/log-messages";
-import { readLogForm, writeLog, type CompleteState } from "@/lib/plan/log-write";
+import { mayBeHard, readLogForm, writeLog, type CompleteState } from "@/lib/plan/log-write";
 import { createClient } from "@/lib/supabase/server";
 
 export type CheckinStatus = "done" | "skipped" | "pending";
@@ -43,7 +42,7 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
   const supabase = await createClient();
   // Los deportes posibles salen de la base (RLS: solo sesiones de sus planes): el de la sesión o su plan B
   // (fútbol, ADR 0021). Del formulario solo se acepta elegir uno de esos dos.
-  const { data: session } = await supabase.from("planned_sessions").select("date, sport_id, alt_sport_id").eq("id", sessionId).maybeSingle();
+  const { data: session } = await supabase.from("planned_sessions").select("sport_id, alt_sport_id").eq("id", sessionId).maybeSingle();
   if (!session) return { formError: STALE, at };
   const chosen = doneSportOf(session.sport_id as string, (session.alt_sport_id as string | null) ?? null, formData.get("sport"));
   if (chosen === null) return { formError: STALE, at };
@@ -55,19 +54,18 @@ export async function completeSession(_prev: CompleteState, formData: FormData):
     if (failed.formError === STALE) revalidatePath("/");
     return failed;
   }
-  await reviewIfPreviousWeek(supabase, session.date as string);
+  const savedId = mayBeHard(form.value.input) ? await easeAfterThis(supabase, sessionId) : sessionId;
   revalidatePath("/");
-  return { ok: true, at };
+  return { ok: true, sessionId: savedId, at };
 }
 
 const STALE = LOG_STALE;
 
-/** Si lo que registraste es de la semana anterior, revisa que el plan de esta siga cumpliendo las reglas (ADR 0035). */
-async function reviewIfPreviousWeek(supabase: Awaited<ReturnType<typeof createClient>>, date: string): Promise<void> {
-  if (!hasSecretKey()) return;
+/** Una sesión exigente puede bajar lo que viene (ADR 0036). Devuelve el id de la sesión, que cambia con el plan. */
+async function easeAfterThis(supabase: Awaited<ReturnType<typeof createClient>>, sessionId: string): Promise<string> {
+  if (!hasSecretKey()) return sessionId;
   const { data: auth } = await supabase.auth.getUser();
-  if (!auth.user) return;
+  if (!auth.user) return sessionId;
   const { data: profile } = await supabase.from("profiles").select("timezone").eq("id", auth.user.id).maybeSingle();
-  const today = todayIn(profile?.timezone as string | undefined);
-  if (date < weekStartOf(today)) await afterLateLog(auth.user.id, today);
+  return profile ? easeAfterLog(auth.user.id, todayIn(profile.timezone as string | null), sessionId) : sessionId;
 }

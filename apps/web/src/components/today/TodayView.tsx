@@ -101,13 +101,13 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   };
 
   // Hoja "Registrar sesión": al cerrarla, el foco vuelve al botón que la abrió.
-  const [logging, setLogging] = useState<string | null>(null);
+  // Guarda una copia: al registrar, el plan puede traer otros ids (ADR 0036) y la hoja no debe desmontarse antes de avisar.
+  const [loggingSession, setLogging] = useState<SessionView | null>(null);
   // ¿Se abrió para corregir una sesión ya hecha? Entonces sus logros no se celebran de nuevo.
   const correcting = useRef(false);
-  const loggingSession = m.todaySessions.find((s) => s.id === logging) ?? null;
   const closeLog = useCallback(() => {
-    setLogging((id) => {
-      if (id) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-log="${id}"]`)?.focus());
+    setLogging((s) => {
+      if (s) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-log="${s.id}"]`)?.focus());
       return null;
     });
   }, []);
@@ -288,7 +288,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                     type="button"
                     onClick={() => {
                       correcting.current = false;
-                      setLogging(s.id);
+                      setLogging(s);
                     }}
                     aria-haspopup="dialog"
                     data-log={s.id}
@@ -330,7 +330,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                       type="button"
                       onClick={() => {
                         correcting.current = true;
-                        setLogging(s.id);
+                        setLogging(s);
                       }}
                       aria-haspopup="dialog"
                       data-log={s.id}
@@ -499,8 +499,9 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           preview={Boolean(preview)}
           onPreviewSave={(logged) => setLocalModel((cur) => applyStatus(cur, { id: loggingSession.id, status: "done", logged }))}
           onClose={closeLog}
-          onSaved={() => {
-            const id = loggingSession.id;
+          onSaved={(result) => {
+            // Si fue exigente y bajó lo que viene, el plan nuevo trae otro id (ADR 0036).
+            const id = result.sessionId ?? loggingSession.id;
             setLogging(null);
             // Al cerrar la tarjeta, el foco vuelve a "Ver resumen" de esa sesión (o a su botón de registro).
             setCardFor({ id, justSaved: true, celebrate: !correcting.current, focus: `[data-card="${id}"], [data-log="${id}"]` });

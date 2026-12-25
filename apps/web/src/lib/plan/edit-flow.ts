@@ -164,8 +164,10 @@ export function planEdit(
     if (d.log !== "write") continue;
     const sourceId = (s as Partial<StoredSession>).sourceId;
     const old = w.logs.find((l) => l.tap && sourceId && l.plannedSessionId === sourceId);
-    const pick = <K extends "date" | "sportId" | "durationMin">(k: K) => (old && !d.logFields.includes(k) ? old[k] : s[k]);
-    logs.push({ ...(old ?? { source: "manual" as const }), date: pick("date"), sportId: pick("sportId"), durationMin: pick("durationMin") });
+    const pick = <K extends "date" | "sportId" | "durationMin" | "intensity">(k: K) => (old && !d.logFields.includes(k) ? old[k] : s[k]);
+    logs.push({ ...(old ?? { source: "manual" as const }), date: pick("date"), sportId: pick("sportId"), durationMin: pick("durationMin"), intensity: pick("intensity") });
+    // La sesión es nueva en esta edición (nunca la del plan leído): se puede completar aquí.
+    if (d.logFields.includes("intensity")) s.loggedIntensity = s.intensity;
   }
   const { context, trainedDates } = buildPlanContextV2({
     weekStart: w.weekStart,

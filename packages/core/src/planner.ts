@@ -60,6 +60,8 @@ export const SPORT_REGION: Record<string, "legs" | "upper" | "full" | "strength"
 /** Deportes que el motor nunca propone solos (difíciles de coordinar): siempre van con un plan B (ADR 0021). */
 export const PLAN_B_SPORTS: readonly SportId[] = ["football"];
 
+export type LoggedIntensity = Partial<Record<ISODate, Partial<Record<SportId, Intensity>>>>;
+
 export interface PlanContextV2 {
   weekStart: ISODate;
   fromDate: ISODate;
@@ -70,6 +72,11 @@ export interface PlanContextV2 {
   awayAllowedSports?: Record<ISODate, SportId[]>;
   /** Última sesión exigente antes de la semana (para no encadenarla con el lunes). */
   prevHardDate?: ISODate | null;
+  /**
+   * Intensidad que registraste, por día y deporte (la más alta si hay varias). Manda sobre la planificada: una moderada
+   * que resultó exigente cuenta como exigente (ADR 0036).
+   */
+  loggedIntensity?: LoggedIntensity;
   /** Sesión más larga por deporte en los 30 días previos a `fromDate`. */
   recentMaxMin?: Partial<Record<SportId, number>>;
 }
@@ -149,9 +156,18 @@ export function recentMaxBySport(logs: SessionLog[], fromDate: ISODate): Partial
 
 const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const STATUSES: SessionStatus[] = ["pending", "done", "skipped", "moved"];
-const isHard = (s: PlannedSession) => s.intensity === "hard";
-/** Exigente que armó el motor (las tuyas no cuentan para "demasiadas exigentes", ADR 0018 §2). */
-const isEngineHard = (s: PlannedSession) => isHard(s) && s.editedByUser !== true;
+/** Intensidad real de una sesión: la registrada si está hecha y la dijiste; si no, la planificada (ADR 0036). */
+export function effectiveIntensity(s: PlannedSession, ctx: PlanContextV2): Intensity {
+  if (s.status !== "done") return s.intensity;
+  // Su propio registro primero: con dos sesiones del mismo deporte en un día, cada una vale por la suya.
+  if (s.loggedIntensity) return s.loggedIntensity;
+  const day = ctx.loggedIntensity?.[s.date];
+  return day?.[s.sportId] ?? (s.alt ? day?.[s.alt.sportId] : undefined) ?? s.intensity;
+}
+/** Días con algún registro exigente, esté o no en el plan. */
+export function loggedHardDates(ctx: PlanContextV2): ISODate[] {
+  return Object.entries(ctx.loggedIntensity ?? {}).flatMap(([d, day]) => (Object.values(day ?? {}).includes("hard") ? [d] : []));
+}
 
 /**
  * ¿La sesión cuenta como entrenamiento? Hechas siempre; pendientes solo desde hoy.
@@ -225,7 +241,7 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
     if (!available.has(s.date)) {
       warnings.push({ rule: "date_not_available", level: "warn", message: `${cap1(dayLabel(s.date))} no está entre tus horarios disponibles.`, sessionIndex: i });
     }
-    if (isHard(s) && noHard.has(s.date)) {
+    if (s.intensity === "hard" && noHard.has(s.date)) {
       warnings.push({ rule: "no_hard_day", level: "warn", message: `${cap1(dayLabel(s.date))} es un día cargado (una evaluación cerca o un ajuste tuyo): mejor nada exigente.`, sessionIndex: i });
     }
     const cap = spikeCap(ctx.recentMaxMin?.[s.sportId]);
@@ -240,6 +256,9 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
   });
   if (malformed) return result();
 
+  const isHard = (s: PlannedSession) => effectiveIntensity(s, ctx) === "hard";
+  // Exigente que armó el motor (las tuyas no cuentan para "demasiadas exigentes", ADR 0018 §2).
+  const isEngineHard = (s: PlannedSession) => isHard(s) && s.editedByUser !== true;
   const active = sessions.filter((s) => counts(s, ctx.fromDate));
   const isPast = (s: PlannedSession) => s.date < ctx.fromDate || s.status === "done";
   const past = active.filter(isPast);
@@ -247,7 +266,7 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
   const prevHard = prevHardOf(ctx);
 
   const hardDates = (list: PlannedSession[]) => {
-    const set = new Set(list.filter(isHard).map((s) => s.date));
+    const set = new Set([...list.filter(isHard).map((s) => s.date), ...loggedHardDates(ctx)]);
     if (prevHard) set.add(prevHard);
     return set;
   };
@@ -435,6 +454,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   // Intensidad (ADR 0017): como máximo floor(n/3) exigentes en la semana, nunca en días seguidos, solo en días del
   // foco; suave el día después de una exigente. Y la sesión larga: la última sesión base del foco, si su tope
   // supera tu duración típica. Es una función del orden de deportes para que la zona no empeore esto.
+  const isHard = (s: PlannedSession) => effectiveIntensity(s, ctx) === "hard";
   const existingActive = existing.filter((s) => counts(s, ctx.fromDate));
   const noHard = new Set(ctx.noHardDates ?? []);
   const prevHard = prevHardOf(ctx);
@@ -449,7 +469,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   })();
   const intensityPlan = (order: SportId[]) => {
     let hardAllowed = Math.floor((existingActive.length + k) / PLAN_V2.HARD_EVERY) - existingActive.filter(isHard).length;
-    const hardSet = new Set(existingActive.filter(isHard).map((s) => s.date));
+    const hardSet = new Set([...existingActive.filter(isHard).map((s) => s.date), ...loggedHardDates(ctx)]);
     if (prevHard) hardSet.add(prevHard);
     const intensity: Intensity[] = days.map(() => "moderate");
     const purpose: Purpose[] = days.map(() => "base");

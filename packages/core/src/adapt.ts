@@ -1,11 +1,8 @@
 import { isIsoDate } from "./dates";
 import type { ISODate, PlannedSession } from "./types";
 
-/**
- * Por qué se reacomoda el plan (ADR 0017 §4, ADR 0035).
- * "late_log" nunca sale de `adaptCheck`: lo pone quien registra algo de la semana anterior que choca con esta.
- */
-export type AdaptReason = "missed" | "unmarked" | "extra_day" | "late_log";
+/** Por qué se reacomoda el plan (ADR 0017 §4, ADR 0035). */
+export type AdaptReason = "missed" | "unmarked" | "extra_day";
 
 /**
  * ¿Hay que reacomodar lo que queda de la semana? Puro: sin I/O.

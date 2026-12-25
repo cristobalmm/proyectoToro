@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adaptNote } from "./adapt-note";
+import { adaptNote, easeNote } from "./adapt-note";
 import { planNoteOf } from "./dates";
 
 describe("adaptNote", () => {
@@ -21,8 +21,11 @@ describe("adaptNote", () => {
     );
   });
 
-  it("registrar algo de la semana pasada", () => {
-    expect(adaptNote(["late_log"], false)).toBe("Reacomodé lo que queda de la semana porque registraste una sesión de la semana pasada.");
+  it("tras una exigente dice qué días bajaron (ADR 0036)", () => {
+    const one = easeNote(["2026-12-26"]);
+    expect(one).toBe("Bajé la intensidad de lo que tenías el sábado porque registraste una sesión exigente.");
+    expect(easeNote(["2026-12-27", "2026-12-26"])).toContain("el sábado y el domingo");
+    expect(planNoteOf(`${one} El resto del plan se mantiene.`)).toBe(one);
   });
 
   it("sin razones no hay nota (nunca afirma 'faltaste' por defecto)", () => {
@@ -34,7 +37,6 @@ describe("adaptNote", () => {
     [["extra_day"], true],
     [["missed", "extra_day"], false],
     [["missed", "unmarked", "extra_day"], true],
-    [["late_log"], false],
   ] as const)("Hoy la recupera completa desde la explicación guardada (%j, igual=%s)", (reasons, unchanged) => {
     const note = adaptNote([...reasons], unchanged)!;
     expect(planNoteOf(`${note} Plan reacomodado desde hoy: 3 días a la semana.`)).toBe(note);

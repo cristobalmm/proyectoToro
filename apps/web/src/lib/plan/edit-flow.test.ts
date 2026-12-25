@@ -59,6 +59,18 @@ describe("planEdit — guardar", () => {
     expect(r.rpc.rationale).toMatch(/^Editaste tu semana\./);
   });
 
+  it("corregir la intensidad de una hecha cuenta al tiro: no deja dos exigentes seguidas (ADR 0036)", () => {
+    const yesterday = D(1);
+    const w = state({
+      currentSessions: [s(1, yesterday, { status: "done", loggedIntensity: "moderate" }), s(2, TODAY, { intensity: "hard", purpose: "quality" }), s(3, D(6))],
+      logs: [{ date: yesterday, sportId: "swimming", durationMin: 45, intensity: "moderate", source: "manual", plannedSessionId: id(1), tap: true }],
+    });
+    const r = save(planEdit(w, { kind: "update", sessionId: id(1), changes: { intensity: "hard" } }, [], PLAN));
+    expect(r.rpc.warnings).toEqual([]);
+    expect(r.rpc.sessions.find((x) => x.date === TODAY)?.intensity ?? "easy").not.toBe("hard");
+    expect(r.rpc.sessions.every((x) => !("loggedIntensity" in x))).toBe(true);
+  });
+
   it("envía los estados de todas las sesiones que leyó (para detectar un check-in simultáneo)", () => {
     const r = save(planEdit(state(), { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
     expect(r.rpc.expectedStatuses).toEqual({ [id(1)]: "done", [id(2)]: "pending", [id(3)]: "pending" });
