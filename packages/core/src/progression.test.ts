@@ -379,3 +379,48 @@ describe("progressionSuggestion — bordes de la revisión", () => {
     expect(progressionSuggestion({ ...base, logs: met3, last })).toBeNull();
   });
 });
+
+describe("progressionSuggestion — demasiado exigente para subir", () => {
+  const RECENT = ["2026-11-16", "2026-11-23", "2026-11-30"];
+  /** Marca como exigentes los primeros `n` registros; el resto queda sin intensidad. */
+  const withHard = (logs: SessionLog[], n: number): SessionLog[] =>
+    logs.map((l, i) => (i < n ? { ...l, intensity: "hard" as const } : l));
+  const recent = weeks(RECENT, 3); // 9 registros
+
+  it("con más de 1 exigente cada 3 en las 3 últimas semanas no sugiere subir minutos ni días", () => {
+    const logs = withHard(recent, 4);
+    expect(progressionSuggestion({ ...base, logs })).toBeNull();
+    expect(progressionSuggestion({ ...base, logs, focusSportId: null })).toBeNull();
+  });
+
+  it("con justo 1 de cada 3 sí sugiere: los registros sin intensidad cuentan en el total", () => {
+    const logs = withHard(recent, 3);
+    expect(progressionSuggestion({ ...base, logs })).toMatchObject({ direction: "up", change: "minutes" });
+    expect(progressionSuggestion({ ...base, logs, focusSportId: null })).toMatchObject({ direction: "up", change: "days" });
+  });
+
+  it("los registros inválidos no cuentan, ni como exigentes ni en el total", () => {
+    const invalid = (intensity?: "hard"): SessionLog[] =>
+      Array.from({ length: 5 }, () => ({ ...log("2026-11-30", "swimming", 0), intensity }));
+    expect(progressionSuggestion({ ...base, logs: [...withHard(recent, 3), ...invalid("hard")] })).toMatchObject({ direction: "up" });
+    expect(progressionSuggestion({ ...base, logs: [...withHard(recent, 4), ...invalid()] })).toBeNull();
+  });
+
+  it("lo exigente de semanas más antiguas o de la semana en curso no importa", () => {
+    const older = weeks(["2026-11-02", "2026-11-09"], 3);
+    const current = weekLogs(CURRENT, 3);
+    const logs = [...withHard(older, 6), ...recent, ...withHard(current, 3)];
+    expect(progressionSuggestion({ ...base, logs })).toMatchObject({ direction: "up", weeks: 5 });
+  });
+
+  it("las semanas antiguas suaves no compensan 3 semanas recientes demasiado exigentes", () => {
+    const logs = [...weeks(["2026-11-02", "2026-11-09"], 3), ...withHard(recent, 4)];
+    expect(progressionSuggestion({ ...base, logs })).toBeNull();
+  });
+
+  it("la sugerencia de bajar no cambia aunque todo haya sido exigente", () => {
+    const last: LastProgression = { direction: "up", change: "days", from: 3, to: 4, at: "2026-11-18" };
+    const logs = withHard(weeks(["2026-11-23", "2026-11-30"], 3), 6);
+    expect(progressionSuggestion({ ...base, logs, targetDays: 4, last })).toMatchObject({ direction: "down", from: 4, to: 3 });
+  });
+});

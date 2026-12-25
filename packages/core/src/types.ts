@@ -23,6 +23,8 @@ export interface PlannedSession {
   alt?: { sportId: SportId; durationMin: number };
   /** La editaste tú (ADR 0018): el motor la conserva y sus advertencias aceptadas no bloquean al replanificar. */
   editedByUser?: boolean;
+  /** La intensidad con que registraste esta sesión, si se sabe cuál es su registro (ADR 0036). No se guarda en el plan. */
+  loggedIntensity?: Intensity;
 }
 
 /** base: sesión normal · long: la más larga del foco (progresión) · quality: exigente · recovery: suave tras una exigente. */

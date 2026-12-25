@@ -2,14 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { RULES, weekStartOf } from "@coach/core";
+import { RULES } from "@coach/core";
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn } from "@/lib/plan/dates";
 import { parseEditRequest } from "@/lib/plan/edit-request";
 import { doneSportOf } from "@/lib/plan/log-input";
-import { readLogForm, writeLog, type CompleteState } from "@/lib/plan/log-write";
+import { mayBeHard, readLogForm, writeLog, type CompleteState } from "@/lib/plan/log-write";
 import { editWeekPlan, findDoneSession, otherTapLogs, STALE, type EditOutcome } from "@/lib/plan/plan-edit";
-import { afterLateLog } from "@/lib/plan/plan-service";
+import { easeAfterLog } from "@/lib/plan/plan-service";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -138,12 +138,11 @@ export async function logEditedSession(formData: FormData, raw: unknown, expecte
             intensity: req.changes.intensity ?? before!.intensity,
           };
     const sessionId = await findDoneSession(user.id, outcome.planId, target, others);
-    const failed = !sessionId || (await writeLog(supabase, { sessionId, sportId: planSport }, form.value)) !== null;
-    // Después del registro, que trae la intensidad real: es la que cuenta para el lunes (ADR 0035).
-    if (target.date < weekStartOf(today)) await afterLateLog(user.id, today);
+    if (!sessionId || (await writeLog(supabase, { sessionId, sportId: planSport }, form.value))) return partial;
+    // Después del registro, que trae la intensidad real: si fue exigente, puede bajar lo que viene (ADR 0036).
+    const savedId = mayBeHard(form.value.input) ? await easeAfterLog(user.id, today, sessionId) : sessionId;
     revalidatePath("/");
-    if (failed) return partial;
-    return { ok: true, sessionId, notices: outcome.notices, at };
+    return { ok: true, sessionId: savedId, notices: outcome.notices, at };
   } catch (e) {
     console.error("[plan-edit] registro", e);
     return partial;

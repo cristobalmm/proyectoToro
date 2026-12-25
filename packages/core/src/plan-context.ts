@@ -1,7 +1,7 @@
 import { addDays } from "./dates";
 import { isValidLog } from "./metrics";
-import { recentMaxBySport, type PlanContextV2 } from "./planner";
-import { plannedLoad } from "./rules";
+import { recentMaxBySport, type LoggedIntensity, type PlanContextV2 } from "./planner";
+import { INTENSITY_RPE, plannedLoad } from "./rules";
 import type { ISODate, PlannedSession, SessionLog, SportId } from "./types";
 
 /**
@@ -35,6 +35,15 @@ export function buildPlanContextV2(input: {
 
   const trainedDates = [...new Set(valid.filter((l) => l.date >= weekStart && l.date <= today).map((l) => l.date))].sort();
 
+  // Lo que registraste esta semana manda sobre lo planificado (ADR 0036).
+  const loggedIntensity: LoggedIntensity = {};
+  for (const l of valid) {
+    if (!l.intensity || l.date < weekStart || l.date > today) continue;
+    const day = (loggedIntensity[l.date] ??= {});
+    const before = day[l.sportId];
+    if (!before || INTENSITY_RPE[l.intensity] > INTENSITY_RPE[before]) day[l.sportId] = l.intensity;
+  }
+
   return {
     context: {
       weekStart,
@@ -45,6 +54,7 @@ export function buildPlanContextV2(input: {
       placeBoundSports: calendar.placeBoundSports,
       awayAllowedSports: calendar.awayAllowedSports,
       prevHardDate: hardSunday ? sunday : null,
+      loggedIntensity,
       recentMaxMin: recentMaxBySport(valid, today),
     },
     trainedDates,

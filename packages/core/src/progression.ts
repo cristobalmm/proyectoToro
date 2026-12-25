@@ -1,8 +1,8 @@
 // Progresión sugerida (ADR 0021, P4b): tras 3 semanas seguidas cumpliendo, sugerir subir de a poco (F21, F24);
 // si después de subir fallas 2 semanas, sugerir volver atrás. Siempre una sugerencia que el usuario acepta. Puro.
 import { addDays, weekStartOf } from "./dates";
-import { weekConsistency, type WeekTargets } from "./metrics";
-import { spikeCap } from "./planner";
+import { isValidLog, weekConsistency, type WeekTargets } from "./metrics";
+import { PLAN_V2, spikeCap } from "./planner";
 import { RULES } from "./rules";
 import type { ISODate, SessionLog, SportId } from "./types";
 
@@ -71,6 +71,10 @@ export function progressionSuggestion(input: {
     weeks++;
   }
   if (weeks < PROGRESSION.WEEKS_TO_RAISE) return null;
+  // Cumplir no basta: si más de 1 de cada 3 sesiones te resultó exigente, subir sería sumar carga sobre carga (ADR 0036).
+  const from = addDays(current, -7 * PROGRESSION.WEEKS_TO_RAISE);
+  const recentLogs = logs.filter((l) => isValidLog(l) && l.date >= from && l.date < current);
+  if (recentLogs.filter((l) => l.intensity === "hard").length * PLAN_V2.HARD_EVERY > recentLogs.length) return null;
 
   const minutes = (): ProgressionSuggestion | null => {
     if (!focusSportId) return null;

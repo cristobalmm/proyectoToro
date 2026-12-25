@@ -22,6 +22,9 @@ export type CompleteState = {
 type Rows = Extract<ReturnType<typeof exercisesToSend>, { kind: "send" }>["rows"];
 export type LogForm = { input: LogInput; exercises: Rows | null };
 
+/** ¿Pudo ser exigente? Sin intensidad (natación con metros) vale la planificada, que se mira al revisar el plan. */
+export const mayBeHard = (input: LogInput) => input.intensity === "hard" || !input.intensity;
+
 /** Lee y valida el formulario de registro para el deporte que hiciste, antes de guardar nada. */
 export function readLogForm(formData: FormData, chosen: string): { ok: true; value: LogForm } | { ok: false; state: CompleteState } {
   const at = Date.now();

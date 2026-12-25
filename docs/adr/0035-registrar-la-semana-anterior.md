@@ -15,8 +15,8 @@ no hecha y la app decía "faltaste a una sesión", aunque lo único que se sabí
 3. **La app pregunta.** Inicio muestra "¿La hiciste?" con la sesión sin marcar más reciente, de a una. El aviso de la
    mañana lo pregunta por lo de ayer, pero solo si ya se iba a enviar: no hay avisos nuevos.
 4. **Mientras no se sabe, el plan se reacomoda igual.** Esperar una respuesta dejaría la semana detenida.
-5. **Un registro de la semana anterior cambia el plan actual solo si rompe una regla.** El caso típico: el domingo fue
-   exigente y el lunes tenía otra exigente. El motor lo reacomoda y la nota dice por qué.
+5. **Un domingo exigente registrado el lunes también cuenta para esta semana:** baja la intensidad del lunes, igual que
+   cualquier registro exigente (ADR 0036).
 
 ## Cómo se guarda
 La semana sale del plan que se estaba viendo (`expectedPlanId`), no de la fecha de hoy. `loadWeek` la lee con las mismas

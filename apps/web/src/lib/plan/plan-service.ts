@@ -5,6 +5,7 @@ import {
   applyCalendar,
   applyOverrides,
   dayContexts,
+  easeAfterHard,
   datesOfWeek,
   effectiveTargetDays,
   firstWeekTargetDays,
@@ -25,7 +26,7 @@ import {
   type AdaptReason,
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
-import { adaptNote } from "@/lib/plan/adapt-note";
+import { adaptNote, easeNote } from "@/lib/plan/adapt-note";
 import { keptOnReplan, releasedNote, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
 import { dateIn, startedOnOf } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
@@ -128,22 +129,55 @@ export async function replanWeek(userId: string, today: string, trigger: Exclude
 }
 
 /**
- * Registraste algo de la semana anterior (ADR 0035). Solo toca el plan de esta semana si ahora rompe una regla (por
- * ejemplo, el domingo fue exigente y el lunes tenía otra exigente). Si falla, tu registro ya quedó guardado: se anota
- * y se mantiene el plan.
+ * Registraste una sesión que pudo ser exigente (de esta semana o de la anterior): si pesa más que lo planificado, baja
+ * lo que viene (`easeAfterHard`, core; ADR 0036). Devuelve el id de la sesión registrada: cambia si quedó otra versión.
+ * Si falla, tu registro ya quedó guardado: se anota y se mantiene el plan.
  */
-export async function afterLateLog(userId: string, today: string): Promise<void> {
+export async function easeAfterLog(userId: string, today: string, sessionId: string): Promise<string> {
   try {
     const admin = createAdminClient();
-    const w = await loadWeek(admin, userId, today);
-    // Solo si el problema viene del domingo: cualquier otro no lo causó este registro, y la nota mentiría.
-    const reason = unsavableReason(w.currentSessions, w);
-    const withoutSunday = unsavableReason(w.currentSessions, { ...w, context: { ...w.context, prevHardDate: null } });
-    if (!w.plan || reason === null || reason === withoutSunday) return;
-    await withRetry(() => createPlanVersion(admin, userId, today, "daily_adapt", false, { reasons: ["late_log"] }));
+    const { data: log } = await admin
+      .from("session_logs")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("planned_session_id", sessionId)
+      .eq("source", "tap")
+      .maybeSingle();
+    // Primero lo que estaba por adaptarse (calendario, días anteriores): la versión de ahora lo daría por visto.
+    await ensureWeekPlan(userId, today);
+    await withRetry(() => saveEased(admin, userId, today));
+    if (!log) return sessionId;
+    const { data } = await admin.from("session_logs").select("planned_session_id").eq("id", log.id).maybeSingle();
+    return (data?.planned_session_id as string | null) ?? sessionId;
   } catch (e) {
-    console.error("[plan] no se pudo revisar el plan tras un registro de la semana pasada", e instanceof Error ? e.message : e);
+    console.error("[plan] no se pudo bajar la intensidad tras un registro exigente", e instanceof Error ? e.message : e);
+    return sessionId;
   }
+}
+
+async function saveEased(admin: Admin, userId: string, today: string): Promise<void> {
+  const w = await loadWeek(admin, userId, today);
+  const eased = w.plan ? easeAfterHard(w.currentSessions, w.context) : null;
+  if (!eased) return;
+  if (unsavableReason(eased, w) !== null) {
+    // El plan tenía además otra advertencia: no basta con bajar la intensidad, lo rearma el motor.
+    await createPlanVersion(admin, userId, today, "daily_adapt", false, {
+      note: "Reacomodé lo que queda de la semana porque registraste una sesión exigente.",
+    });
+    return;
+  }
+  const { error } = await admin.rpc("save_week_plan", {
+    p_user: userId,
+    p_week_start: w.weekStart,
+    p_target_minutes: w.legacyMinutesGoal,
+    p_target_load: plannedWeekLoad(eased, today),
+    p_rationale: `${easeNote(eased.filter((s, i) => s !== w.currentSessions[i]).map((s) => s.date))} El resto del plan se mantiene.`,
+    p_sessions: eased,
+    p_trigger: "daily_adapt",
+    p_expected_plan: w.plan!.id,
+    p_only_if_missing: false,
+  });
+  if (error) throw error;
 }
 
 /** Si el plan cambió entre la lectura y el guardado (otra pestaña, un check-in), reintenta con datos frescos. */
@@ -264,6 +298,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
     tap: l.source === "tap",
   }));
 
+  const tapLogBySession = new Map(logs.flatMap((l) => (l.tap && l.plannedSessionId ? [[l.plannedSessionId, l] as const] : [])));
   const currentSessions: StoredSession[] = (currentRes.data?.planned_sessions ?? []).map((s: Record<string, unknown>) => ({
     sourceId: s.id as string,
     date: s.date as string,
@@ -279,6 +314,11 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
     })(),
     ...(s.alt_sport_id && s.alt_duration_min ? { alt: { sportId: s.alt_sport_id as string, durationMin: s.alt_duration_min as number } } : {}),
     ...(s.edited_by_user ? { editedByUser: true } : {}),
+    // Su registro manda; si no dijo intensidad (natación con metros), vale la planificada (ADR 0036).
+    ...(() => {
+      const log = s.status === "done" ? tapLogBySession.get(s.id as string) : undefined;
+      return log ? { loggedIntensity: log.intensity ?? (s.intensity as Intensity) } : {};
+    })(),
   }));
 
   // Calendario (ADR 0012): días fuera, sin intensidad y bloques ocupados; ajustes del usuario encima (ADR 0014).
@@ -361,6 +401,8 @@ async function createPlanVersion(
   onlyIfMissing: boolean,
   opts: {
     reasons?: AdaptReason[];
+    /** Primera oración de la explicación, en vez de la que sale de `reasons`. */
+    note?: string;
     /** Se evalúa con el plan vigente recién leído (también en cada reintento): si es false, no se guarda nada. */
     stillNeeded?: (currentCreatedAt: string, timeZone: string) => boolean;
   } = {},
@@ -391,7 +433,7 @@ async function createPlanVersion(
     p_week_start: w.weekStart,
     p_target_minutes: w.legacyMinutesGoal,
     p_target_load: plannedWeekLoad(sessions, today),
-    p_rationale: rationaleOf(effectiveTrigger, w.targetDays, shortBy, reasons, unchanged, released.length),
+    p_rationale: rationaleOf(effectiveTrigger, w.targetDays, shortBy, reasons, unchanged, released.length, opts.note),
     p_sessions: sessions,
     p_trigger: effectiveTrigger,
     p_expected_plan: w.plan?.id ?? null,
@@ -409,9 +451,10 @@ function rationaleOf(
   reasons: AdaptReason[] = [],
   unchanged = false,
   released = 0,
+  custom?: string,
 ): string {
   // Que una sesión tuya se reemplace es lo primero que hay que saber (es la oración que muestra Hoy).
-  const note = releasedNote(released) ?? (trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null);
+  const note = releasedNote(released) ?? custom ?? (trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null);
   const why =
     trigger === "initial"
       ? "Plan de la semana"
