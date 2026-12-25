@@ -14,6 +14,7 @@ import {
   buildPlanContextV2,
   generatePlanV2,
   getConstraints,
+  MUSCLE_DAYS,
   plannedWeekLoad,
   RULES,
   validatePlanV2,
@@ -27,7 +28,7 @@ import {
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
 import { adaptNote, easeNote } from "@/lib/plan/adapt-note";
-import { keptOnReplan, releasedNote, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
+import { keptOnReplan, releasedNote, type GymLog, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
 import { dateIn, startedOnOf } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -192,6 +193,20 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   }
 }
 
+/** Ejercicios agrupados por registro, con su fecha. */
+function gymByLog(rows: Record<string, unknown>[]): GymLog[] {
+  const byLog = new Map<string, GymLog>();
+  for (const r of rows) {
+    const joined = r.session_logs as { date: string } | { date: string }[] | null;
+    const date = (Array.isArray(joined) ? joined[0] : joined)?.date;
+    if (!date) continue;
+    const entry = byLog.get(r.log_id as string) ?? { logId: r.log_id as string, date, rows: [] };
+    entry.rows.push({ exercise: r.exercise as string, sets: r.sets as number, reps: r.reps as number, kg: r.kg === null ? null : Number(r.kg) });
+    byLog.set(r.log_id as string, entry);
+  }
+  return [...byLog.values()];
+}
+
 /** Todo lo que hace falta para planificar o editar la semana de hoy (una sola lectura). */
 export type WeekState = Awaited<ReturnType<typeof loadWeek>>;
 
@@ -214,12 +229,12 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
   const calFrom = zonedToInstant(weekStart, 0, tz).toISOString();
   const calTo = zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString();
 
-  const [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes] = await Promise.all([
+  const [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes, gymRes] = await Promise.all([
     admin.from("user_sports").select("sport_id, typical_duration_min, preference").eq("user_id", userId),
     admin.from("availability").select("weekday, start_time, end_time").eq("user_id", userId),
     admin
       .from("session_logs")
-      .select("date, sport_id, duration_min, rpe, intensity, planned_session_id, source")
+      .select("id, date, sport_id, duration_min, rpe, intensity, planned_session_id, source")
       .eq("user_id", userId)
       .gte("date", historyFrom)
       .lt("date", addDays(weekStart, 7)),
@@ -254,8 +269,19 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
       .gte("date_to", weekStart)
       .order("created_at")
       .order("id"),
+    // Ejercicios de los últimos 7 días: qué músculos ya trabajaste (ADR 0040). No es crítico.
+    admin
+      .from("log_exercises")
+      .select("log_id, exercise, sets, reps, kg, session_logs!inner(date, user_id, sport_id)")
+      .eq("session_logs.user_id", userId)
+      .eq("session_logs.sport_id", "gym")
+      .gte("session_logs.date", addDays(today, -MUSCLE_DAYS))
+      .lte("session_logs.date", today)
+      .limit(500),
   ]);
   for (const r of [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
+  if (gymRes.error) console.error("[plan] ejercicios; se rota por preferencia", gymRes.error);
+  const gym = gymRes.error ? null : gymByLog(gymRes.data ?? []);
   // Última vez de cada deporte tuyo, sin límite de fecha (retomar desde 14 días, ADR 0021): una consulta por deporte,
   // exacta y liviana (índice por usuario y fecha). No es crítico: si falla, el motor no propone retomar ese deporte.
   const lastDoneBySport: Record<string, string> = {};
@@ -288,6 +314,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
     .map((s) => ({ sportId: s.sport_id as string, typicalDurationMin: (s.typical_duration_min as number) ?? 45 }));
   const slots: AvailabilitySlot[] = (slotsRes.data ?? []).map((a) => ({ weekday: a.weekday, startTime: a.start_time, endTime: a.end_time }));
   const logs: StoredLog[] = (logsRes.data ?? []).map((l) => ({
+    id: l.id as string,
     date: l.date,
     sportId: l.sport_id,
     durationMin: l.duration_min,
@@ -338,7 +365,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
     intensity: s.intensity as PlannedSession["intensity"],
     status: s.status as PlannedSession["status"],
   }));
-  const { context, trainedDates } = buildPlanContextV2({ weekStart, today, calendar, logs, prevWeekSessions });
+  const { context, trainedDates } = buildPlanContextV2({ weekStart, today, calendar, logs, prevWeekSessions, gym });
 
   return {
     today,
@@ -363,6 +390,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
     calendar,
     logs,
     prevWeekSessions,
+    gym,
     /** Dato heredado (Progreso ya mide días, ADR 0017): se sigue escribiendo hasta que se borre la columna. */
     legacyMinutesGoal: (profileRes.data!.weekly_minutes_goal as number | null) ?? 150,
   };

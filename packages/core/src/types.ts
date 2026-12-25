@@ -1,4 +1,5 @@
 // Contratos del dominio. Puro TypeScript, sin dependencias de DB ni LLM.
+import type { MuscleGroup } from "./muscles";
 
 export type SportId = "swimming" | "tennis" | (string & {});
 export type Intensity = "easy" | "moderate" | "hard";
@@ -135,7 +136,9 @@ export type PlanReason =
   | { code: "strength"; sportId: SportId }
   /** Con 2 sesiones nuevas, una es de otro deporte: la variedad ayuda a sostener el hábito (F47, F48). */
   | { code: "variety"; sportId: SportId }
-  /** Se cambió el orden de la semana para no cargar la misma zona del cuerpo dos días seguidos (criterio práctico). */
+  /** No cabían todos tus deportes y se eligió este por los grupos que no habías trabajado en 7 días (ADR 0040). */
+  | { code: "muscles"; sportId: SportId; groups: MuscleGroup[] }
+  /** Se cambió el orden de la semana para repetir menos los mismos músculos en días seguidos (criterio práctico). */
   | { code: "zone" }
   /** Deporte difícil de coordinar (fútbol): va con un plan B que no necesita compañero. */
   | { code: "plan_b"; sportId: SportId }

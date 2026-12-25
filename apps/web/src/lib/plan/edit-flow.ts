@@ -19,6 +19,7 @@ import {
   type SessionChanges,
   type SessionLog,
   type SportId,
+  type GymRow,
 } from "@coach/core";
 import { weekdayNameEs } from "@/lib/plan/dates";
 import { planChanges } from "@/lib/plan/plan-changes";
@@ -27,6 +28,8 @@ import { editErrorMessage, logDirective, needsRegenerate, type EditRequest, type
 
 /** Sesión del plan vigente, con el id de su fila (para re-enlazar sus registros en la versión nueva). */
 export type StoredSession = PlannedSession & { sourceId: string };
+/** Ejercicios anotados en un registro de gimnasio. */
+export type GymLog = { logId: string; date: string; rows: GymRow[] };
 /** Registro de entrenamiento, con la sesión a la que pertenece (si es un check-in por toque). */
 export type StoredLog = SessionLog & { plannedSessionId: string | null; tap: boolean };
 
@@ -46,6 +49,8 @@ export type EditFlowState = {
   calendar: Parameters<typeof buildPlanContextV2>[0]["calendar"];
   logs: StoredLog[];
   prevWeekSessions: PlannedSession[];
+  /** Ejercicios de los últimos 7 días; null si no se pudieron leer (ADR 0040). */
+  gym?: GymLog[] | null;
   /** Nombres de los deportes, para decir qué cambió. */
   sportNames?: Record<string, string>;
 };
@@ -169,12 +174,18 @@ export function planEdit(
     // La sesión es nueva en esta edición (nunca la del plan leído): se puede completar aquí.
     if (d.logFields.includes("intensity")) s.loggedIntensity = s.intensity;
   }
+  // Los ejercicios siguen a su registro: si lo cambiaste de día o lo quitaste, no quedan en la fecha vieja (ADR 0040).
+  const gym = w.gym?.flatMap((g) => {
+    const log = logs.find((l) => l.id === g.logId);
+    return log ? [{ ...g, date: log.date }] : [];
+  }) ?? w.gym;
   const { context, trainedDates } = buildPlanContextV2({
     weekStart: w.weekStart,
     today: w.today,
     calendar: w.calendar,
     logs,
     prevWeekSessions: w.prevWeekSessions,
+    gym,
   });
 
   // Fútbol con plan B (ADR 0021): si moviste la sesión de día o la cambiaste a fútbol, el plan B se recalcula para

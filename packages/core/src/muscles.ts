@@ -113,3 +113,21 @@ export function muscleHistory(logs: SessionLog[], gym: { date: ISODate; rows: Gy
   }
   return { lastMain, hasUnknown };
 }
+
+/** Grupos que se repiten entre dos cargas (para no cargar lo mismo en días seguidos). */
+export function overlapOf(a: MuscleGroup[], b: MuscleGroup[]): number {
+  return a.filter((g) => b.includes(g)).length;
+}
+
+/**
+ * Grupos principales de cada día con registros válidos en `[from, to]` (ambos incluidos). Un día del que no sabemos qué
+ * trabajó (gimnasio sin ejercicios, peso corporal) queda con lo que sí se sabe, o vacío.
+ */
+export function musclesByDate(logs: SessionLog[], gym: { date: ISODate; rows: GymRow[] }[], from: ISODate, to: ISODate): Record<ISODate, MuscleGroup[]> {
+  const loads: Record<ISODate, MuscleLoad[]> = {};
+  for (const l of logs) {
+    if (!isValidLog(l) || l.date < from || l.date > to) continue;
+    (loads[l.date] ??= []).push(daySportMuscles(l.sportId, l.date, 1, gym));
+  }
+  return Object.fromEntries(Object.entries(loads).map(([d, day]) => [d, mergeLoads(day).main]));
+}

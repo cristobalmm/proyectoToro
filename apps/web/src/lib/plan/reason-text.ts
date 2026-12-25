@@ -1,4 +1,5 @@
-import { spikeCap, type PlanReason } from "@coach/core";
+import { MUSCLE_GROUPS, spikeCap, type MuscleGroup, type PlanReason } from "@coach/core";
+import { musclesText } from "./muscle-text";
 
 const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety"]);
 const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone"]);
@@ -14,7 +15,10 @@ export function parseReasons(raw: unknown): PlanReason[] | null {
     if (typeof x.code !== "string") continue;
     if (PLAIN_CODES.has(x.code)) out.push({ code: x.code } as PlanReason);
     else if (SPORT_CODES.has(x.code) && typeof x.sportId === "string" && x.sportId) out.push({ code: x.code, sportId: x.sportId } as PlanReason);
-    else if (x.code === "resume" && typeof x.sportId === "string" && x.sportId && Number.isInteger(x.days) && (x.days as number) >= 14 && (x.days as number) <= 3650)
+    else if (x.code === "muscles" && typeof x.sportId === "string" && x.sportId && Array.isArray(x.groups)) {
+      const groups = MUSCLE_GROUPS.filter((g): g is MuscleGroup => (x.groups as unknown[]).includes(g));
+      if (groups.length) out.push({ code: "muscles", sportId: x.sportId, groups });
+    } else if (x.code === "resume" && typeof x.sportId === "string" && x.sportId && Number.isInteger(x.days) && (x.days as number) >= 14 && (x.days as number) <= 3650)
       out.push({ code: "resume", sportId: x.sportId, days: x.days as number });
     else if (x.code === "long" && isPosInt(x.typicalMin) && isPosInt(x.durationMin)) out.push({ code: "long", typicalMin: x.typicalMin, durationMin: x.durationMin });
     else if (x.code === "capped" && isPosInt(x.recentMaxMin) && isPosInt(x.durationMin))
@@ -54,8 +58,10 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string, can
       return `${name(r.sportId)} para tener 1 día de fuerza esta semana (la OMS recomienda 2).`;
     case "variety":
       return `Turno de ${name(r.sportId).toLocaleLowerCase("es-CL")} para variar: la variedad ayuda a sostener el hábito.`;
+    case "muscles":
+      return `Elegimos ${name(r.sportId).toLocaleLowerCase("es-CL")} por los músculos: carga ${musclesText(r.groups)}, y eso no aparece como foco en tus registros de los 7 días anteriores ni en el resto de la semana. No contamos las sesiones de fuerza sin ejercicios anotados.`;
     case "zone":
-      return "Reordenamos la semana para repetir menos la misma zona (piernas o tren superior) en días seguidos. Es un criterio práctico, no una regla con estudios.";
+      return "Reordenamos la semana para repetir menos los mismos músculos en días seguidos. Es un criterio práctico, no una regla con estudios.";
     case "hard":
       return "Exigente: como máximo 1 de cada 3 sesiones y nunca dos días seguidos.";
     case "recovery":
