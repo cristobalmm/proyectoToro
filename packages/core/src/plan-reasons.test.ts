@@ -211,13 +211,14 @@ describe("generatePlanV2 — razones (ADR 0021 P2)", () => {
 
   describe("duración", () => {
     it("sesión acortada por el tope de 30 días: capped con tu máxima reciente", () => {
-      // Natación típica 45, máxima reciente 30 → tope 33, redondeado a 30 (ADR 0026).
-      const { sessions } = gen({ targetDays: 2, context: { recentMaxMin: { swimming: 30 } } });
-      const swim = byDate(sessions, D(0));
-      expect(swim).toMatchObject({ sportId: "swimming", durationMin: 30 });
-      expect(reasonsOf(swim)).toEqual([
+      // Trote típico 45, máxima reciente 30 → tope 33, redondeado a 30 (ADR 0026).
+      const sports = [{ sportId: "running", typicalDurationMin: 45 }, { sportId: "tennis", typicalDurationMin: 60 }];
+      const { sessions } = gen({ targetDays: 2, sports, context: { recentMaxMin: { running: 30 } } });
+      const run = byDate(sessions, D(0));
+      expect(run).toMatchObject({ sportId: "running", durationMin: 30 });
+      expect(reasonsOf(run)).toEqual([
         { code: "spread" },
-        { code: "rotation", sportId: "swimming" },
+        { code: "rotation", sportId: "running" },
         { code: "moderate" },
         { code: "capped", recentMaxMin: 30, durationMin: 30 },
       ]);

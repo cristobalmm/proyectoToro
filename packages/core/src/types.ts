@@ -100,6 +100,10 @@ export interface Constraints {
   placeBoundSports?: SportId[];
   /** En un día fuera de casa, deportes con lugar que SÍ se pueden hacer (ej. el hotel tiene piscina). */
   awayAllowedSports?: Record<ISODate, SportId[]>;
+  /** Días de la semana con examen (solo si hay alguno). */
+  examDates?: ISODate[];
+  /** Minutos del hueco libre más largo de cada día disponible con franjas. */
+  freeMinutes?: Record<ISODate, number>;
 }
 
 export interface Violation {
@@ -139,11 +143,17 @@ export type PlanReason =
   | { code: "zone" }
   /** Deporte difícil de coordinar (fútbol): va con un plan B que no necesita compañero. */
   | { code: "plan_b"; sportId: SportId }
+  /** Ese día no cabía entero el partido que tocaba: va este otro deporte (ADR 0038). */
+  | { code: "no_time"; sportId: SportId }
+  /** Hay un examen ese día o más adelante en la semana: carga baja (ADR 0038). */
+  | { code: "exam_week" }
+  /** Más corta para caber en el hueco libre más largo del día (ADR 0038). */
+  | { code: "fits"; freeMin: number }
   | { code: "hard" }
   | { code: "recovery" }
   | { code: "moderate" }
   | { code: "long"; typicalMin: number; durationMin: number }
   /** Más corta que tu duración típica por el tope de +10% sobre tu sesión más larga de 30 días (F24), redondeado hacia abajo (ADR 0026). */
-  | { code: "capped"; recentMaxMin: number; durationMin: number }
+  | { code: "capped"; recentMaxMin: number; durationMin: number; /** El hueco del día, si es menor que el tope. */ roomMin?: number }
   /** Al redondear no hubo sesión larga: puedes llegar a `maxMin` (el tope exacto) para que el tope suba (ADR 0026). */
   | { code: "stretch"; recentMaxMin: number; maxMin: number };

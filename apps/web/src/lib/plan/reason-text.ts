@@ -1,7 +1,7 @@
-import { spikeCap, type PlanReason } from "@coach/core";
+import { FIXED_DURATION_SPORTS, LOW_IMPACT_SPORTS, roundedSpikeCap, spikeCap, type PlanReason } from "@coach/core";
 
-const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety"]);
-const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone"]);
+const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety", "no_time"]);
+const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone", "exam_week"]);
 const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 600;
 
 /** Lee las razones guardadas (jsonb): descarta lo que no reconoce en vez de mostrar algo inventado. */
@@ -18,7 +18,9 @@ export function parseReasons(raw: unknown): PlanReason[] | null {
       out.push({ code: "resume", sportId: x.sportId, days: x.days as number });
     else if (x.code === "long" && isPosInt(x.typicalMin) && isPosInt(x.durationMin)) out.push({ code: "long", typicalMin: x.typicalMin, durationMin: x.durationMin });
     else if (x.code === "capped" && isPosInt(x.recentMaxMin) && isPosInt(x.durationMin))
-      out.push({ code: "capped", recentMaxMin: x.recentMaxMin, durationMin: x.durationMin });
+      out.push({ code: "capped", recentMaxMin: x.recentMaxMin, durationMin: x.durationMin, ...(isPosInt(x.roomMin) ? { roomMin: x.roomMin } : {}) });
+    else if (x.code === "fits" && typeof x.freeMin === "number" && Number.isInteger(x.freeMin) && x.freeMin > 0 && x.freeMin <= 1440)
+      out.push({ code: "fits", freeMin: x.freeMin });
     else if (x.code === "stretch" && isPosInt(x.recentMaxMin) && isPosInt(x.maxMin)) out.push({ code: "stretch", recentMaxMin: x.recentMaxMin, maxMin: x.maxMin });
   }
   return out.length ? out : null;
@@ -26,9 +28,10 @@ export function parseReasons(raw: unknown): PlanReason[] | null {
 
 /**
  * Una línea en español por razón (ADR 0021). `name` da el nombre del deporte; `canStretch`, si tiene sentido decir
- * hasta dónde alargarla (no en una sesión ya resuelta ni en una de recuperación).
+ * hasta dónde alargarla (no en una sesión ya resuelta ni en una de recuperación); `sportId`, el deporte de la sesión
+ * (su tope depende de él, ADR 0037).
  */
-export function reasonText(r: PlanReason, name: (sportId: string) => string, canStretch = true): string {
+export function reasonText(r: PlanReason, name: (sportId: string) => string, canStretch = true, sportId?: string): string {
   switch (r.code) {
     case "spread":
       return "Se eligió entre tus horarios disponibles sin pegarlo a otra sesión de la semana.";
@@ -48,6 +51,12 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string, can
       return `Va con plan B: el fútbol depende de juntar gente; si no se arma, ${name(r.sportId).toLocaleLowerCase("es-CL")} cuenta igual para tu semana.`;
     case "no_plan_b":
       return `Ese día el fútbol no tenía un plan B posible (sin compañero ni lugar especial), así que va ${name(r.sportId).toLocaleLowerCase("es-CL")}.`;
+    case "no_time":
+      return `Ese día no tenías un hueco para un partido completo, así que va ${name(r.sportId).toLocaleLowerCase("es-CL")}.`;
+    case "exam_week":
+      return "Tienes un examen esta semana: hasta ese día el plan baja la carga y no pone nada exigente.";
+    case "fits":
+      return `Dura menos que lo habitual para caber en tu horario: ese día tu hueco libre más largo es de ${r.freeMin} min.`;
     case "resume":
       return `Al armar la semana llevabas ${r.days} días sin ${name(r.sportId).toLocaleLowerCase("es-CL")}: este turno es para retomar ese deporte y no perder lo ganado en él (técnica y músculos propios).`;
     case "strength":
@@ -65,7 +74,7 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string, can
     case "long":
       return `Tu sesión larga de la semana: ${r.durationMin} min en vez de tus ${r.typicalMin} habituales, para progresar de a poco.`;
     case "capped":
-      return cappedText(r, canStretch);
+      return cappedText(r, canStretch, sportId);
     case "stretch":
       return `Si ese día andas bien, puedes llegar a ${r.maxMin} min: tu sesión más larga de este deporte en los últimos 30 días fue de ${r.recentMaxMin} min. Al registrar una más larga, sube tu tope para las próximas.`;
   }
@@ -75,14 +84,21 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string, can
  * Por qué dura menos que lo habitual (ADR 0026). Si el redondeo deja la sesión sin crecer, dice hasta dónde puedes
  * llegar: sin eso, con sesiones cortas el tope no subiría nunca.
  */
-function cappedText({ recentMaxMin, durationMin }: Extract<PlanReason, { code: "capped" }>, canStretch: boolean): string {
-  const cap = spikeCap(recentMaxMin);
-  const why = `tu sesión más larga de este deporte en los últimos 30 días fue de ${recentMaxMin} min, y conviene no pasarla por más de 10%`;
+function cappedText(r: Extract<PlanReason, { code: "capped" }>, canStretch: boolean, sportId?: string): string {
+  const { recentMaxMin, durationMin } = r;
+  // Un plan guardado antes del ADR 0037 se calculó con +10% para todos los deportes: se explica con ese tope.
+  const own = sportId !== undefined && durationMin >= roundedSpikeCap(recentMaxMin, sportId) ? sportId : undefined;
+  const cap = spikeCap(recentMaxMin, own);
+  const limit = own && LOW_IMPACT_SPORTS.includes(own) ? "subir de a poco" : "no pasarla por más de 10%";
+  const why = `tu sesión más larga de este deporte en los últimos 30 días fue de ${recentMaxMin} min, y conviene ${limit}`;
   // Sin redondeo de por medio (o un plan guardado antes del ADR 0026): la duración es el tope.
   if (durationMin >= cap) return `${durationMin} min y no más: ${why}.`;
   const rounded = `${durationMin} min: ${why} (${cap} min). Lo redondeamos hacia abajo.`;
-  return canStretch && durationMin <= recentMaxMin && cap > recentMaxMin
-    ? `${rounded} Si ese día andas bien, puedes llegar a ${cap}: al registrar una más larga, sube tu tope para las próximas.`
+  // No se invita a alargar un partido (ADR 0037) ni a pasarse del hueco del día (ADR 0038).
+  const reach = Math.min(cap, r.roomMin ?? cap);
+  const canGrow = canStretch && !(sportId && FIXED_DURATION_SPORTS.includes(sportId));
+  return canGrow && durationMin <= recentMaxMin && reach > recentMaxMin
+    ? `${rounded} Si ese día andas bien, puedes llegar a ${reach}: al registrar una más larga, sube tu tope para las próximas.`
     : rounded;
 }
 
@@ -95,8 +111,8 @@ export function canStretchSession(s: { status: string; date: string; intensity: 
  * Qué mostrar en "¿Por qué esta sesión?": las razones guardadas o, sin ellas, la verdad de por qué no hay
  * (sesión tuya o de un plan anterior a las explicaciones). Nunca se reconstruyen razones después.
  */
-export function whyLines(reasons: PlanReason[] | null | undefined, editedByUser: boolean, name: (sportId: string) => string, canStretch = true): string[] {
+export function whyLines(reasons: PlanReason[] | null | undefined, editedByUser: boolean, name: (sportId: string) => string, canStretch = true, sportId?: string): string[] {
   if (editedByUser) return ["La editaste tú: el motor la conserva tal cual y no tiene razones propias."];
   if (!reasons || reasons.length === 0) return ["Esta sesión es de un plan anterior a las explicaciones: el motor no guardó por qué la puso."];
-  return reasons.filter((r) => r.code !== "stretch" || canStretch).map((r) => reasonText(r, name, canStretch));
+  return reasons.filter((r) => r.code !== "stretch" || canStretch).map((r) => reasonText(r, name, canStretch, sportId));
 }

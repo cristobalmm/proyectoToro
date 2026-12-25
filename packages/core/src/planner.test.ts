@@ -446,13 +446,18 @@ describe("generatePlanV2 — duración y progresión", () => {
   });
 
   it("con máximo reciente, ninguna sesión supera el tope redondeado hacia abajo a múltiplo de 5 (ADR 0026)", () => {
-    const { sessions } = gen({ targetDays: 3, sports: SWIM_ONLY, context: { recentMaxMin: { swimming: 40 } } });
+    const { sessions } = gen({
+      targetDays: 3,
+      sports: [{ sportId: "running", typicalDurationMin: 60 }],
+      context: { recentMaxMin: { running: 40 } },
+    });
     expect(sessions.map((s) => s.durationMin)).toEqual([40, 40, 40]); // tope 44 → 40
   });
 
   it("el tope por máximo reciente es por deporte", () => {
-    const { sessions } = gen({ targetDays: 4, context: { recentMaxMin: { swimming: 30 } } });
-    for (const s of sessions) expect(s.durationMin).toBe(s.sportId === "swimming" ? 30 : 60);
+    const sports = [{ sportId: "running", typicalDurationMin: 45 }, { sportId: "tennis", typicalDurationMin: 60 }];
+    const { sessions } = gen({ targetDays: 4, sports, context: { recentMaxMin: { running: 30 } } });
+    for (const s of sessions) expect(s.durationMin).toBe(s.sportId === "running" ? 30 : 60);
   });
 
   it("un máximo reciente de 0 se ignora", () => {
@@ -593,9 +598,9 @@ describe("validatePlanV2 — advertencias por sesión", () => {
   });
 
   it("advierte una sesión más de 10% más larga que el máximo reciente del deporte", () => {
-    const c = context({ recentMaxMin: { swimming: 40 } });
-    expect(isClean(validatePlanV2([session(D(0), "swimming", 44)], c))).toBe(true);
-    const r = validatePlanV2([session(D(0), "swimming", 45)], c);
+    const c = context({ recentMaxMin: { running: 40 } });
+    expect(isClean(validatePlanV2([session(D(0), "running", 44)], c))).toBe(true);
+    const r = validatePlanV2([session(D(0), "running", 45)], c);
     expect(r.warnings).toContainEqual(expect.objectContaining({ rule: "session_spike", level: "warn", sessionIndex: 0 }));
   });
 
@@ -1189,23 +1194,23 @@ describe("validatePlanV2 · edición (ADR 0018)", () => {
 });
 
 describe("duraciones en múltiplos de 5 (ADR 0026)", () => {
-  /** Una sola sesión de natación, sin foco. */
+  /** Una sola sesión de trote (tope +10% sin mínimo de 5 min, ADR 0037), sin foco. */
   const one = (typicalDurationMin: number, recentMax?: number) => {
     const { sessions } = gen({
       targetDays: 1,
-      sports: [{ sportId: "swimming", typicalDurationMin }],
-      context: { availableDates: [D(0)], recentMaxMin: recentMax === undefined ? {} : { swimming: recentMax } },
+      sports: [{ sportId: "running", typicalDurationMin }],
+      context: { availableDates: [D(0)], recentMaxMin: recentMax === undefined ? {} : { running: recentMax } },
     });
     expect(sessions).toHaveLength(1);
     return sessions[0]!;
   };
-  /** Semana con foco en natación (lunes, jueves y domingo): el domingo puede ser la larga. */
-  const focusWeek = (typicalDurationMin: number, recentMax?: number) =>
+  /** Semana con foco en un deporte, trote si no se dice (lunes, jueves y domingo): el domingo puede ser la larga. */
+  const focusWeek = (typicalDurationMin: number, recentMax?: number, sportId = "running") =>
     gen({
       targetDays: 3,
-      sports: [{ sportId: "swimming", typicalDurationMin }],
-      focusSportId: "swimming",
-      context: { recentMaxMin: recentMax === undefined ? {} : { swimming: recentMax } },
+      sports: [{ sportId, typicalDurationMin }],
+      focusSportId: sportId,
+      context: { recentMaxMin: recentMax === undefined ? {} : { [sportId]: recentMax } },
     }).sessions;
   const longOf = (xs: PlannedSession[]) => xs.filter((s) => s.purpose === "long");
   const reason = (s: PlannedSession, code: string) => s.reasons!.find((x) => x.code === code);
@@ -1224,9 +1229,9 @@ describe("duraciones en múltiplos de 5 (ADR 0026)", () => {
     });
 
     it("el validador sigue aceptando hasta el tope sin redondear (44 con máximo 40) y advierte desde 45", () => {
-      const c = context({ recentMaxMin: { swimming: 40 } });
-      expect(isClean(validatePlanV2([session(D(0), "swimming", 44)], c))).toBe(true);
-      const r = validatePlanV2([session(D(0), "swimming", 45)], c);
+      const c = context({ recentMaxMin: { running: 40 } });
+      expect(isClean(validatePlanV2([session(D(0), "running", 44)], c))).toBe(true);
+      const r = validatePlanV2([session(D(0), "running", 45)], c);
       expect(warnRules(r)).toEqual(["session_spike"]);
       expect(r.warnings[0]!.message).toContain("tope: 44 min");
     });
@@ -1357,15 +1362,15 @@ describe("duraciones en múltiplos de 5 (ADR 0026)", () => {
     });
   });
 
-  it("propiedad: con máximos 1..300 y típicas 10..240 la duración nunca pasa el tope y es la típica o un múltiplo de 5", () => {
+  it.each(["running", "swimming"])("propiedad (%s): con máximos 1..300 y típicas 10..240 la duración nunca pasa el tope y es la típica o un múltiplo de 5", (sportId) => {
     const failures: string[] = [];
     for (let max = 1; max <= 300; max++) {
-      const cap = spikeCap(max);
+      const cap = spikeCap(max, sportId);
       for (let typical = 10; typical <= 240; typical++) {
         const { sessions } = generatePlanV2({
           targetDays: 1,
-          sports: [{ sportId: "swimming", typicalDurationMin: typical }],
-          context: { weekStart: MON, fromDate: MON, availableDates: [MON], recentMaxMin: { swimming: max } },
+          sports: [{ sportId, typicalDurationMin: typical }],
+          context: { weekStart: MON, fromDate: MON, availableDates: [MON], recentMaxMin: { [sportId]: max } },
         });
         const s = sessions[0];
         const base = Math.min(typical, 180); // la típica ya recortada al tope diario
@@ -1380,19 +1385,19 @@ describe("duraciones en múltiplos de 5 (ADR 0026)", () => {
     expect(failures.length, failures.slice(0, 5).join(" | ")).toBe(0);
   }, 30_000);
 
-  it("propiedad: la larga es múltiplo de 5, supera la típica y respeta tope, 180 min y +25%; el plan pasa limpio", () => {
+  it.each(["running", "swimming"])("propiedad (%s): la larga es múltiplo de 5, supera la típica y respeta tope, 180 min y +25%; el plan pasa limpio", (sportId) => {
     const failures: string[] = [];
     let longs = 0;
     for (let max = 1; max <= 300; max += 3) {
       for (let typical = 10; typical <= 240; typical += 7) {
-        const sessions = focusWeek(typical, max);
+        const sessions = focusWeek(typical, max, sportId);
         const base = Math.min(typical, 180);
-        const limit = Math.min(spikeCap(max), 180, base * 1.25);
+        const limit = Math.min(spikeCap(max, sportId), 180, base * 1.25);
         const expected = Math.floor(limit / 5) * 5;
         const got = longOf(sessions).map((s) => s.durationMin);
         const want = expected > base ? [expected] : [];
         longs += want.length;
-        const clean = isClean(validatePlanV2(sessions, context({ recentMaxMin: { swimming: max } })));
+        const clean = isClean(validatePlanV2(sessions, context({ recentMaxMin: { [sportId]: max } })));
         if (sessions.length !== 3 || !clean || JSON.stringify(got) !== JSON.stringify(want)) {
           failures.push(`máximo ${max}, típica ${typical} → [${got}], se esperaba [${want}]`);
         }

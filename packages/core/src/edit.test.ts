@@ -488,8 +488,8 @@ describe("alternativeFor", () => {
     });
 
     it.each([[40, 40], [37, 40], [46, 50], [9, 9], [3, 3]])("máximo %d → propone %d", (max, expected) => {
-      const c = pc({ recentMaxMin: { swimming: max } });
-      const sessions = [session(D(4), { durationMin: 90, editedByUser: true })];
+      const c = pc({ recentMaxMin: { running: max } });
+      const sessions = [session(D(4), { sportId: "running", durationMin: 90, editedByUser: true })];
       const w = warningFor(sessions, c, "session_spike", 0);
       expect(alternativeFor(w, sessions, c, 0)).toEqual({ durationMin: expected });
     });

@@ -47,3 +47,9 @@ export function planNoteOf(explanation: string | null | undefined): string | nul
   const end = explanation.indexOf(". ");
   return end === -1 ? explanation : explanation.slice(0, end + 1);
 }
+
+/** "18:30", desde minutos desde medianoche. */
+export function clockEs(min: number): string {
+  const m = ((Math.round(min) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}

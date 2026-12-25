@@ -597,7 +597,9 @@ describe("propiedad: la zona y los criterios nuevos nunca empeoran el plan", () 
       const hard = (xs: { intensity: string }[]) => xs.filter((s) => s.intensity === "hard").length;
       const long = (xs: { purpose?: string }[]) => xs.some((s) => s.purpose === "long");
       expect(hard(real), `caso ${n}`).toBeGreaterThanOrEqual(hard(alias));
-      if (long(alias)) expect(long(real), `caso ${n}`).toBe(true);
+      // Un partido no se alarga (ADR 0037), pero su alias sin región sí: ahí la larga no se compara.
+      const fixedFocus = focusSportId !== null && planner.FIXED_DURATION_SPORTS.includes(focusSportId);
+      if (long(alias) && !fixedFocus) expect(long(real), `caso ${n}`).toBe(true);
       const check = planner.validatePlanV2(real, ctx);
       expect(check.blocks, `caso ${n}`).toEqual([]);
       expect(check.warnings, `caso ${n}`).toEqual([]);

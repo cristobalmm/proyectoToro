@@ -224,11 +224,57 @@ export function hasExamWeek(contexts: Record<ISODate, DayContext>): boolean {
   return Object.values(contexts).some((c) => c.exam);
 }
 
+const toMin = (t: string): number => {
+  const [h, m] = t.split(":").map(Number);
+  return t.trim() === "" ? Number.NaN : (h ?? 0) * 60 + (m ?? 0);
+};
+
+/** Tus franjas de ese día de la semana, en minutos. Las de horas inválidas no cuentan. */
+function slotsOf(availability: AvailabilitySlot[], date: ISODate): BusyBlock[] {
+  return availability
+    .filter((a) => a.weekday === weekdayOf(date))
+    .map((a) => ({ startMin: toMin(a.startTime), endMin: toMin(a.endTime) }))
+    .filter((b) => Number.isFinite(b.startMin) && Number.isFinite(b.endMin));
+}
+
+/** Huecos libres de cada fecha: tus franjas (las que se tocan son una sola) menos lo ocupado, en orden (ADR 0038). */
+export function freeWindows(
+  contexts: Record<ISODate, DayContext>,
+  availability: AvailabilitySlot[],
+  dates: ISODate[],
+): Record<ISODate, BusyBlock[]> {
+  const windowsOf = (date: ISODate): BusyBlock[] => {
+    const busy = mergeBlocks(contexts[date]?.busy ?? []);
+    return mergeBlocks(slotsOf(availability, date)).flatMap((slot) => {
+      const out: BusyBlock[] = [];
+      let cursor = slot.startMin;
+      for (const b of busy) {
+        if (b.endMin <= cursor || b.startMin >= slot.endMin) continue;
+        if (b.startMin > cursor) out.push({ startMin: cursor, endMin: b.startMin });
+        cursor = b.endMin;
+      }
+      if (cursor < slot.endMin) out.push({ startMin: cursor, endMin: slot.endMin });
+      return out;
+    });
+  };
+  return Object.fromEntries(dates.map((d) => [d, windowsOf(d)]));
+}
+
+/** El primer hueco donde cabe la sesión entera (desde `fromMin`, para hoy), o null (ADR 0038). */
+export function windowFor(windows: BusyBlock[], durationMin: number, fromMin = 0): BusyBlock | null {
+  for (const w of windows) {
+    const startMin = Math.max(w.startMin, fromMin);
+    if (w.endMin - startMin >= durationMin) return { startMin, endMin: w.endMin };
+  }
+  return null;
+}
+
 /**
  * Aplica el calendario a las restricciones de la semana:
  * - quita fechas donde los bloques ocupados no dejan `RULES.minFreeBlockMinutes` libres seguidos
  *   dentro de alguna franja disponible de ese día de la semana;
  * - multiplica la carga máxima por `RULES.examWeekLoadFactor` si hay examen en la semana;
+ * - dice qué días hay examen (`examDates`) y cuánto dura el hueco más largo de cada día (`freeMinutes`, ADR 0038);
  * - completa `awayDates` y `noHardDates` (solo fechas de la semana de `constraints`).
  * - quita los días que el usuario marcó como "no puedo entrenar" (`blocked`);
  * - con `sports`, deriva `placeBoundSports` (necesitan piscina/cancha) y `awayAllowedSports`
@@ -244,32 +290,14 @@ export function applyCalendar(
 ): Constraints {
   const week = new Set(datesOfWeek(constraints.weekStart));
   const inWeek = Object.entries(contexts).filter(([d]) => week.has(d));
-  const toMin = (t: string) => {
-    const [h, m] = t.split(":").map(Number);
-    return (h ?? 0) * 60 + (m ?? 0);
-  };
-
+  const windows = freeWindows(contexts, availability, constraints.availableDates);
+  const longest = (date: ISODate): number => Math.max(0, ...windows[date]!.map((w) => w.endMin - w.startMin));
   /** ¿Queda algún hueco libre suficiente dentro de alguna franja de ese día? Sin franjas no hay con qué comparar: se mantiene. */
-  const hasRoom = (date: ISODate): boolean => {
-    const busy = contexts[date]?.busy ?? [];
-    if (busy.length === 0) return true;
-    const slots = availability.filter(
-      (a) => a.weekday === weekdayOf(date) && Number.isFinite(toMin(a.startTime)) && Number.isFinite(toMin(a.endTime)),
-    );
-    if (slots.length === 0) return true;
-    return slots.some((slot) => {
-      let cursor = toMin(slot.startTime);
-      const end = toMin(slot.endTime);
-      for (const b of busy) {
-        if (b.endMin <= cursor || b.startMin >= end) continue;
-        if (b.startMin - cursor >= RULES.minFreeBlockMinutes) return true;
-        cursor = Math.max(cursor, b.endMin);
-      }
-      return end - cursor >= RULES.minFreeBlockMinutes;
-    });
-  };
+  const hasRoom = (date: ISODate): boolean =>
+    (contexts[date]?.busy ?? []).length === 0 || slotsOf(availability, date).length === 0 || longest(date) >= RULES.minFreeBlockMinutes;
+  const availableDates = constraints.availableDates.filter((d) => !contexts[d]?.blocked && hasRoom(d));
+  const examDates = inWeek.filter(([, c]) => c.exam).map(([d]) => d).sort();
 
-  const exam = inWeek.some(([, c]) => c.exam);
   const union = (base: ISODate[] | undefined, add: ISODate[]) => [...new Set([...(base ?? []), ...add])].sort();
 
   // Fuera de casa con lugares disponibles (ajuste del usuario): deportes con lugar que sí se pueden hacer.
@@ -284,10 +312,12 @@ export function applyCalendar(
 
   return {
     ...constraints,
-    availableDates: constraints.availableDates.filter((d) => !contexts[d]?.blocked && hasRoom(d)),
+    availableDates,
+    ...(examDates.length > 0 ? { examDates } : {}),
+    freeMinutes: Object.fromEntries(availableDates.filter((d) => longest(d) > 0).map((d) => [d, longest(d)])),
     placeBoundSports: [...new Set([...(constraints.placeBoundSports ?? []), ...placeSports.map((s) => s.sportId)])],
     awayAllowedSports,
-    maxWeeklyLoad: exam ? Math.round(constraints.maxWeeklyLoad * RULES.examWeekLoadFactor) : constraints.maxWeeklyLoad,
+    maxWeeklyLoad: examDates.length > 0 ? Math.round(constraints.maxWeeklyLoad * RULES.examWeekLoadFactor) : constraints.maxWeeklyLoad,
     awayDates: union(constraints.awayDates, inWeek.filter(([, c]) => c.away).map(([d]) => d)),
     noHardDates: union(constraints.noHardDates, inWeek.filter(([, c]) => c.noHard).map(([d]) => d)),
   };

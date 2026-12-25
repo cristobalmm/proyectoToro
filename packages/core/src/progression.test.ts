@@ -131,9 +131,10 @@ describe("progressionSuggestion — subir", () => {
   });
 
   it("si +5 min supera el tope por salto (1,1 × máximo reciente) cae a +1 día", () => {
-    const logs = weeks(["2026-11-16", "2026-11-23", "2026-11-30"], 3);
+    const logs = weeks(["2026-11-16", "2026-11-23", "2026-11-30"], 3, "running");
+    const running = { focusSportId: "running", typicalBySport: { running: 45 }, recentMaxMin: { running: 45 } };
     // floor(45 × 1,1) = 49 < 50
-    expect(progressionSuggestion({ ...base, logs, recentMaxMin: { swimming: 45 } })).toEqual({
+    expect(progressionSuggestion({ ...base, logs, ...running })).toEqual({
       direction: "up",
       change: "days",
       from: 3,
@@ -145,7 +146,8 @@ describe("progressionSuggestion — subir", () => {
   it("si +5 min queda justo en el tope por salto, sí sugiere minutos", () => {
     const logs = weeks(["2026-11-16", "2026-11-23", "2026-11-30"], 3);
     // floor(46 × 1,1) = 50
-    expect(progressionSuggestion({ ...base, logs, recentMaxMin: { swimming: 46 } })).toMatchObject({
+    const run = { ...base, focusSportId: "running", typicalBySport: { running: 45 } };
+    expect(progressionSuggestion({ ...run, logs, recentMaxMin: { running: 46 } })).toMatchObject({
       change: "minutes",
       from: 45,
       to: 50,
@@ -188,7 +190,8 @@ describe("progressionSuggestion — subir", () => {
   it("si no se puede ni minutos ni días, no sugiere nada", () => {
     const logs = weeks(["2026-11-16", "2026-11-23", "2026-11-30"], 5);
     expect(progressionSuggestion({ ...base, logs, targetDays: 5, focusSportId: null })).toBeNull();
-    expect(progressionSuggestion({ ...base, logs, targetDays: 5, recentMaxMin: { swimming: 45 } })).toBeNull();
+    const running = { focusSportId: "running", typicalBySport: { running: 45 }, recentMaxMin: { running: 45 } };
+    expect(progressionSuggestion({ ...base, logs, targetDays: 5, ...running })).toBeNull();
   });
 });
 

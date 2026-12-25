@@ -12,6 +12,8 @@ import {
   cleanRouteName,
   routeKey,
   type BullSteps,
+  type BusyBlock,
+  windowFor,
   addDays,
   consistencyBase,
   firstWeekTargetDays,
@@ -55,7 +57,7 @@ import {
   type GymExerciseId,
 } from "@coach/core";
 import { themeFor, type SportTheme } from "@/lib/sport-theme";
-import { weekdayNameEs } from "./dates";
+import { clockEs, weekdayNameEs } from "./dates";
 
 /** `unmarked`: ese día ya pasó y no dijiste si hiciste la sesión. No es una falta (ADR 0035). */
 export type DayStatus = "done" | "missed" | "unmarked" | "planned" | "rest";
@@ -94,6 +96,8 @@ export type SessionView = {
   editedByUser: boolean;
   /** "¿Por qué esta sesión?" (ADR 0021): líneas listas para mostrar, honestas también cuando no hay razones. */
   why: string[];
+  /** "Te cabe entre las 18:00 y las 22:00." (ADR 0038): el primer hueco libre donde cabe. null si ya pasó o no se sabe. */
+  slot: string | null;
   /** Plan B (fútbol, ADR 0021): si no se arma el partido, esto cuenta igual. */
   alt?: { sportId: string; sportName: string; durationMin: number };
   /** Deporte que hiciste (el registrado); si no está hecha, el de la sesión. */
@@ -220,6 +224,8 @@ export function buildTodayModel(input: {
   /** Tus trekkings con nombre, para comparar el mismo cerro y sugerir nombres. */
   routeLogs?: SessionLog[];
   previousWeek?: PreviousWeek | null;
+  /** Huecos libres de cada día (tus franjas menos tu calendario) y la hora actual, en minutos (ADR 0038). */
+  freeTime?: { windows: Record<string, BusyBlock[]>; nowMin: number } | null;
 }): TodayModel {
   const { weekStart, today, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -249,6 +255,14 @@ export function buildTodayModel(input: {
     const t = sessionTitleOf({ sportId: s.sportId, sportName: name(s.sportId), durationMin: s.durationMin, status: s.status, alt, logged });
     return viewOf(s, { doneSportId: t.doneSportId, alt, title: t.title, planBLine: t.planBLine, logged });
   };
+  const slotOf = (s: PlanSessionRow): string | null => {
+    if (s.status !== "pending" || s.date < today || !input.freeTime) return null;
+    const from = s.date === today ? input.freeTime.nowMin : 0;
+    const w = windowFor(input.freeTime.windows[s.date] ?? [], s.durationMin, from);
+    // Hoy, con el hueco ya empezado, "entre las 18:07 y…" sería ruido: basta con hasta cuándo.
+    if (!w) return null;
+    return from > 0 && w.startMin === from ? `Te cabe de aquí a las ${clockEs(w.endMin)}.` : `Te cabe entre las ${clockEs(w.startMin)} y las ${clockEs(w.endMin)}.`;
+  };
   const viewOf = (
     s: PlanSessionRow,
     x: { doneSportId: string; alt: SessionView["alt"]; title: string; planBLine: string | null; logged: LoggedDetails | undefined },
@@ -256,7 +270,8 @@ export function buildTodayModel(input: {
     id: s.id,
     date: s.date,
     editedByUser: s.editedByUser === true,
-    why: whyLines(s.reasons, s.editedByUser === true, name, canStretchSession(s, today)),
+    why: whyLines(s.reasons, s.editedByUser === true, name, canStretchSession(s, today), s.sportId),
+    slot: slotOf(s),
     ...(x.alt ? { alt: x.alt } : {}),
     doneSportId: x.doneSportId,
     planBLine: x.planBLine,

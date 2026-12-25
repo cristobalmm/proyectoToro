@@ -278,7 +278,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
                 <p className="text-[13px] text-card-sub">{intensityInfo(s.intensity).label}</p>
               </div>
               {s.planBLine && <p className="mt-0.5 text-sm font-semibold text-card-sub">{s.planBLine}</p>}
-              <p className="mt-1 text-sm text-card-text">{sessionStatusText(s)}</p>
+              <p className="mt-1 text-sm text-card-text">{[sessionStatusText(s), s.slot].filter(Boolean).join(" ")}</p>
               <p id={`detail-hint-${s.id}`} className="mb-3.5 mt-1 text-sm font-semibold text-card-sub">
                 {s.guide ? "Ver qué hacer y por qué" : "Ver detalle y por qué"} <span aria-hidden="true">›</span>
               </p>

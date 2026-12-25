@@ -84,7 +84,7 @@ export function buildLogStep(input: {
     return {
       session: {
         id: "", date, sportId, sportName, durationMin, intensity, doneSportId: sportId, status: "pending",
-        title: `${sportName}, ${durationMin} min`, editedByUser: true, why: [], planBLine: null,
+        title: `${sportName}, ${durationMin} min`, editedByUser: true, why: [], slot: null, planBLine: null,
       },
       request: { kind: "add", session: { date, sportId, durationMin, intensity } },
     };

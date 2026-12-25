@@ -7,7 +7,7 @@ export const MAX_LABEL = 40;
 
 /** Cómo afecta cada tipo de calendario al plan (ADR 0012). Textos de UI. */
 export const KIND_INFO: Record<CalendarKind, { label: string; help: string }> = {
-  exam: { label: "Exámenes", help: "Ese día y el anterior, nada exigente. La semana baja su carga." },
+  exam: { label: "Exámenes", help: "Ese día y el anterior, nada exigente. Hasta tu último examen de la semana, sesiones más cortas y sin exigencia." },
   quiz: { label: "Evaluaciones", help: "Ese día y el anterior, nada exigente." },
   busy: { label: "Ocupado", help: "No se ponen sesiones encima de sus eventos." },
   mixed: { label: "Mixto", help: "Vacaciones y viajes: fuera de casa. Eventos con hora: ocupado." },

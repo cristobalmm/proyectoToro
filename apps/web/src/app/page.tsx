@@ -1,12 +1,16 @@
 import {
   addDays,
+  datesOfWeek,
+  dayContexts,
   effectiveTargetDays,
+  freeWindows,
   weekTargetsOf,
   isValidLog,
   progressionSuggestion,
   recentMaxBySport,
   weekStartOf,
   weighReminder,
+  type EventCategory,
   type GymRow,
   type ProgressionSuggestion,
   type SessionLog,
@@ -33,6 +37,7 @@ import { WEIGH_SNOOZE_COOKIE, snoozedUntilFor } from "@/lib/body/snooze";
 import { isSupabaseConfigured } from "@/lib/env";
 import { dateIn, longDateEs, planNoteOf, startedOnOf, todayIn } from "@/lib/plan/dates";
 import { showsPlanNote } from "@/lib/plan/edit-flow";
+import { localParts, toDayEvent, zonedToInstant } from "@/lib/calendar/local";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
@@ -121,8 +126,9 @@ export default async function Home({ searchParams }: Props) {
     return <ErrorState message="No se pudo armar tu plan de la semana. Recarga la página en un momento." />;
   }
 
+  const tz = profile.timezone || "America/Santiago";
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes, prevPlanRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes, prevPlanRes, slotsRes, eventsRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select(`id, created_at, ${SESSION_COLUMNS}`)
@@ -224,6 +230,13 @@ export default async function Home({ searchParams }: Props) {
     ),
     // El plan de la semana anterior. No es crítico: si falla, Hoy sale igual, sin ella.
     supabase.from("weekly_plans").select(`id, ${SESSION_COLUMNS}`).eq("week_start", prevStart).eq("is_current", true).maybeSingle(),
+    // Tus horarios y lo ocupado en el calendario, para decir a qué hora cabe cada sesión (ADR 0038). Tampoco es crítico.
+    supabase.from("availability").select("weekday, start_time, end_time"),
+    supabase
+      .from("calendar_events")
+      .select("starts_at, ends_at, all_day, category")
+      .lt("starts_at", zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString())
+      .gt("ends_at", zonedToInstant(weekStart, 0, tz).toISOString()),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -385,6 +398,25 @@ export default async function Home({ searchParams }: Props) {
     lastStep?.change === "days" && lastStep.at >= weekStart
       ? (weekTargetsOf(lastStep.from, startedOn, weekAdjusts)[prevStart] ?? lastStep.from)
       : undefined;
+  // Sin horarios o sin calendario no se afirma ninguna hora.
+  if (slotsRes.error || eventsRes.error) console.error("[home] horarios", slotsRes.error ?? eventsRes.error);
+  const week = datesOfWeek(weekStart);
+  const freeTime =
+    slotsRes.error || eventsRes.error
+      ? null
+      : {
+          windows: freeWindows(
+            dayContexts(
+              (eventsRes.data ?? []).map((e) =>
+                toDayEvent({ allDay: e.all_day, startsAt: e.starts_at, endsAt: e.ends_at, category: e.category as EventCategory }, tz),
+              ),
+              week,
+            ),
+            (slotsRes.data ?? []).map((a) => ({ weekday: a.weekday, startTime: a.start_time, endTime: a.end_time })),
+            week,
+          ),
+          nowMin: localParts(new Date(), tz).min,
+        };
   const shared = {
     today, sportNames, loggedBySession, gymNames, gymHistory, gymHistoryComplete, logAchievements, history, weekTargets, startedOn, routeLogs,
     gymHistoryFailed: Boolean(gymRes.error) && gymWeek.state !== "off",
@@ -394,7 +426,7 @@ export default async function Home({ searchParams }: Props) {
   };
   const model = buildTodayModel({
     ...shared,
-    weekStart, sessions, logs, adjustments: byDay, derivedFrom, todayOutsidePlan,
+    weekStart, sessions, logs, adjustments: byDay, derivedFrom, todayOutsidePlan, freeTime,
     lastWeekTarget,
     nextPiece: nextPieceView(earned, achievementsReady),
     planId: (planRes.data?.id as string | undefined) ?? null,
