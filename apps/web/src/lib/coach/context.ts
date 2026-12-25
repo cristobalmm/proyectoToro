@@ -11,7 +11,9 @@ import {
   weekTargetsOf,
   validTargetDays,
   weeklyProgress,
+  unmarkedSessions,
   type SessionLog,
+  type SessionStatus,
 } from "@coach/core";
 import type { ToolHandler } from "@coach/agent";
 import { achievementsView } from "@/lib/achievements-text";
@@ -57,7 +59,8 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
   const today = todayIn(profile.timezone);
   const weekStart = weekStartOf(today);
 
-  const [planRes, logsRes, sportsRes, adjustRes, overridesRes] = await Promise.all([
+  const prevStart = addDays(weekStart, -7);
+  const [planRes, logsRes, sportsRes, adjustRes, overridesRes, prevPlanRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
@@ -83,10 +86,19 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
       .lte("date_to", addDays(weekStart, 6))
       .order("created_at")
       .order("id"),
+    // La semana anterior: todavía se puede registrar (ADR 0035).
+    supabase
+      .from("weekly_plans")
+      .select("planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
+      .eq("user_id", userId)
+      .eq("week_start", prevStart)
+      .eq("is_current", true)
+      .maybeSingle(),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error) return null;
   // Sin los ajustes actuales, una propuesta podría decir mal qué reemplaza: el chat sigue, pero sin proponer.
   if (overridesRes.error) console.error("[coach] ajustes de días", overridesRes.error);
+  if (prevPlanRes.error) console.error("[coach] semana anterior", prevPlanRes.error);
   if (adjustRes.error) console.error("[coach] metas por semana", adjustRes.error);
 
   const names = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id as string, s.name as string]));
@@ -110,6 +122,11 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
     reasons: unknown; alt_sport_id: string | null; alt_duration_min: number | null; edited_by_user: boolean;
   };
   const sessions = ((planRes.data?.planned_sessions ?? []) as Row[]).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const lastWeek = ((prevPlanRes.data?.planned_sessions ?? []) as Row[]).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const unmarked = unmarkedSessions(
+    [...lastWeek, ...sessions].map((s) => ({ ...s, status: s.status as SessionStatus })),
+    today,
+  );
   // Mismo criterio que Hoy y Progreso (isValidLog).
   const days = new Set(
     (logsRes.data ?? []).filter((l) => isValidLog({ durationMin: l.duration_min as number })).map((l) => l.date as string),
@@ -144,6 +161,11 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
           ...(s.alt_sport_id ? { planB: `${name(s.alt_sport_id)} ${s.alt_duration_min ?? ""} min`.trim() } : {}),
         }))
       : "sin plan esta semana",
+    // De esta semana y la pasada: no se sabe si las hizo (no son faltas). Se pueden registrar.
+    ...(unmarked.length
+      ? { sinMarcar: unmarked.slice(0, 5).map((s) => ({ fecha: s.date, dia: weekdayNameEs(s.date), deporte: name(s.sport_id), minutos: s.duration_min })) }
+      : {}),
+    semanaPasada: { desde: prevStart, hasta: addDays(prevStart, 6) },
     registrosEstaSemana: (logsRes.data ?? []).map((l) => ({ fecha: l.date, deporte: name(l.sport_id as string), minutos: l.duration_min })),
   };
 
@@ -173,18 +195,21 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
   // Prueba de un cambio al plan con el mismo flujo que Editar (solo lectura: no guarda). loadWeek lee con el cliente
   // admin (service role: salta RLS), igual que editPlan, filtrando por el userId del usuario autenticado en la ruta.
   // El plan ya se puso al día en la ruta (ensureWeekPlan), así que la prueba es sobre el mismo plan que verá editPlan.
-  let editWeek: ReturnType<typeof loadWeek> | null = null;
+  const editWeeks = new Map<string, ReturnType<typeof loadWeek>>();
   const evaluate = async (req: EditRequest): Promise<PlanEvaluation> => {
-    editWeek ??= loadWeek(createAdminClient(), userId, today);
-    const w = await editWeek;
+    // Registrar algo de la semana pasada se prueba sobre el plan de esa semana (ADR 0035); lo demás, sobre el vigente.
+    const monday = req.kind === "add" && req.done && weekStartOf(req.session.date) === prevStart ? prevStart : weekStart;
+    const reading = editWeeks.get(monday) ?? loadWeek(createAdminClient(), userId, today, monday);
+    editWeeks.set(monday, reading);
+    const w = await reading;
     const planId = w.plan?.id ?? null;
     return { planId, result: planEdit({ ...w, planId }, req, [], planId) };
   };
   const handlers: Record<string, ToolHandler> = {
     get_day: async (args) => {
       const date = typeof args.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.date) ? args.date : "";
-      if (!date || date < weekStart || date > addDays(weekStart, 6)) return { forModel: { error: "Solo puedo ver los días de esta semana." } };
-      const list = sessions.filter((s) => s.date === date);
+      if (!date || date < prevStart || date > addDays(weekStart, 6)) return { forModel: { error: "Solo puedo ver los días de esta semana y la pasada." } };
+      const list = [...lastWeek, ...sessions].filter((s) => s.date === date);
       return {
         forModel: list.length
           ? list.map((s) => ({
@@ -201,7 +226,7 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
       overridesRes.error
         ? { forModel: { error: "No pude leer los ajustes de días: no puedo proponer cambios ahora. Que lo haga en Inicio tocando el día." } }
         : limit(proposeDayContext(args, { today, current, derivedFrom })),
-    propose_log_session: async (args) => limit(await proposeLogSession(args, { today, sessions, names, evaluate, userSaid })),
+    propose_log_session: async (args) => limit(await proposeLogSession(args, { today, sessions: [...lastWeek, ...sessions], names, evaluate, userSaid })),
     propose_plan_change: async (args) => limit(await proposePlanChange(args, { today, sessions, names, evaluate, userSaid })),
     get_progress: async () => {
       const h = await loadHistory();

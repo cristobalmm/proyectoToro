@@ -915,3 +915,38 @@ describe("weekTargetsOf", () => {
     expect(weekTargetsOf(3, null, adjusts)).toEqual({ "2026-12-21": 4, "2026-12-28": 2 });
   });
 });
+
+describe("applyPlanEdit — editar la semana anterior", () => {
+  // La semana editada es la de MON; hoy ya es martes de la semana siguiente.
+  const pastCtx: EditCtx = { weekStart: MON, today: D(8) };
+
+  it("marca hecha una pendiente que quedó sin marcar, sin volverla tuya", () => {
+    const before = [session(D(4), { purpose: "base" }), session(D(6))];
+    const r = ok(applyPlanEdit(before, update(0, { status: "done" }), pastCtx));
+    expect(r.sessions).toEqual([{ ...before[0], status: "done" }, before[1]]);
+    expect(r.targetDelta).toBe(0);
+    expect(r.index).toBe(0);
+  });
+
+  it("agregar una sesión, incluso el domingo, la deja hecha y no sube la meta", () => {
+    const before = [session(D(4), { status: "done" })];
+    const r = ok(applyPlanEdit(before, { kind: "add", session: { date: D(6), sportId: "tennis", durationMin: 60, intensity: "moderate" } }, pastCtx));
+    expect(r.sessions).toEqual([
+      before[0],
+      { date: D(6), sportId: "tennis", durationMin: 60, intensity: "moderate", status: "done", editedByUser: true },
+    ]);
+    expect(r.targetDelta).toBe(0);
+    expect(r.index).toBe(1);
+  });
+
+  it("no mueve una sesión a la semana actual, ni a un día pasado ni a hoy ni a uno futuro", () => {
+    for (const date of [NEXT_MON, D(8), D(10)]) {
+      expect(errorOf(applyPlanEdit([session(D(4))], update(0, { date }), pastCtx)), date).toBe("outside_week");
+    }
+  });
+
+  it("no agrega una sesión en la semana actual", () => {
+    const edit: PlanEdit = { kind: "add", session: { date: NEXT_MON, sportId: "tennis", durationMin: 60, intensity: "moderate" } };
+    expect(errorOf(applyPlanEdit([], edit, pastCtx))).toBe("outside_week");
+  });
+});

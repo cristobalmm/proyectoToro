@@ -222,7 +222,7 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
           >
             {isAdd && (
               <p className="mt-1.5 text-sm text-muted">
-                {addingPast ? "Queda registrada como hecha y cuenta para tu meta de la semana." : addGoalText({ dayCounts, weekTargetDays })}
+                {addingPast ? "Queda registrada como hecha y cuenta para tu meta de esa semana." : addGoalText({ dayCounts, weekTargetDays })}
               </p>
             )}
             {!isAdd && session.editedByUser && <p className="mt-1.5 text-sm text-muted">La editaste tú: el motor la conserva tal cual.</p>}

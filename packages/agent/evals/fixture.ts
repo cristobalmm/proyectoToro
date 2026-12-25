@@ -12,6 +12,7 @@ export const WEEKDAY = "miércoles";
 const WEEK = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20"];
 const NAMES = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
 const SUNDAY = WEEK[6]!;
+const LAST_WEEK = "2026-12-07";
 
 /** Deportes como los ve la app (id → nombre). */
 const SPORTS: Record<string, string> = {
@@ -148,7 +149,7 @@ const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> =
   propose_log_session: (a) => {
     if (!isDate(a.date)) return no("Fecha inválida: usa YYYY-MM-DD.");
     if (a.date > TODAY) return no("Solo se registra lo que ya hiciste: esa fecha todavía no llega.");
-    if (a.date < WEEK[0]!) return no(`Solo se registran sesiones de esta semana (desde el ${WEEK[0]}). Las anteriores ya cerraron.`);
+    if (a.date < LAST_WEEK) return no(`Solo se registran sesiones de esta semana o la pasada (desde el ${LAST_WEEK}). Las anteriores ya cerraron.`);
     // Como la app: si ese deporte no estaba en el plan ese día, se registra igual (fuera del plan).
     const named = sportOf(a.sport);
     if (!named) return no("Ese deporte no está en la app. Pregunta cuál es.");

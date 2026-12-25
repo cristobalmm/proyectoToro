@@ -249,7 +249,9 @@ export function planEdit(
   const { sessions, shortBy, editedIndex, check, needs } = result;
   if (check.blocks.length > 0) return fail(check.blocks.map((b) => b.message).join(" "));
   if (result.foreign) return fail(NOT_YOURS);
-  const notices = check.notices.map((n) => n.message);
+  const closedWeek = w.today > addDays(w.weekStart, 6);
+  // Los avisos hablan de lo que queda de "esta semana": en una que ya terminó no dicen nada útil.
+  const notices = closedWeek ? [] : check.notices.map((n) => n.message);
   if (req.kind === "remove" && req.mode === "relocate") {
     const pending = (list: PlannedSession[]) => list.filter((s) => s.status === "pending" && s.date >= w.today);
     const left = pending(sessions);
@@ -306,7 +308,8 @@ export function planEdit(
       sessions: payload,
       targetDaysAdjust,
       targetLoad: plannedWeekLoad(sessions, w.today),
-      rationale: editRationale(targetDays, regenerated, shortBy, changes),
+      // En una semana que ya pasó no quedan horarios: no se habla de lo que no cabe.
+      rationale: editRationale(targetDays, regenerated, closedWeek ? 0 : shortBy, changes),
       warnings: needs.map((x) => ({ rule: x.rule, message: x.message })),
       acceptedRules: [...new Set(needs.map((x) => x.rule))],
     },

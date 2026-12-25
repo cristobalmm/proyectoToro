@@ -81,10 +81,21 @@ describe("proposeLogSession", () => {
     expect(await err({ date: today, sport: "natación", durationMin: 10, distanceM: 5000 })).toContain("récord mundial");
   });
 
-  it("solo esta semana y hasta hoy", async () => {
+  it("solo esta semana o la pasada, y hasta hoy", async () => {
     expect(await err({ date: "2026-12-18", sport: "tenis", durationMin: 60, intensity: "easy" })).toContain("todavía no llega");
-    expect(await err({ date: "2026-12-13", sport: "tenis", durationMin: 60, intensity: "easy" })).toContain("esta semana");
+    expect(await err({ date: "2026-12-06", sport: "tenis", durationMin: 60, intensity: "easy" })).toContain("desde el 2026-12-07");
     expect(await err({ date: "mañana", sport: "tenis" })).toContain("Fecha inválida");
+  });
+
+  it("la semana pasada (ADR 0035): registra la del plan y también lo que no estaba", async () => {
+    const last = { ...w, sessions: [...sessions, S("p1", "2026-12-13", "swimming")] };
+    const p = await proposeLogSession({ date: "2026-12-13", sport: "natación", durationMin: 40, intensity: "easy" }, last);
+    expect(p.proposal).toMatchObject({ kind: "log_session", sessionId: "p1" });
+    const extra = (await proposeLogSession({ date: "2026-12-13", sport: "tenis", durationMin: 60, intensity: "hard" }, last)).proposal as LogExtraProposal;
+    expect(extra.kind).toBe("log_extra");
+    expect(extra.detail).toContain("la meta de la semana pasada");
+    // "Tu meta de esta semana: 3 días." sería falso ahí.
+    expect(extra.detail).not.toContain("esta semana");
   });
 
   it("una sesión movida no cuenta: se registra fuera del plan", async () => {

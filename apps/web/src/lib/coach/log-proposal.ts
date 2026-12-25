@@ -1,7 +1,7 @@
 // Propuesta de registrar una sesión hablando (ADR 0023, 3b-2b). Sin I/O. Revisa lo pedido con las mismas reglas del
-// formulario de Registrar (`parseLogInput`) y de `complete_session` (sesión de esta semana, no futura, no movida), y
+// formulario de Registrar (`parseLogInput`) y de `complete_session` (sesión de esta semana o la anterior, no futura, no movida), y
 // arma la tarjeta. Al aplicarla, `completeSession` vuelve a validar todo.
-import { isIsoDate, RULES, weekStartOf, type ISODate } from "@coach/core";
+import { addDays, isIsoDate, RULES, weekStartOf, type ISODate } from "@coach/core";
 import { saidDistanceM, saidMinutes } from "@coach/agent";
 import type { ToolOutcome } from "@coach/agent";
 import { findSession, sportIdOf, type CoachSession } from "@/lib/coach/find-session";
@@ -35,17 +35,20 @@ export async function proposeLogSession(
     names: Record<string, string>;
     /** Lo que escribió la persona en esta conversación: los minutos y la distancia tienen que salir de ahí. */
     userSaid?: string[];
-    /** Prueba de un cambio al plan con el flujo de Editar (para lo que no estaba en el plan). */
+    /** Prueba de un cambio al plan de esa semana con el flujo de Editar (para lo que no estaba en el plan). */
     evaluate: (req: EditRequest) => Promise<PlanEvaluation>;
   },
 ): Promise<ToolOutcome> {
   const { today } = w;
   const name = (id: string) => w.names[id] ?? id;
   const weekStart = weekStartOf(today);
+  // La anterior también se puede registrar, una semana más (ADR 0035).
+  const oldest = addDays(weekStart, -7);
   if (!isIsoDate(args.date)) return refuse("Fecha inválida: usa YYYY-MM-DD.");
   const date = args.date;
   if (date > today) return refuse("Solo se registra lo que ya hiciste: esa fecha todavía no llega.");
-  if (date < weekStart) return refuse(`Solo se registran sesiones de esta semana (desde el ${weekStart}). Las anteriores ya cerraron.`);
+  if (date < oldest) return refuse(`Solo se registran sesiones de esta semana o la pasada (desde el ${oldest}). Las anteriores ya cerraron.`);
+  const lastWeek = date < weekStart;
 
   const found = findSession(args, date, w, {
     notFound: "Ese deporte no está en la app. Pregunta cuál es.",
@@ -129,9 +132,10 @@ export async function proposeLogSession(
       summary,
       w.sessions.some((s) => s.date === date && s.status === "done")
         ? "No estaba en tu plan: se agrega como hecha. Ese día ya contaba para tu meta."
-        : "No estaba en tu plan: se agrega como hecha y ese día cuenta para tu meta.",
+        : `No estaba en tu plan: se agrega como hecha y ese día cuenta para ${lastWeek ? "la meta de la semana pasada" : "tu meta"}.`,
       left.length ? `Lo que tenías para hoy sigue pendiente (${left.join(" y ")}).` : "",
-      ...engineLines(r),
+      // Lo que dice el motor (la meta, lo que queda) es de la semana en curso.
+      ...(lastWeek ? [] : engineLines(r)),
       sportId === "gym" ? "Los ejercicios se anotan en Inicio → la sesión → Registrar." : "",
     ]
       .filter(Boolean)

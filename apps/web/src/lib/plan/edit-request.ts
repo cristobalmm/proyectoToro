@@ -81,7 +81,7 @@ export function editErrorMessage(e: EditError): string {
     case "not_editable":
       return "Esa sesión ya no está en tu plan. Cierra y revisa tu plan actualizado.";
     case "outside_week":
-      return "Solo puedes editar días de esta semana.";
+      return "Ese día no es de la semana de este plan.";
     case "crosses_today":
       return "Una sesión pasada no se puede mover a un día que no ha pasado, ni al revés.";
     case "invalid_status":
