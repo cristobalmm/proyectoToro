@@ -46,7 +46,7 @@ const streakEarned = (a: Achievements) => a.earned.filter((e) => e.milestone.kin
 const nextOf = (a: Achievements, pred: (m: Milestone) => boolean) => a.next.find((n) => pred(n.milestone));
 const nextStreak = (a: Achievements) => nextOf(a, (m) => m.kind === "streak");
 const nextHours = (a: Achievements) => nextOf(a, (m) => m.kind === "hours");
-const familyOf = (m: Milestone) => (m.kind === "distance" ? m.sportId : m.kind);
+const familyOf = (m: Milestone) => (m.kind === "distance" ? m.sportId : m.kind === "sessions" ? m.sport : m.kind);
 
 describe("contrato del módulo", () => {
   it("se exporta también desde el índice del paquete", () => {
@@ -61,6 +61,7 @@ describe("contrato del módulo", () => {
       SWIM_KM: [5, 10, 25, 50, 100, 250],
       RUN_KM: [10, 50, 100, 250, 500, 1000],
       HIKE_ELEVATION_M: [1000, 5000, 10000, 25000, 50000],
+      SPORT_SESSIONS: [5, 10, 25, 50, 100, 200],
       SWIM_RECORD_MIN_M: 1000,
       RUN_RECORD_MIN_M: 3000,
     });
@@ -83,7 +84,7 @@ describe("historial vacío", () => {
 
   it("sin datos de distancia ni desnivel no se ofrecen hitos de natación, trote ni trekking", () => {
     const a = calc([tennis(day(1, 0)), swim(day(1, 1), undefined, 40), hike(day(1, 2), 120)]);
-    expect(a.next.map((n) => familyOf(n.milestone))).toEqual(["streak", "hours"]);
+    expect(a.next.map((n) => familyOf(n.milestone))).toEqual(["streak", "hours", "tennis"]);
   });
 });
 
@@ -310,13 +311,92 @@ describe("distancia y desnivel acumulados", () => {
     expect(nextHours(a)?.current).toBe(0.5);
   });
 
-  it("los siguientes hitos van en orden fijo: racha, horas, natación, trote, desnivel", () => {
+  it("los siguientes hitos van en orden fijo: racha, horas, natación, trote, desnivel, tenis, fútbol, fuerza", () => {
     const a = calc([
+      log(day(1, 4), "gym", 40),
+      log(day(1, 2), "football", 60),
+      tennis(day(1, 0)),
       hike(day(1, 5), 120, { distanceM: 6000, elevationGainM: 300 }),
       run(day(1, 3), 5000, 30),
       swim(day(1, 1), 1000, 30),
     ]);
-    expect(a.next.map((n) => familyOf(n.milestone))).toEqual(["streak", "hours", "swimming", "running", "elevation"]);
+    expect(a.next.map((n) => familyOf(n.milestone))).toEqual([
+      "streak", "hours", "swimming", "running", "elevation", "tennis", "football", "strength",
+    ]);
+  });
+});
+
+describe("sesiones por deporte: tenis, fútbol y fuerza (ADR 0041)", () => {
+  type Sport = Extract<Milestone, { kind: "sessions" }>["sport"];
+  const sessions = (sport: Sport, count: number): Milestone => ({ kind: "sessions", sport, count });
+  const earnedIn = (a: Achievements) => a.earned.filter((e) => e.milestone.kind === "sessions");
+  const nextIn = (a: Achievements, sport: Sport) => nextOf(a, (m) => m.kind === "sessions" && m.sport === sport);
+  /** `n` registros en días seguidos que terminan el domingo pasado; el i-ésimo (desde 1) lleva id `${sportId}${i}`. */
+  const many = (sportId: string, n: number): SessionLog[] =>
+    Array.from({ length: n }, (_, i) => log(addDays(day(1, 6), i + 1 - n), sportId, 30, { id: `${sportId}${i + 1}` }));
+
+  it.each<[string, Sport]>([
+    ["tennis", "tennis"],
+    ["football", "football"],
+    ["gym", "strength"],
+    ["bodyweight", "strength"],
+  ])("%s: la 5.ª sesión gana el hito de %s, con su fecha y registro", (sportId, sport) => {
+    const a = calc(many(sportId, 5));
+    expect(earnedIn(a)).toEqual<EarnedMilestone[]>([{ milestone: sessions(sport, 5), date: day(1, 6), logId: `${sportId}5` }]);
+    expect(nextIn(a, sport)).toEqual<NextMilestone>({ milestone: sessions(sport, 10), current: 5, target: 10, remaining: 5 });
+  });
+
+  it("con 4 sesiones todavía no hay hito y falta 1", () => {
+    const a = calc(many("tennis", 4));
+    expect(earnedIn(a)).toEqual([]);
+    expect(nextIn(a, "tennis")).toEqual({ milestone: sessions("tennis", 5), current: 4, target: 5, remaining: 1 });
+  });
+
+  it("fuerza suma gimnasio y peso corporal en una sola cuenta", () => {
+    const a = calc([...many("gym", 3), ...many("bodyweight", 3)]);
+    expect(earnedIn(a).map((e) => e.milestone)).toEqual([sessions("strength", 5)]);
+    expect(nextIn(a, "strength")).toMatchObject({ current: 6, target: 10, remaining: 4 });
+  });
+
+  it("dos sesiones el mismo día cuentan como dos y cruza la última en la entrada", () => {
+    const logs = [...many("football", 3), log(day(0, 0), "football", 60, { id: "am" }), log(day(0, 0), "football", 60, { id: "pm" })];
+    expect(earnedIn(calc(logs))).toEqual([{ milestone: sessions("football", 5), date: day(0, 0), logId: "pm" }]);
+  });
+
+  it("no cuenta registros inválidos ni posteriores a hoy, pero sí los de hoy", () => {
+    const a = calc([...many("tennis", 3), tennis(TODAY), tennis(day(0, 0), 0), tennis(addDays(TODAY, 1))]);
+    expect(earnedIn(a)).toEqual([]);
+    expect(nextIn(a, "tennis")?.current).toBe(4);
+  });
+
+  it("solo aparece el deporte que registraste: otros deportes o registros inválidos no lo habilitan", () => {
+    const a = calc([tennis(day(1, 0)), log(day(1, 1), "football", 0), swim(day(1, 2), 1000, 30)]);
+    expect(a.next.map((n) => familyOf(n.milestone))).toEqual(["streak", "hours", "swimming", "tennis"]);
+  });
+
+  it("con 200 sesiones gana los seis hitos y ya no hay siguiente", () => {
+    const a = calc(many("tennis", 200));
+    expect(earnedIn(a).map((e) => [e.milestone, e.logId])).toEqual(
+      ACHIEVEMENTS.SPORT_SESSIONS.map((n) => [sessions("tennis", n), `tennis${n}`]),
+    );
+    expect(nextIn(a, "tennis")).toBeUndefined();
+  });
+
+  it("con el historial cortado no hay hitos ni siguiente de sesiones", () => {
+    const a = calc([...many("tennis", 6), ...many("gym", 6)], { historyComplete: false });
+    expect(a.earned).toEqual([]);
+    expect(a.next.map((n) => n.milestone.kind)).toEqual(["streak"]);
+  });
+
+  it("el mismo día van después del desnivel: tenis, fútbol y fuerza", () => {
+    const a = calc([
+      ...many("gym", 5),
+      ...many("football", 5),
+      ...many("tennis", 5),
+      hike(day(1, 6), 120, { distanceM: 6000, elevationGainM: 1000 }),
+    ]);
+    const sameDay = a.earned.filter((e) => e.date === day(1, 6) && e.milestone.kind !== "hours" && e.milestone.kind !== "streak");
+    expect(sameDay.map((e) => familyOf(e.milestone))).toEqual(["elevation", "tennis", "football", "strength"]);
   });
 });
 

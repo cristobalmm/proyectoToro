@@ -77,7 +77,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   const m = preview ? localModel : optimistic;
   // La constancia se recalcula desde lo que se ve (registro optimista); el resto viene del servidor.
   const now = consistencyNow(m);
-  const liveSlides = [consistencySlide(now, now.streak), ...m.slides.slice(1)];
+  // Los días ya están en el aro: el carrusel parte con lo que no se ve en otra parte y deja la constancia al final (ADR 0041).
+  const liveSlides = [...m.slides.slice(1), consistencySlide(now, now.streak)];
   const info = themeInfo(m.theme);
 
   const change = (id: string, status: CheckinStatus) => {
@@ -245,7 +246,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             <h1 className="mt-0.5 font-display text-[34px] font-extrabold leading-none tracking-[0.5px]">{info.title}</h1>
             {streakLine(now.streak) && <p className="mt-1 text-sm font-semibold">{streakLine(now.streak)}</p>}
           </div>
-          {/* Los mismos días van en texto en la lámina de constancia y en la frase de la semana. */}
+          {/* El aro es decorativo: los días van aquí en texto. */}
+          {now.targetDays > 0 && <span className="sr-only">{`Días entrenados esta semana: ${now.activeDays} de ${now.targetDays}.`}</span>}
           <WeekRing days={now.activeDays} target={now.targetDays} className="h-[92px] w-[80px] shrink-0" />
         </header>
 
@@ -458,6 +460,10 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             );
           })}
         </ol>
+        {/* Lo que falta, sin repetir el "1 de 5" que ya está en el aro. */}
+        <p className="mx-6 mt-2.5 text-[15px] leading-[1.45] empty:hidden" aria-live="polite">
+          {showPrevious && previous ? "" : honestText(m, false)}
+        </p>
 
         {m.nextPiece && (
           <Link href="/progreso" className="mx-6 mt-3 flex items-center gap-3 rounded-[16px] border-[1.5px] border-line bg-white px-3 py-2.5 active:scale-[0.98]">
@@ -479,10 +485,6 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
         <div className="mt-2">
           <MetricCarousel slides={liveSlides} theme={m.theme} />
         </div>
-
-        <p className="mx-7 mt-3.5 min-h-11 text-[15px] leading-[1.45]" aria-live="polite">
-          {honestText(m)}
-        </p>
 
         {notice}
 
