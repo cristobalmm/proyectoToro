@@ -1,4 +1,4 @@
-import { addDays } from "./dates";
+import { addDays, datesOfWeek } from "./dates";
 import type { GymRow } from "./gym";
 import { isValidLog } from "./metrics";
 import { musclesByDate } from "./muscles";
@@ -19,6 +19,8 @@ export function buildPlanContextV2(input: {
     noHardDates?: ISODate[];
     placeBoundSports?: SportId[];
     awayAllowedSports?: Record<ISODate, SportId[]>;
+    examDates?: ISODate[];
+    freeMinutes?: Record<ISODate, number>;
   };
   logs: SessionLog[];
   /** Sesiones del plan vigente de la semana anterior (para la exigente del domingo). */
@@ -48,6 +50,10 @@ export function buildPlanContextV2(input: {
     if (!before || INTENSITY_RPE[l.intensity] > INTENSITY_RPE[before]) day[l.sportId] = l.intensity;
   }
 
+  // Carga baja desde el lunes hasta el último examen de la semana; después, lo normal (ADR 0038).
+  const lastExam = [...(calendar.examDates ?? [])].sort().at(-1);
+  const lightDates = lastExam ? datesOfWeek(weekStart).filter((d) => d <= lastExam) : [];
+
   return {
     context: {
       weekStart,
@@ -60,6 +66,8 @@ export function buildPlanContextV2(input: {
       prevHardDate: hardSunday ? sunday : null,
       loggedIntensity,
       recentMaxMin: recentMaxBySport(valid, today),
+      ...(lightDates.length > 0 ? { lightDates } : {}),
+      ...(calendar.freeMinutes ? { freeMinutes: calendar.freeMinutes } : {}),
       // Si los ejercicios no se pudieron leer, el motor no puede decir qué no trabajaste: rota por preferencia.
       ...(input.gym === null ? {} : { musclesByDate: musclesByDate(valid, input.gym ?? [], addDays(today, -MUSCLE_DAYS), today) }),
     },

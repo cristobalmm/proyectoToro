@@ -217,7 +217,7 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
               minutos: s.duration_min,
               intensidad: INTENSITY[s.intensity] ?? s.intensity,
               estado: STATUS[s.status] ?? s.status,
-              porQue: whyLines(parseReasons(s.reasons), s.edited_by_user, name, canStretchSession(s, today)),
+              porQue: whyLines(parseReasons(s.reasons), s.edited_by_user, name, canStretchSession(s, today), s.sport_id),
             }))
           : { sesiones: "ninguna ese día (descanso o sin plan)" },
       };

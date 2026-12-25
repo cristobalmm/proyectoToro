@@ -225,6 +225,7 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
                 {addingPast ? "Queda registrada como hecha y cuenta para tu meta de esa semana." : addGoalText({ dayCounts, weekTargetDays })}
               </p>
             )}
+            {!isAdd && session.slot && <p className="mt-1.5 text-sm text-muted">{session.slot}</p>}
             {!isAdd && session.editedByUser && <p className="mt-1.5 text-sm text-muted">La editaste tú: el motor la conserva tal cual.</p>}
             {/* Hecha con el plan B: el deporte de abajo es el planificado; lo que hiciste está en tu registro. */}
             {!isAdd && session.status === "done" && session.doneSportId !== session.sportId && (

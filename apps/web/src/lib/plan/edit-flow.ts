@@ -254,8 +254,9 @@ export function planEdit(
     regenerated = true;
     result = evaluate(true);
   }
-  // …salvo que con lo que hiciste el día quede bloqueado (tope diario): un hecho no se rechaza, cede lo pendiente.
-  if (doneToday && result.check.blocks.length > 0) {
+  // …salvo que con eso el plan no se pueda guardar (tope diario, o lo pendiente de hoy ya tenía una advertencia, p. ej.
+  // no cabe en tu horario): un hecho no se rechaza, cede lo pendiente.
+  if (doneToday && (result.check.blocks.length > 0 || result.foreign)) {
     regenerated = true;
     result = evaluate(true, true);
   }

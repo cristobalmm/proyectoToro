@@ -152,7 +152,7 @@ describe("textos honestos sobre la meta", () => {
 describe("buildLogStep — \"La hice\" siempre pasa por el formulario de registro", () => {
   const base: SessionView = {
     id: "s1", date: TODAY, sportId: "swimming", sportName: "Natación", doneSportId: "swimming", title: "Natación, 45 min",
-    durationMin: 45, intensity: "moderate", status: "pending", editedByUser: false, why: [], planBLine: null,
+    durationMin: 45, intensity: "moderate", status: "pending", editedByUser: false, why: [], slot: null, planBLine: null,
   };
   const step = (session: SessionView | undefined, extra = {}, sportName = "Natación") => {
     const s = session ?? base;

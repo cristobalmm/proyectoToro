@@ -440,3 +440,16 @@ describe("planEdit — registrar hoy algo fuera del plan (ADR 0034)", () => {
     expect(planEdit(state(), add(D(6)), [], PLAN).kind).toBe("error");
   });
 });
+
+describe("registrar hoy con un plan que ya no cabe en el horario (ADR 0038)", () => {
+  it("lo hecho se guarda y cede lo pendiente de hoy", () => {
+    const w = state({
+      currentSessions: [s(1, D(0), { status: "done" }), s(2, TODAY, { sportId: "running", durationMin: 90 })],
+      sports: [{ sportId: "running", typicalDurationMin: 90 }, { sportId: "swimming", typicalDurationMin: 30 }],
+      focusSportId: "running",
+      calendar: { availableDates: datesOfWeek(MON), freeMinutes: { [TODAY]: 45 } },
+    });
+    const r = save(planEdit(w, { kind: "add", session: { date: TODAY, sportId: "swimming", durationMin: 30, intensity: "easy" }, done: true }, [], PLAN));
+    expect(r.rpc.sessions.filter((x) => x.date === TODAY)).toMatchObject([{ sportId: "swimming", status: "done" }]);
+  });
+});

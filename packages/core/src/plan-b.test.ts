@@ -319,23 +319,26 @@ describe("generatePlanV2 — fútbol con plan B (ADR 0021 P3)", () => {
       expect(reasonsOf(thu)).toEqual([{ code: "spread" }, { code: "rotation", sportId: "running" }, { code: "moderate" }]);
     });
 
-    it("la sesión larga del fútbol alarga el fútbol, nunca el plan B", () => {
-      // Típica 60, máxima reciente 100 → larga = min(110, 180, 75) = 75. Días: L, M, J, D; el domingo es la larga.
+    it("el fútbol nunca se alarga, ni su plan B (ADR 0037)", () => {
+      // Típica 60, máxima reciente 100: en un deporte que se alarga, el domingo sería la larga (75). Días: L, M, J, D.
       const { sessions: s4 } = gen({
         sports: [{ sportId: "football", typicalDurationMin: 60 }, RUNNING],
         focusSportId: "football",
         targetDays: 4,
         context: { recentMaxMin: { football: 100 } },
       });
+      for (const s of football(s4)) {
+        expect(s.durationMin).toBe(60);
+        expect(s.alt).toEqual({ sportId: "running", durationMin: 40 });
+      }
       const sun = byDate(s4, D(6));
-      expect(sun).toMatchObject({ sportId: "football", purpose: "long", durationMin: 75 });
+      expect(sun).toMatchObject({ sportId: "football", purpose: "base", durationMin: 60 });
       expect(sun.alt).toEqual({ sportId: "running", durationMin: 40 });
       expect(reasonsOf(sun)).toEqual([
         { code: "spread" },
         { code: "focus", sportId: "football" },
         { code: "plan_b", sportId: "running" },
         { code: "moderate" },
-        { code: "long", typicalMin: 60, durationMin: 75 },
       ]);
     });
 

@@ -22,6 +22,12 @@ export const PLAN_V2 = {
   RESUME_AFTER_DAYS: 14,
   /** Las duraciones que calcula el motor van en múltiplos de 5 min, siempre hacia abajo (ADR 0026). */
   ROUND_TO_MIN: 5,
+  /** Deportes sin impacto: desde este máximo reciente, el tope deja subir al menos `ROUND_TO_MIN` minutos (ADR 0037). */
+  LOW_IMPACT_FROM_MIN: 10,
+  /** Hasta tu último examen de la semana, las sesiones duran 70% de lo que tocaría (ADR 0038)… */
+  EXAM_FACTOR: 0.7,
+  /** …sin bajar de aquí: más corto ya no vale el viaje. */
+  EXAM_MIN_MIN: 20,
 } as const;
 
 const WEEKDAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"];
@@ -54,6 +60,15 @@ function sportGroups(sportId: SportId): MuscleGroup[] {
 /** Deportes que el motor nunca propone solos (difíciles de coordinar): siempre van con un plan B (ADR 0021). */
 export const PLAN_B_SPORTS: readonly SportId[] = ["football"];
 
+/**
+ * Deportes que duran lo que dura el partido (o la hora de cancha): el motor nunca los alarga ni sugiere subirles
+ * minutos. Para progresar en ellos se suman días (ADR 0037).
+ */
+export const FIXED_DURATION_SPORTS: readonly SportId[] = ["tennis", "football"];
+
+/** Deportes sin impacto repetido: el tope de +10% viene de corredores y aquí deja subir de a 5 minutos (ADR 0037). */
+export const LOW_IMPACT_SPORTS: readonly SportId[] = ["swimming", "gym", "bodyweight"];
+
 export type LoggedIntensity = Partial<Record<ISODate, Partial<Record<SportId, Intensity>>>>;
 
 export interface PlanContextV2 {
@@ -73,6 +88,10 @@ export interface PlanContextV2 {
   loggedIntensity?: LoggedIntensity;
   /** Sesión más larga por deporte en los 30 días previos a `fromDate`. */
   recentMaxMin?: Partial<Record<SportId, number>>;
+  /** Días de carga baja: del lunes a tu último examen de la semana (ADR 0038). */
+  lightDates?: ISODate[];
+  /** Hueco libre más largo de cada día, en minutos. Un día que no aparece no tiene límite conocido (ADR 0038). */
+  freeMinutes?: Record<ISODate, number>;
   /** Grupos principales que trabajaste cada día, desde 7 días antes de `fromDate` (ADR 0040). Sin esto, se rota por preferencia. */
   musclesByDate?: Record<ISODate, MuscleGroup[]>;
 }
@@ -115,28 +134,56 @@ export interface PlanValidationV2 {
   notices: PlanCheck[];
 }
 
-/** Tope de duración por sesión según el máximo reciente (o Infinity si no hay historial). */
-export function spikeCap(recentMax: number | undefined): number {
+/**
+ * Tope de duración por sesión según el máximo reciente (o Infinity si no hay historial): +10%, y en deportes sin
+ * impacto al menos +5 min, para que con sesiones de 45 min también se pueda crecer (ADR 0037).
+ */
+export function spikeCap(recentMax: number | undefined, sportId?: SportId): number {
   // Con un máximo menor a 1 minuto el tope sería 0: se trata como "sin historial".
-  return recentMax !== undefined && Number.isFinite(recentMax) && recentMax >= 1
-    ? Math.floor(recentMax * PLAN_V2.SPIKE_FACTOR)
-    : Number.POSITIVE_INFINITY;
+  if (recentMax === undefined || !Number.isFinite(recentMax) || recentMax < 1) return Number.POSITIVE_INFINITY;
+  const cap = Math.floor(recentMax * PLAN_V2.SPIKE_FACTOR);
+  const lowImpact = sportId !== undefined && LOW_IMPACT_SPORTS.includes(sportId) && recentMax >= PLAN_V2.LOW_IMPACT_FROM_MIN;
+  return lowImpact ? Math.max(cap, Math.floor(recentMax) + PLAN_V2.ROUND_TO_MIN) : cap;
 }
 
 /** Mayor múltiplo de 5 que no pasa `min` (ADR 0026). Bajo 10 min no se redondea: recortaría hasta la mitad (o a 0). */
-function roundDown(min: number): number {
+export function roundDown(min: number): number {
   return min < 2 * PLAN_V2.ROUND_TO_MIN ? min : Math.floor(min / PLAN_V2.ROUND_TO_MIN) * PLAN_V2.ROUND_TO_MIN;
 }
 
 /** Lo que el motor propone cuando manda el tope: `spikeCap` redondeado hacia abajo (ADR 0026). */
-export function roundedSpikeCap(recentMax: number | undefined): number {
-  const cap = spikeCap(recentMax);
+export function roundedSpikeCap(recentMax: number | undefined, sportId?: SportId): number {
+  const cap = spikeCap(recentMax, sportId);
   return Number.isFinite(cap) ? roundDown(cap) : cap;
 }
 
 /** Tu duración típica tal cual si cabe bajo el tope; si no, el tope redondeado (ADR 0026). */
-function plannedDuration(typical: number, recentMax: number | undefined): number {
-  return Math.max(1, typical <= spikeCap(recentMax) ? typical : roundedSpikeCap(recentMax));
+function plannedDuration(typical: number, recentMax: number | undefined, sportId: SportId): number {
+  return Math.max(1, typical <= spikeCap(recentMax, sportId) ? typical : roundedSpikeCap(recentMax, sportId));
+}
+
+type DayLimits = Pick<PlanContextV2, "recentMaxMin" | "lightDates" | "freeMinutes">;
+
+/** Minutos del hueco libre más largo de ese día, o Infinity si no se sabe. */
+export function roomOn(ctx: Pick<PlanContextV2, "freeMinutes">, date: ISODate): number {
+  const free = ctx.freeMinutes?.[date];
+  return free !== undefined && Number.isFinite(free) && free >= 1 ? Math.floor(free) : Number.POSITIVE_INFINITY;
+}
+
+/** ¿Hay tiempo ese día? Un partido va entero o no va; lo demás se puede acortar (ADR 0038). */
+function hasTimeOn(ctx: DayLimits, sportId: SportId, typical: number, date: ISODate): boolean {
+  return !FIXED_DURATION_SPORTS.includes(sportId) || plannedDuration(typical, ctx.recentMaxMin?.[sportId], sportId) <= roomOn(ctx, date);
+}
+
+/** Lo que dura una sesión normal ese día: tu típica bajo el tope, más corta antes de un examen y dentro del hueco (ADR 0038). */
+function durationOn(ctx: DayLimits, sportId: SportId, typical: number, date: ISODate): number {
+  const planned = plannedDuration(typical, ctx.recentMaxMin?.[sportId], sportId);
+  if (FIXED_DURATION_SPORTS.includes(sportId)) return planned;
+  // El épsilon evita que 0.7 × n quede un pelo bajo el entero y el redondeo quite 5 min de más.
+  const light = () => Math.max(PLAN_V2.EXAM_MIN_MIN, roundDown(Math.floor(planned * PLAN_V2.EXAM_FACTOR + 1e-9)));
+  const wanted = ctx.lightDates?.includes(date) ? Math.min(planned, light()) : planned;
+  const room = roomOn(ctx, date);
+  return wanted <= room ? wanted : roundDown(room);
 }
 
 /** Sesión más larga por deporte en `[fromDate − 30, fromDate)`, solo registros válidos. */
@@ -240,12 +287,16 @@ export function validatePlanV2(sessions: PlannedSession[], ctx: PlanContextV2): 
     if (s.intensity === "hard" && noHard.has(s.date)) {
       warnings.push({ rule: "no_hard_day", level: "warn", message: `${cap1(dayLabel(s.date))} es un día cargado (una evaluación cerca o un ajuste tuyo): mejor nada exigente.`, sessionIndex: i });
     }
-    const cap = spikeCap(ctx.recentMaxMin?.[s.sportId]);
+    const room = roomOn(ctx, s.date);
+    if (s.durationMin > room) {
+      warnings.push({ rule: "no_room", level: "warn", message: `${cap1(dayLabel(s.date))} tu hueco libre más largo es de ${room} min y esta sesión dura ${s.durationMin}.`, sessionIndex: i });
+    }
+    const cap = spikeCap(ctx.recentMaxMin?.[s.sportId], s.sportId);
     if (s.durationMin > cap) {
       warnings.push({
         rule: "session_spike",
         level: "warn",
-        message: `Esta sesión dura más de 10% sobre tu sesión más larga de este deporte en 30 días (tope: ${cap} min). En corredores, un salto así se asocia a más lesiones; aquí lo aplicamos por precaución.`,
+        message: `Esta sesión es un salto grande frente a tu sesión más larga de este deporte en 30 días (tope: ${cap} min). En corredores, un salto así se asocia a más lesiones; aquí lo aplicamos por precaución.`,
         sessionIndex: i,
       });
     }
@@ -385,8 +436,10 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   const needsPlanB = (sportId: SportId) => PLAN_B_SPORTS.includes(sportId);
   const partner = new Set(input.partnerSports ?? []);
   const planBCandidates = validSports.map((s) => s.sportId).filter((sp) => !needsPlanB(sp) && !partner.has(sp));
-  const planBOn = (d: ISODate): SportId | null => planBCandidates.find((sp) => canDoHere(sp, d)) ?? null;
-  const canDo = (sportId: SportId, d: ISODate) => canDoHere(sportId, d) && (!needsPlanB(sportId) || planBOn(d) !== null);
+  const typicalOf = new Map(validSports.map((s) => [s.sportId, s.base]));
+  const hasTime = (sportId: SportId, d: ISODate) => hasTimeOn(ctx, sportId, typicalOf.get(sportId)!, d);
+  const planBOn = (d: ISODate): SportId | null => planBCandidates.find((sp) => canDoHere(sp, d) && hasTime(sp, d)) ?? null;
+  const canDo = (sportId: SportId, d: ISODate) => canDoHere(sportId, d) && hasTime(sportId, d) && (!needsPlanB(sportId) || planBOn(d) !== null);
   // Sin ningún plan B posible, el fútbol no entra a la rotación (ni como foco).
   const sports = validSports.filter((s) => !needsPlanB(s.sportId) || planBCandidates.length > 0);
   if (needed === 0 || sports.length === 0) return { sessions: [], shortBy: needed };
@@ -401,7 +454,11 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   if (k === 0) return { sessions: [], shortBy };
 
   // 1. Días: lo más separados posible de los ya ocupados.
-  const days = chooseSpreadDates(candidates, k, [...covered]);
+  // Entre días parecidos, los que tienen espacio para tu deporte foco completo (sin foco, para alguno de los tuyos).
+  const main = sports.filter((s) => s.sportId === input.focusSportId);
+  const wholeOn = (d: ISODate) =>
+    (main.length > 0 ? main : sports).some((s) => durationOn({ ...ctx, freeMinutes: undefined }, s.sportId, s.base, d) <= roomOn(ctx, d));
+  const days = chooseSpreadDates(candidates, k, [...covered], wholeOn);
 
   // 2. Deportes (ADR 0017 y 0021): el foco se lleva la mayoría (con 2 sesiones, 1 y 1 para variar). Los demás turnos
   // van primero a los deportes que llevas ≥14 días sin hacer, luego a 1 día de fuerza si no hay en la semana, y luego
@@ -477,15 +534,22 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   const isHard = (s: PlannedSession) => effectiveIntensity(s, ctx) === "hard";
   const noHard = new Set(ctx.noHardDates ?? []);
   const prevHard = prevHardOf(ctx);
+  const light = new Set(ctx.lightDates ?? []);
   const baseOf = new Map(sports.map((s) => [s.sportId, s.base]));
   const longDurOf = (() => {
-    if (!focus) return null;
-    const focusCap = spikeCap(ctx.recentMaxMin?.[focus]);
+    if (!focus || FIXED_DURATION_SPORTS.includes(focus)) return null;
+    const focusCap = spikeCap(ctx.recentMaxMin?.[focus], focus);
     if (!Number.isFinite(focusCap)) return null;
     const base = baseOf.get(focus)!;
     const longDur = roundDown(Math.min(focusCap, RULES.maxDailyMinutes, Math.floor(base * PLAN_V2.LONG_MAX_FACTOR)));
     return longDur > base ? longDur : null;
   })();
+  // La larga cabe en el hueco del día y nunca va antes de un examen.
+  const longOn = (d: ISODate): number => {
+    if (longDurOf === null || light.has(d)) return 0;
+    const long = roundDown(Math.min(longDurOf, roomOn(ctx, d)));
+    return long > baseOf.get(focus!)! ? long : 0;
+  };
   const intensityPlan = (order: SportId[]) => {
     let hardAllowed = Math.floor((keptActive.length + k) / PLAN_V2.HARD_EVERY) - keptActive.filter(isHard).length;
     const hardSet = new Set([...keptActive.filter(isHard).map((s) => s.date), ...loggedHardDates(ctx)]);
@@ -496,7 +560,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     days.forEach((d, i) => {
       if (hardAllowed <= 0) return;
       if (focus && order[i] !== focus) return;
-      if (noHard.has(d) || hardSet.has(addDays(d, -1)) || hardSet.has(addDays(d, 1))) return;
+      if (noHard.has(d) || light.has(d) || hardSet.has(addDays(d, -1)) || hardSet.has(addDays(d, 1))) return;
       intensity[i] = "hard";
       purpose[i] = "quality";
       hardSet.add(d);
@@ -509,8 +573,16 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
         purpose[i] = "recovery";
       }
     });
-    const longIdx =
-      longDurOf === null ? undefined : days.map((_, i) => i).filter((i) => order[i] === focus && purpose[i] === "base").at(-1);
+    // Un partido no se acorta antes de un examen: baja la intensidad.
+    days.forEach((d, i) => {
+      if (light.has(d) && FIXED_DURATION_SPORTS.includes(order[i]!)) intensity[i] = "easy";
+    });
+    // El día con más espacio para la larga; en empate, el último.
+    const longIdx = days
+      .map((_, i) => i)
+      .filter((i) => order[i] === focus && purpose[i] === "base" && longOn(days[i]!) > 0)
+      .sort((a, b) => longOn(days[a]!) - longOn(days[b]!) || a - b)
+      .at(-1);
     return { intensity, purpose, hard, longIdx };
   };
 
@@ -568,34 +640,38 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   if (days.every((d, i) => canDo(mix[i]!, d))) {
     assigned = mix;
   } else {
-    const match = matchDays(mix, days, (sp, d) => canDo(sp, d));
+    const can = (sp: SportId, d: ISODate) => canDo(sp, d);
+    let turns: SportId[] = mix;
+    let match = matchDays(turns, days, can);
+    if (match.length < days.length) {
+      // No todos los turnos tienen día: primero los de tus otros deportes (así no se pierde el de fuerza), después el foco.
+      turns = [...mix.filter((sp) => sp !== focus), ...mix.filter((sp) => sp === focus)];
+      match = matchDays(turns, days, can);
+    }
+    const turnOf = new Map(match.map((m) => [m.date, turns[m.pick]!]));
     const preference = [focus, ...sports.map((s) => s.sportId)].filter((x): x is SportId => Boolean(x));
-    assigned = match
-      ? days.map((d) => mix[match.find((m) => m.date === d)!.pick]!)
-      : days.map((d) => preference.find((sp) => canDo(sp, d))!);
+    assigned = days.map((d) => turnOf.get(d) ?? preference.find((sp) => canDo(sp, d))!);
   }
 
   // 3–4. Intensidad y duración (sesión larga del foco), con la función de arriba sobre el orden final.
   const { intensity, purpose, longIdx } = intensityPlan(assigned);
-  const duration = days.map((_, i) => {
-    const sp = assigned[i]!;
-    return plannedDuration(baseOf.get(sp)!, ctx.recentMaxMin?.[sp]);
-  });
+  const duration = days.map((d, i) => durationOn(ctx, assigned[i]!, baseOf.get(assigned[i]!)!, d));
   if (longIdx !== undefined) {
-    duration[longIdx] = longDurOf!;
+    duration[longIdx] = longOn(days[longIdx]!);
     purpose[longIdx] = "long";
   }
   // Si el tope deja crecer, pero menos de 5 min, el redondeo quita la larga y el plan no subiría nunca: la última sesión
   // base del foco dice hasta dónde puedes llegar (ADR 0026).
   const stretch = (() => {
     const recent = focus ? ctx.recentMaxMin?.[focus] : undefined;
-    if (!focus || longDurOf !== null || recent === undefined) return null;
+    if (!focus || FIXED_DURATION_SPORTS.includes(focus) || longDurOf !== null || recent === undefined) return null;
     const base = baseOf.get(focus)!;
-    const cap = spikeCap(recent);
-    if (cap <= base || cap >= base + PLAN_V2.ROUND_TO_MIN) return null;
+    const cap = spikeCap(recent, focus);
     const maxMin = Math.min(cap, RULES.maxDailyMinutes, Math.floor(base * PLAN_V2.LONG_MAX_FACTOR));
     if (maxMin <= base || maxMin <= recent) return null;
-    const idx = days.map((_, i) => i).filter((i) => assigned[i] === focus && purpose[i] === "base").at(-1);
+    // Tampoco se invita a alargar antes de un examen ni más allá del hueco del día.
+    const canReach = (d: ISODate) => !light.has(d) && maxMin <= roomOn(ctx, d);
+    const idx = days.map((_, i) => i).filter((i) => assigned[i] === focus && purpose[i] === "base" && canReach(days[i]!)).at(-1);
     return idx === undefined ? null : { idx, recentMaxMin: recent, maxMin };
   })();
 
@@ -603,7 +679,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   const altOf = (i: number): { sportId: SportId; durationMin: number } | null => {
     if (!needsPlanB(assigned[i]!)) return null;
     const sp = planBOn(days[i]!)!;
-    return { sportId: sp, durationMin: plannedDuration(baseOf.get(sp)!, ctx.recentMaxMin?.[sp]) };
+    return { sportId: sp, durationMin: durationOn(ctx, sp, baseOf.get(sp)!, days[i]!) };
   };
 
   // 5. Razones (ADR 0021): solo lo que se decidió arriba, en orden día → deporte → intensidad → duración.
@@ -615,8 +691,13 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     const out: PlanReason[] = [{ code: glued ? "available" : "spread" }];
     const slot = slots[i]!;
     if (!canDoHere(mix[i]!, d)) out.push({ code: "place", sportId });
+    else if (!hasTime(mix[i]!, d)) out.push({ code: "no_time", sportId });
     else if (!canDo(mix[i]!, d)) out.push({ code: "no_plan_b", sportId });
-    else if (sportId !== mix[i] && sportId !== focus) out.push({ code: "place_shift", sportId });
+    else if (sportId !== mix[i] && sportId !== focus) {
+      // Se reacomodó por otro día: solo se dice "estás fuera" si fue por eso.
+      const away = days.some((x, j) => !canDoHere(mix[j]!, x));
+      out.push(away ? { code: "place_shift", sportId } : { code: "rotation", sportId });
+    }
     else if (sports.length === 1) out.push({ code: "only_sport", sportId });
     else if (sportId !== mix[i] || slot.why === "focus") out.push(focus && sportId === focus ? { code: "focus", sportId } : { code: "rotation", sportId });
     else if (slot.why === "resume") out.push({ code: "resume", sportId, days: slot.days! });
@@ -625,10 +706,21 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     const alt = altOf(i);
     if (alt) out.push({ code: "plan_b", sportId: alt.sportId });
     if (moved[i]) out.push({ code: "zone" });
-    out.push(purpose[i] === "quality" ? { code: "hard" } : purpose[i] === "recovery" ? { code: "recovery" } : { code: "moderate" });
+    if (purpose[i] === "quality") out.push({ code: "hard" });
+    else if (purpose[i] === "recovery") out.push({ code: "recovery" });
+    else if (intensity[i] === "moderate") out.push({ code: "moderate" });
+    if (light.has(d)) out.push({ code: "exam_week" });
     const typical = baseOf.get(sportId)!;
+    // ¿La acortó el hueco del día? Se compara con lo que duraría ese mismo día sin ese límite.
+    const free = roomOn(ctx, d);
+    const cut = purpose[i] !== "long" && duration[i]! < durationOn({ ...ctx, freeMinutes: undefined }, sportId, typical, d);
     if (purpose[i] === "long") out.push({ code: "long", typicalMin: typical, durationMin: duration[i]! });
-    else if (duration[i]! < typical) out.push({ code: "capped", recentMaxMin: ctx.recentMaxMin![sportId]!, durationMin: duration[i]! });
+    else if (cut) out.push({ code: "fits", freeMin: free });
+    else if (!light.has(d) && duration[i]! < typical) {
+      const recentMaxMin = ctx.recentMaxMin![sportId]!;
+      // Si el hueco del día es menor que el tope, la explicación no puede invitar a pasarlo.
+      out.push({ code: "capped", recentMaxMin, durationMin: duration[i]!, ...(free < spikeCap(recentMaxMin, sportId) ? { roomMin: free } : {}) });
+    }
     if (stretch?.idx === i) out.push({ code: "stretch", recentMaxMin: stretch.recentMaxMin, maxMin: stretch.maxMin });
     return out;
   };
@@ -649,8 +741,11 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   return { sessions, shortBy };
 }
 
-/** Elige `k` fechas maximizando la distancia mínima a los días ya ocupados; en empate, la más temprana. */
-function chooseSpreadDates(candidates: ISODate[], k: number, taken: ISODate[]): ISODate[] {
+/**
+ * Elige `k` fechas maximizando la distancia mínima a los días ya ocupados; en empate, la más temprana. Un día donde la
+ * sesión no cabe entera (`wholeOn`) solo gana si queda al menos 2 días más separado (ADR 0038).
+ */
+function chooseSpreadDates(candidates: ISODate[], k: number, taken: ISODate[], wholeOn: (d: ISODate) => boolean): ISODate[] {
   const chosen: ISODate[] = [];
   const pos = (d: ISODate) => weekdayOf(d);
   for (let i = 0; i < k; i++) {
@@ -660,7 +755,7 @@ function chooseSpreadDates(candidates: ISODate[], k: number, taken: ISODate[]): 
     for (const d of candidates) {
       if (chosen.includes(d)) continue;
       const gap = others.length === 0 ? 7 : Math.min(...others.map((o) => Math.abs(o - pos(d))));
-      const score = gap * 10 - pos(d) * 0.01;
+      const score = gap * 10 - pos(d) * 0.01 - (wholeOn(d) ? 0 : 15);
       if (score > bestScore) {
         bestScore = score;
         best = d;
@@ -672,9 +767,8 @@ function chooseSpreadDates(candidates: ISODate[], k: number, taken: ISODate[]): 
   return chosen.sort();
 }
 
-/** Emparejamiento sesiones ↔ días (Kuhn). Devuelve una asignación completa o null. */
-function matchDays<P>(picks: P[], days: ISODate[], can: (p: P, d: ISODate) => boolean): { pick: number; date: ISODate }[] | null {
-  if (picks.length > days.length) return null;
+/** Emparejamiento sesiones ↔ días (Kuhn): la mayor cantidad posible; las primeras de `picks` tienen prioridad. */
+function matchDays<P>(picks: P[], days: ISODate[], can: (p: P, d: ISODate) => boolean): { pick: number; date: ISODate }[] {
   const owner = new Map<ISODate, number>();
   const tryAssign = (i: number, seen: Set<ISODate>): boolean => {
     for (const d of days) {
@@ -688,7 +782,7 @@ function matchDays<P>(picks: P[], days: ISODate[], can: (p: P, d: ISODate) => bo
     }
     return false;
   };
-  for (let i = 0; i < picks.length; i++) if (!tryAssign(i, new Set())) return null;
+  for (let i = 0; i < picks.length; i++) tryAssign(i, new Set());
   return [...owner.entries()].map(([date, pick]) => ({ pick, date }));
 }
 
@@ -700,7 +794,7 @@ function matchDays<P>(picks: P[], days: ISODate[], can: (p: P, d: ISODate) => bo
 export function planBFor(
   sportId: SportId,
   date: ISODate,
-  input: Pick<GeneratePlanV2Input, "sports" | "partnerSports"> & { context: Pick<PlanContextV2, "awayDates" | "placeBoundSports" | "awayAllowedSports" | "recentMaxMin"> },
+  input: Pick<GeneratePlanV2Input, "sports" | "partnerSports"> & { context: Pick<PlanContextV2, "awayDates" | "placeBoundSports" | "awayAllowedSports"> & DayLimits },
 ): { sportId: SportId; durationMin: number } | null {
   if (!PLAN_B_SPORTS.includes(sportId)) return null;
   const ctx = input.context;
@@ -716,7 +810,8 @@ export function planBFor(
     seen.add(s.sportId);
     if (PLAN_B_SPORTS.includes(s.sportId) || partner.has(s.sportId) || !canDoHere(s.sportId)) continue;
     const base = Math.min(cap, Math.round(s.typicalDurationMin));
-    return { sportId: s.sportId, durationMin: plannedDuration(base, ctx.recentMaxMin?.[s.sportId]) };
+    if (!hasTimeOn(ctx, s.sportId, base, date)) continue;
+    return { sportId: s.sportId, durationMin: durationOn(ctx, s.sportId, base, date) };
   }
   return null;
 }

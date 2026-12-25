@@ -2,7 +2,7 @@
 // si después de subir fallas 2 semanas, sugerir volver atrás. Siempre una sugerencia que el usuario acepta. Puro.
 import { addDays, weekStartOf } from "./dates";
 import { isValidLog, weekConsistency, type WeekTargets } from "./metrics";
-import { PLAN_V2, spikeCap } from "./planner";
+import { FIXED_DURATION_SPORTS, PLAN_V2, spikeCap } from "./planner";
 import { RULES } from "./rules";
 import type { ISODate, SessionLog, SportId } from "./types";
 
@@ -77,11 +77,12 @@ export function progressionSuggestion(input: {
   if (recentLogs.filter((l) => l.intensity === "hard").length * PLAN_V2.HARD_EVERY > recentLogs.length) return null;
 
   const minutes = (): ProgressionSuggestion | null => {
-    if (!focusSportId) return null;
+    // Un partido dura lo que dura: en tenis y fútbol se progresa sumando días (ADR 0037).
+    if (!focusSportId || FIXED_DURATION_SPORTS.includes(focusSportId)) return null;
     const typical = typicalBySport[focusSportId];
     if (typical === undefined) return null;
     // Mismo tope por salto que el planificador, y el rango que acepta user_sports (10–240).
-    const cap = Math.min(RULES.maxSessionMinutes, PROGRESSION.MAX_TYPICAL_MIN, spikeCap(recentMaxMin?.[focusSportId]));
+    const cap = Math.min(RULES.maxSessionMinutes, PROGRESSION.MAX_TYPICAL_MIN, spikeCap(recentMaxMin?.[focusSportId], focusSportId));
     const to = typical + PROGRESSION.MINUTES_STEP;
     return to <= cap ? { direction: "up", change: "minutes", sportId: focusSportId, from: typical, to, weeks } : null;
   };

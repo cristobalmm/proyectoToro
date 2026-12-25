@@ -118,3 +118,32 @@ describe("whyLines", () => {
     expect(parseReasons([{ code: "muscles", sportId: "swimming", groups: ["x"] }])).toBeNull();
   });
 });
+
+describe("duraciones, exámenes y horarios (ADR 0037 y 0038)", () => {
+  it("lee las razones nuevas y descarta un hueco imposible", () => {
+    const raw = [{ code: "exam_week" }, { code: "fits", freeMin: 47 }, { code: "no_time", sportId: "swimming" }];
+    expect(parseReasons(raw)).toEqual(raw);
+    expect(parseReasons([{ code: "fits", freeMin: -1 }, { code: "no_time" }])).toBeNull();
+  });
+  it("las explica", () => {
+    expect(reasonText({ code: "fits", freeMin: 47 }, name)).toContain("hueco libre más largo es de 47 min");
+    expect(reasonText({ code: "no_time", sportId: "swimming" }, name)).toContain("así que va natación");
+    expect(reasonText({ code: "exam_week" }, name)).toContain("hasta ese día el plan baja la carga");
+  });
+  it("el tope de natación es el suyo y no habla de 10%", () => {
+    const text = reasonText({ code: "capped", recentMaxMin: 42, durationMin: 45 }, name, true, "swimming");
+    expect(text).toContain("subir de a poco (47 min)");
+    expect(text).not.toContain("10%");
+  });
+  it("un plan guardado con la regla anterior se explica con esa regla", () => {
+    expect(reasonText({ code: "capped", recentMaxMin: 45, durationMin: 45 }, name, true, "swimming")).toContain("más de 10% (49 min)");
+  });
+  it("no invita a pasarse del hueco del día", () => {
+    const text = (roomMin: number) => reasonText({ code: "capped", recentMaxMin: 45, durationMin: 45, roomMin }, name, true, "running");
+    expect(text(47)).toContain("puedes llegar a 47");
+    expect(text(45)).not.toContain("puedes llegar");
+  });
+  it("nunca invita a alargar un partido", () => {
+    expect(reasonText({ code: "capped", recentMaxMin: 40, durationMin: 40 }, name, true, "tennis")).not.toContain("puedes llegar");
+  });
+});

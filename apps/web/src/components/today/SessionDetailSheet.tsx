@@ -47,6 +47,7 @@ export function SessionDetailSheet({ session: s, statusText, onEdit, onClose }: 
         </h2>
         {s.planBLine && <p className="mt-0.5 text-[15px] font-semibold">{s.planBLine}</p>}
         <p className="mt-1 text-[15px] text-muted">{statusText}</p>
+        {s.slot && <p className="text-[15px] text-muted">{s.slot}</p>}
 
         {/* Con el plan B hecho, el título es lo que hiciste; la intensidad y las razones son de lo planificado. */}
         {s.doneSportId !== s.sportId && (

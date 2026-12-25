@@ -136,6 +136,7 @@ export function DaySheet({
                         {INTENSITY_LABEL[s.intensity]} · {STATUS_LABEL[s.status]}
                         {s.editedByUser ? " · editada por ti" : ""}
                       </span>
+                      {s.slot && <span className="block text-[13px] text-muted">{s.slot}</span>}
                       {s.status === "done" && s.logged && (
                         <span className="block text-[13px] text-muted">Registrado: {loggedSummary({ ...s.logged, sportId: s.doneSportId })}</span>
                       )}

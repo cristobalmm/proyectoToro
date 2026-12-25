@@ -1,6 +1,6 @@
 // Edición del plan (ADR 0018). Puro: sin I/O.
 import { addDays, isIsoDate, weekStartOf } from "./dates";
-import { roundedSpikeCap, validatePlanV2 } from "./planner";
+import { FIXED_DURATION_SPORTS, roomOn, roundDown, roundedSpikeCap, validatePlanV2 } from "./planner";
 import type { PlanCheck, PlanContextV2, PlanValidationV2 } from "./planner";
 import type { ISODate, PlannedSession, SessionStatus } from "./types";
 
@@ -133,6 +133,19 @@ export function alternativeFor(warning: PlanCheck, sessions: PlannedSession[], c
   };
   const checked = (changes: SessionChanges | null) => (changes && safe(changes) ? changes : null);
 
+  /** El día libre más cercano donde la sesión queda limpia. */
+  const otherDay = (): SessionChanges | null => {
+    const weekEnd = addDays(ctx.weekStart, 7);
+    const busy = new Set(
+      sessions.filter((x, i) => i !== index && (x.status === "pending" || x.status === "done")).map((x) => x.date),
+    );
+    const distance = (d: ISODate) => Math.abs(Date.parse(d) - Date.parse(s.date));
+    const free = [...new Set(ctx.availableDates)]
+      .filter((d) => isIsoDate(d) && d >= ctx.weekStart && d < weekEnd && d >= ctx.fromDate && !busy.has(d))
+      .sort((a, b) => distance(a) - distance(b) || a.localeCompare(b));
+    return free.map((date) => ({ date })).find(safe) ?? null;
+  };
+
   switch (warning.rule) {
     case "hard_back_to_back":
     case "no_hard_day":
@@ -140,19 +153,16 @@ export function alternativeFor(warning: PlanCheck, sessions: PlannedSession[], c
     case "session_spike": {
       const max = ctx.recentMaxMin?.[s.sportId];
       if (max === undefined || !Number.isFinite(max) || max < 1) return null;
-      return checked({ durationMin: roundedSpikeCap(max) });
+      return checked({ durationMin: roundedSpikeCap(max, s.sportId) });
     }
-    case "date_not_available": {
-      const weekEnd = addDays(ctx.weekStart, 7);
-      const busy = new Set(
-        sessions.filter((x, i) => i !== index && (x.status === "pending" || x.status === "done")).map((x) => x.date),
-      );
-      const distance = (d: ISODate) => Math.abs(Date.parse(d) - Date.parse(s.date));
-      const free = [...new Set(ctx.availableDates)]
-        .filter((d) => isIsoDate(d) && d >= ctx.weekStart && d < weekEnd && d >= ctx.fromDate && !busy.has(d))
-        .sort((a, b) => distance(a) - distance(b) || a.localeCompare(b));
-      return free.map((date) => ({ date })).find(safe) ?? null;
+    case "no_room": {
+      // Un partido no se acorta: se busca otro día donde quepa.
+      if (FIXED_DURATION_SPORTS.includes(s.sportId)) return otherDay();
+      const room = roomOn(ctx, s.date);
+      return Number.isFinite(room) ? checked({ durationMin: roundDown(room) }) : null;
     }
+    case "date_not_available":
+      return otherDay();
     default:
       return null;
   }
