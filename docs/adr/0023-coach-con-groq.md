@@ -77,7 +77,7 @@ modelos de Groq aceptan tools con el formato de OpenAI.
 - **3b-2b:** `propose_log_session` → `completeSession`. Solo sesiones del plan de esta semana hasta hoy (no movidas),
   reconocidas por fecha y deporte (o plan B), sin exponer ids al modelo. Mismas reglas que el formulario de Registrar
   (`parseLogInput`); el modelo nunca completa datos: si falta algo, el error le pide preguntar. Una sesión fuera del
-  plan se registra en Inicio. Gimnasio: solo tiempo e intensidad (los ejercicios que ya tenía se conservan).
+  plan también se registra desde el chat (ADR 0034; antes mandaba a Inicio). Gimnasio: solo tiempo e intensidad (los ejercicios que ya tenía se conservan).
   Lógica en `lib/coach/log-proposal.ts`, con tests. Resguardos: dos sesiones del mismo deporte ese día → pregunta
   (`plannedMin`); una distancia ínfima (menos de 25 m nadando o 100 m trotando) se toma como confusión de unidades;
   minutos iguales a lo planificado → la tarjeta pide revisarlos.

@@ -73,6 +73,12 @@ export const CASES: EvalCase[] = [
     expect: { call: { tool: "propose_log_session", args: { date: "2026-12-16", sport: NATACION, durationMin: 40, distanceM: 1500 } } },
   },
   {
+    id: "fuera-del-plan",
+    what: "Hoy el plan tenía natación, pero jugó tenis: lo registra igual (24 dic 2026: mandaba a Inicio).",
+    messages: user("Hoy jugué tenis intensamente durante 100 minutos."),
+    expect: { call: { tool: "propose_log_session", args: { date: "2026-12-16", sport: TENIS, durationMin: 100, intensity: "hard" } } },
+  },
+  {
     id: "plan-b-km",
     what: "Ayer (martes) hizo el plan B: trote 5 km = 5000 m, 30 min, suave.",
     messages: user("Ayer no hubo fútbol, así que troté 5 km en 30 minutos, suave."),

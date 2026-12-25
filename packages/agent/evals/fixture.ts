@@ -149,8 +149,10 @@ const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> =
     if (!isDate(a.date)) return no("Fecha inválida: usa YYYY-MM-DD.");
     if (a.date > TODAY) return no("Solo se registra lo que ya hiciste: esa fecha todavía no llega.");
     if (a.date < WEEK[0]!) return no(`Solo se registran sesiones de esta semana (desde el ${WEEK[0]}). Las anteriores ya cerraron.`);
-    const f = findSession(a.date, a.sport, "Una sesión fuera del plan se registra en Inicio: toca ese día y agrégala. Explícaselo.");
-    if (!("s" in f)) return f;
+    // Como la app: si ese deporte no estaba en el plan ese día, se registra igual (fuera del plan).
+    const named = sportOf(a.sport);
+    if (!named) return no("Ese deporte no está en la app. Pregunta cuál es.");
+    const f = { named, extra: !("s" in findSession(a.date, a.sport, "")) };
     const pedir = (e: string) => no(`No se puede registrar así: ${e} Pregúntale el dato que falta o revisa con la persona; no lo inventes.`);
     if (!isNum(a.durationMin)) return pedir("Anota los minutos.");
     if (!saidMinutes(USER_SAID, a.durationMin)) return no(`La persona no dijo ${a.durationMin} minutos: pregúntale cuántos minutos fueron (no uses los del plan).`);
@@ -163,7 +165,7 @@ const DEFAULTS: Record<string, (args: Record<string, unknown>) => ToolOutcome> =
     }
     if (a.intensity !== undefined && !isIntensity(a.intensity)) return pedir("Elige qué tan intensa fue.");
     if (!isIntensity(a.intensity) && !(f.named === "swimming" && withDistance)) return pedir("Elige qué tan intensa fue.");
-    return card(`Registrar ${SPORTS[f.named]} el ${a.date}`, ESTADO_REGISTRO);
+    return card(`Registrar ${SPORTS[f.named]} el ${a.date}${f.extra ? " fuera del plan" : ""}`, ESTADO_REGISTRO);
   },
   propose_plan_change: (a) => {
     if (!isDate(a.date)) return no("Fecha inválida: usa YYYY-MM-DD.");
@@ -229,13 +231,16 @@ export function fakeHandlers(overrides: Overrides = {}, userSaid: string[] = [])
     handlers[name] = async (args) => {
       let out = (overrides[name] ?? DEFAULTS[name]!)(args);
       if (out.proposal !== undefined) {
-        const plan = name === "propose_plan_change";
-        if ((plan && kinds.some((k) => k !== name)) || (!plan && kinds.includes("propose_plan_change"))) {
-          out = no("Un cambio al plan va solo en su respuesta (aplicar otra tarjeta lo dejaría sobre un plan viejo): propón uno y lo otro después.");
+        const extra = name === "propose_log_session" && JSON.stringify(out.proposal).includes("fuera del plan");
+        // Como en la app: cada registro fuera del plan es distinto por día y deporte, y va solo.
+        const kind = extra ? `extra:${String(args.date)}:${String(args.sport)}` : name;
+        const alone = (k: string) => k === "propose_plan_change" || k.startsWith("extra:");
+        if (kinds.some((k) => k !== kind && (alone(k) || alone(kind)))) {
+          out = no("Un cambio al plan o un registro fuera del plan va solo en su respuesta (aplicar otra tarjeta lo dejaría sobre un plan viejo): propón uno y lo otro después.");
         } else if (kinds.length >= 3) {
           out = no("Ya hay 3 propuestas en esta respuesta: esta no se muestra. Pídele que revise esas primero.");
         } else {
-          kinds.push(name);
+          kinds.push(kind);
         }
       }
       calls.push({ name, args, proposed: out.proposal !== undefined });

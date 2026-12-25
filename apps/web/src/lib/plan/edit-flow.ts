@@ -137,7 +137,7 @@ export function planEdit(
   let original: StoredSession | undefined;
   let edit: PlanEdit;
   if (req.kind === "add") {
-    edit = { kind: "add", session: req.session };
+    edit = { kind: "add", session: req.session, ...(req.done ? { done: true as const } : {}) };
   } else {
     const index = current.findIndex((s) => s.sourceId === req.sessionId);
     if (index < 0) return fail(STALE);
@@ -192,14 +192,22 @@ export function planEdit(
   const removedDate = req.kind === "remove" ? original!.date : null;
   const genContext = removedDate ? { ...context, availableDates: context.availableDates.filter((d) => d !== removedDate) } : context;
 
-  /** Valida la semana (opcionalmente rearmando lo del motor desde hoy). */
-  const evaluate = (rearm: boolean) => {
+  // Ya hiciste algo hoy fuera del plan (ADR 0034): lo que tenías pendiente hoy se conserva al rearmar…
+  const doneToday = req.kind === "add" && req.done === true && req.session.date === w.today;
+  const pendingToday = (s: PlannedSession) => s.date === w.today && s.status === "pending";
+
+  /** Valida la semana (opcionalmente rearmando lo del motor desde hoy, y soltando lo pendiente de hoy). */
+  const evaluate = (rearm: boolean, dropToday = false) => {
     let sessions: PlannedSession[] = applied.sessions;
     let shortBy = 0;
     if (rearm) {
       // Se conserva además la sesión que editaste y las que cambian su registro, aunque sigan siendo del motor
       // (p. ej. desmarcar hoy una hecha): si no, se perdería tu edición y su registro quedaría colgando.
-      const kept = sessions.filter((s) => s === edited || directives.has(s) || keptOnReplan(s, w.today));
+      const kept = sessions.filter((s) => {
+        if (s === edited || directives.has(s)) return true;
+        if (doneToday && pendingToday(s)) return !dropToday;
+        return keptOnReplan(s, w.today);
+      });
       const r = generatePlanV2({
         targetDays,
         sports: w.sports,
@@ -232,6 +240,11 @@ export function planEdit(
   if (!regenerated && (result.foreign || result.engineInvolved)) {
     regenerated = true;
     result = evaluate(true);
+  }
+  // …salvo que con lo que hiciste el día quede bloqueado (tope diario): un hecho no se rechaza, cede lo pendiente.
+  if (doneToday && result.check.blocks.length > 0) {
+    regenerated = true;
+    result = evaluate(true, true);
   }
   const { sessions, shortBy, editedIndex, check, needs } = result;
   if (check.blocks.length > 0) return fail(check.blocks.map((b) => b.message).join(" "));

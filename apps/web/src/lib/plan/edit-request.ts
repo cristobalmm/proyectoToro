@@ -5,7 +5,8 @@ export type EditChanges = Partial<{ date: string; sportId: string; durationMin: 
 export type EditRequest =
   | { kind: "update"; sessionId: string; changes: EditChanges }
   | { kind: "remove"; sessionId: string; mode: "fewer" | "relocate" }
-  | { kind: "add"; session: { date: string; sportId: string; durationMin: number; intensity: Intensity } };
+  /** done: ya la hiciste, fuera del plan (también hoy). */
+  | { kind: "add"; session: { date: string; sportId: string; durationMin: number; intensity: Intensity }; done?: true };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INTENSITIES: Intensity[] = ["easy", "moderate", "hard"];
@@ -60,7 +61,15 @@ export function parseEditRequest(raw: unknown): { ok: true; value: EditRequest }
   if (raw.kind === "add") {
     const x = raw.session;
     if (!isRecord(x) || !isIsoDate(x.date) || !isSport(x.sportId) || !isDuration(x.durationMin) || !isIntensity(x.intensity)) return no;
-    return { ok: true, value: { kind: "add", session: { date: x.date, sportId: x.sportId, durationMin: x.durationMin, intensity: x.intensity } } };
+    if (raw.done !== undefined && raw.done !== true) return no;
+    return {
+      ok: true,
+      value: {
+        kind: "add",
+        session: { date: x.date, sportId: x.sportId, durationMin: x.durationMin, intensity: x.intensity },
+        ...(raw.done ? { done: true as const } : {}),
+      },
+    };
   }
   return no;
 }

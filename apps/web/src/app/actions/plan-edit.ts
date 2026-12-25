@@ -98,10 +98,11 @@ export async function logEditedSession(formData: FormData, raw: unknown, expecte
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   if (req.kind === "add") {
-    // Solo lo pasado se agrega como hecho; desde hoy quedaría pendiente (ADR 0018 §1).
+    // Lo pasado se agrega como hecho; lo de hoy, solo si dices que ya la hiciste (ADR 0018 §1).
     const { data: profile } = await supabase.from("profiles").select("timezone").eq("id", user.id).single();
     if (!profile) return { formError: "No se pudo guardar. Inténtalo de nuevo.", at };
-    if (req.session.date >= todayIn(profile.timezone)) return invalid;
+    const today = todayIn(profile.timezone);
+    if (req.session.date > today || (req.session.date === today && !req.done)) return invalid;
   }
   let others: string[];
   try {
