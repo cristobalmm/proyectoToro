@@ -199,3 +199,14 @@ describe("finalProposals", () => {
     expect(finalProposals(many).at(-1)!.date).toBe("2026-12-19");
   });
 });
+
+describe("proposalLimiter con registros fuera del plan", () => {
+  const extra = (sportId: string) => ({ forModel: {}, proposal: { kind: "log_extra", date: "2026-12-15", req: { session: { sportId } } } });
+  it("van solos: otro distinto no reemplaza al primero ni se junta con uno del plan", () => {
+    const limit = proposalLimiter();
+    expect(limit(extra("tennis")).proposal).toBeDefined();
+    expect(limit(extra("running")).proposal).toBeUndefined();
+    expect(limit({ forModel: {}, proposal: { kind: "log_session", date: "2026-12-14", sessionId: "s" } }).proposal).toBeUndefined();
+    expect(limit(extra("tennis")).proposal).toBeDefined();
+  });
+});

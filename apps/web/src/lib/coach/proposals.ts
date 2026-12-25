@@ -33,6 +33,21 @@ export interface LogSessionProposal {
   detail: string;
 }
 
+/**
+ * Registrar una sesión que no estaba en el plan (lo que recibe `logEditedSession` al aplicarlo): se agrega al plan
+ * como hecha, con su registro.
+ */
+export interface LogExtraProposal {
+  kind: "log_extra";
+  date: ISODate;
+  /** El plan sobre el que se probó: si cambió, no se guarda nada. */
+  planId: string;
+  req: Extract<EditRequest, { kind: "add" }>;
+  form: LogSessionProposal["form"];
+  title: string;
+  detail: string;
+}
+
 /** Un cambio al plan, ya probado con el flujo de Editar (lo que recibe `editPlan` al aplicarlo). */
 export interface PlanChangeProposal {
   kind: "plan_change";
@@ -45,14 +60,23 @@ export interface PlanChangeProposal {
   detail: string;
 }
 
-export type CoachProposal = DayContextProposal | LogSessionProposal | PlanChangeProposal;
+export type CoachProposal = DayContextProposal | LogSessionProposal | LogExtraProposal | PlanChangeProposal;
 
 /**
  * Una tarjeta por cosa: por día (ajustes), por sesión (registros) y un solo cambio al plan por respuesta (cada uno
  * rehace la semana: el segundo quedaría sobre un plan viejo). La última reemplaza a la anterior.
  */
 export const proposalKey = (p: CoachProposal) =>
-  p.kind === "day_context" ? `day:${p.date}` : p.kind === "log_session" ? `log:${p.sessionId}` : "plan";
+  p.kind === "day_context"
+    ? `day:${p.date}`
+    : p.kind === "log_session"
+      ? `log:${p.sessionId}`
+      : p.kind === "log_extra"
+        ? `extra:${p.date}:${p.req.session.sportId}`
+        : "plan";
+
+/** ¿Al aplicarla queda otra versión del plan? Entonces va sola: las demás quedarían sobre un plan viejo. */
+const changesPlan = (key: string) => key === "plan" || key.startsWith("extra:");
 
 /** Máximo de tarjetas por respuesta (si el modelo propone más, sobran). */
 export const MAX_PROPOSALS = 3;
@@ -179,8 +203,11 @@ export function proposalLimiter(): (o: ToolOutcome) => ToolOutcome {
     }
     // Un cambio al plan va solo: un ajuste de día rehace el plan y un registro cambia sus estados, así que aplicar
     // uno dejaría al otro sobre un plan viejo (y no se aplicaría).
-    if ((key === "plan" && [...keys].some((k) => k !== "plan")) || (key !== "plan" && keys.has("plan"))) {
-      return refuse("Un cambio al plan va solo en su respuesta (aplicar otra tarjeta lo dejaría sobre un plan viejo): propón uno y lo otro después.");
+    if (keys.size > 0 && (changesPlan(key) || [...keys].some(changesPlan))) {
+      return refuse(
+        "Un cambio al plan o un registro fuera del plan va solo en su respuesta (aplicar otra tarjeta lo dejaría sobre un plan viejo): " +
+          "propón uno y dile que lo otro lo ven después de aplicarlo.",
+      );
     }
     if (keys.size >= MAX_PROPOSALS) {
       return refuse(`Ya hay ${MAX_PROPOSALS} propuestas en esta respuesta: esta no se muestra. Pídele que revise esas primero.`);

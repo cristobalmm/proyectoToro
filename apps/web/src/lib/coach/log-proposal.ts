@@ -1,12 +1,15 @@
 // Propuesta de registrar una sesión hablando (ADR 0023, 3b-2b). Sin I/O. Revisa lo pedido con las mismas reglas del
 // formulario de Registrar (`parseLogInput`) y de `complete_session` (sesión de esta semana, no futura, no movida), y
 // arma la tarjeta. Al aplicarla, `completeSession` vuelve a validar todo.
-import { isIsoDate, weekStartOf, type ISODate } from "@coach/core";
+import { isIsoDate, RULES, weekStartOf, type ISODate } from "@coach/core";
 import { saidDistanceM, saidMinutes } from "@coach/agent";
 import type { ToolOutcome } from "@coach/agent";
-import { findSession, type CoachSession } from "@/lib/coach/find-session";
-import { dayLabel, refuse, type LogSessionProposal } from "@/lib/coach/proposals";
+import { findSession, sportIdOf, type CoachSession } from "@/lib/coach/find-session";
+import { engineLines, type PlanEvaluation } from "@/lib/coach/plan-proposal";
+import { dayLabel, refuse, type LogExtraProposal, type LogSessionProposal } from "@/lib/coach/proposals";
+import type { EditRequest } from "@/lib/plan/edit-request";
 import { loggedSummary, parseLogInput } from "@/lib/plan/log-input";
+import { STALE } from "@/lib/plan/plan-messages";
 
 export type { CoachSession } from "@/lib/coach/find-session";
 
@@ -22,9 +25,9 @@ const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFin
 /**
  * `propose_log_session`. Busca la sesión de ese día con ese deporte (o con ese plan B), revisa los datos y arma la
  * tarjeta. Nunca completa datos: si falta algo (la intensidad, por ejemplo), el error se lo dice al modelo para que
- * pregunte. Una sesión fuera del plan no se registra aquí (se agrega en Inicio).
+ * pregunte. Si ese deporte no estaba en el plan ese día, la tarjeta la agrega como hecha (ADR 0034).
  */
-export function proposeLogSession(
+export async function proposeLogSession(
   args: Record<string, unknown>,
   w: {
     today: ISODate;
@@ -32,8 +35,10 @@ export function proposeLogSession(
     names: Record<string, string>;
     /** Lo que escribió la persona en esta conversación: los minutos y la distancia tienen que salir de ahí. */
     userSaid?: string[];
+    /** Prueba de un cambio al plan con el flujo de Editar (para lo que no estaba en el plan). */
+    evaluate: (req: EditRequest) => Promise<PlanEvaluation>;
   },
-): ToolOutcome {
+): Promise<ToolOutcome> {
   const { today } = w;
   const name = (id: string) => w.names[id] ?? id;
   const weekStart = weekStartOf(today);
@@ -43,11 +48,12 @@ export function proposeLogSession(
   if (date < weekStart) return refuse(`Solo se registran sesiones de esta semana (desde el ${weekStart}). Las anteriores ya cerraron.`);
 
   const found = findSession(args, date, w, {
-    notFound: "Una sesión fuera del plan se registra en Inicio: toca ese día y agrégala. Explícaselo.",
+    notFound: "Ese deporte no está en la app. Pregunta cuál es.",
     twins: "Esas sesiones son iguales: que la registre en Inicio, tocando la sesión que hizo. Explícaselo.",
   });
-  if (!found.ok) return found.outcome;
-  const { session, sportId, plannedOf } = found;
+  const extraSport = !found.ok && found.notInPlan ? sportIdOf(args.sport, w.names) : null;
+  if (!found.ok && extraSport === null) return found.outcome;
+  const sportId = found.ok ? found.sportId : extraSport!;
 
   // Mismos campos que el formulario. La distancia llega en metros; trote y trekking la piden en km.
   if (args.durationMin !== undefined && !isNum(args.durationMin)) return refuse("durationMin debe ser un número de minutos.");
@@ -88,6 +94,53 @@ export function proposeLogSession(
   }
 
   const v = parsed.value;
+  const summary = loggedSummary(v) + ".";
+  const title = `${dayLabel(date, today)}: Registrar ${name(sportId).toLowerCase()}`;
+  const estado = "Se muestra como tarjeta; la persona decide con Aplicar. Todavía NO está registrado: no digas que ya quedó.";
+  const nota = ignored.length ? { nota: `En ${name(sportId).toLowerCase()} no se anota ${ignored.join(" ni ")}: no quedará registrado.` } : {};
+
+  if (!found.ok) {
+    // El plan admite menos minutos por sesión que el registro, y siempre pide intensidad (natación con metros no la
+    // anota): eso es solo lo planificado; el registro guarda lo que hizo.
+    const req: LogExtraProposal["req"] = {
+      kind: "add",
+      session: { date, sportId, durationMin: Math.min(v.durationMin, RULES.maxSessionMinutes), intensity: v.intensity ?? "moderate" },
+      done: true,
+    };
+    let ev: PlanEvaluation;
+    try {
+      ev = await w.evaluate(req);
+    } catch {
+      return refuse("No pude revisar tu plan ahora. Que lo intente en un rato o la registre en Inicio.");
+    }
+    const r = ev.result;
+    if (r.kind !== "save" || !ev.planId) {
+      const why =
+        r.kind === "confirm"
+          ? r.warnings.map((x) => x.message).join(" ")
+          : r.kind === "error" && r.message !== STALE
+            ? r.message
+            : "Tu plan se está poniendo al día: que abra Inicio y lo vuelva a pedir.";
+      return refuse(`No se puede registrar: ${why} Explícaselo con tus palabras.`);
+    }
+    // Lo que tenía hoy y sigue pendiente: registrar otra cosa no lo da por hecho.
+    const left = date === today ? r.rpc.sessions.filter((s) => s.date === today && s.status === "pending").map((s) => name(s.sportId).toLowerCase()) : [];
+    const detail = [
+      summary,
+      w.sessions.some((s) => s.date === date && s.status === "done")
+        ? "No estaba en tu plan: se agrega como hecha. Ese día ya contaba para tu meta."
+        : "No estaba en tu plan: se agrega como hecha y ese día cuenta para tu meta.",
+      left.length ? `Lo que tenías para hoy sigue pendiente (${left.join(" y ")}).` : "",
+      ...engineLines(r),
+      sportId === "gym" ? "Los ejercicios se anotan en Inicio → la sesión → Registrar." : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    const extraProposal: LogExtraProposal = { kind: "log_extra", date, planId: ev.planId, req, form, title: `${title} fuera del plan`, detail };
+    return { forModel: { propuesta: `${extraProposal.title} (${detail})`, estado, ...nota }, proposal: extraProposal };
+  }
+
+  const { session, plannedOf } = found;
   const extra = [
     sportId !== session.sport_id ? `Como plan B de tu sesión de ${name(session.sport_id).toLowerCase()}.` : null,
     isNum(args.durationMin) && args.durationMin === plannedOf(session) ? `Son los mismos minutos que lo planificado: revisa que sea lo que hiciste.` : null,
@@ -101,14 +154,14 @@ export function proposeLogSession(
     sessionId: session.id,
     sportId,
     form,
-    title: `${dayLabel(date, today)}: Registrar ${name(sportId).toLowerCase()}`,
-    detail: [loggedSummary(v) + ".", ...extra].join(" "),
+    title,
+    detail: [summary, ...extra].join(" "),
   };
   return {
     forModel: {
       propuesta: `${proposal.title} (${proposal.detail})`,
-      estado: "Se muestra como tarjeta; la persona decide con Aplicar. Todavía NO está registrado: no digas que ya quedó.",
-      ...(ignored.length ? { nota: `En ${name(sportId).toLowerCase()} no se anota ${ignored.join(" ni ")}: no quedará registrado.` } : {}),
+      estado,
+      ...nota,
     },
     proposal,
   };

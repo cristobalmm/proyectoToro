@@ -89,7 +89,7 @@ describe("circuito con un modelo de guion", () => {
     expect(await err("propose_plan_change", { action: "update", date: "2026-12-15", sport: "trote", durationMin: 30 })).toContain("plan B");
     expect(await err("propose_log_session", { date: "2026-12-15", sport: "trote", durationMin: 30, distanceM: 5, intensity: "easy" })).toContain("METROS");
     expect(await err("propose_log_session", { date: "2026-12-16", sport: "natación", durationMin: 30, intensity: "suave" })).toContain("intensa");
-    expect(await err("propose_log_session", { date: "2026-12-16", sport: "tenis", durationMin: 30, intensity: "easy" })).toContain("Natación");
+    expect(await err("propose_log_session", { date: "2026-12-16", sport: "tenis", durationMin: 30, intensity: "easy" })).toContain("fuera del plan");
     expect(await err("propose_plan_change", { action: "update", date: "2026-12-18", sport: "tenis", intensity: "moderate" })).toContain("nada que cambiar");
   });
 

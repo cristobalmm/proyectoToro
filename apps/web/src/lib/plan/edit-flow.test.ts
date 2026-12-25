@@ -379,3 +379,37 @@ describe("fútbol con plan B al editar (ADR 0021)", () => {
     expect(r.rpc.sessions.find((x) => x.sourceId === id(2))).not.toHaveProperty("alt");
   });
 });
+
+describe("planEdit — registrar hoy algo fuera del plan (ADR 0034)", () => {
+  const add = (date: string) => ({ kind: "add", session: { date, sportId: "tennis", durationMin: 100, intensity: "hard" }, done: true }) as const;
+  it("queda hecha, con su registro, sin subir la meta ni pedir confirmación", () => {
+    const r = save(planEdit(state(), add(state().today), [], PLAN));
+    expect(r.rpc.sessions.find((s) => s.sportId === "tennis" && s.date === state().today && s.durationMin === 100)).toMatchObject({ status: "done", log: "write" });
+    expect(r.rpc.targetDaysAdjust).toBe(0);
+    expect(r.rpc.warnings).toEqual([]);
+  });
+  const withToday = (extra: object, more: StoredSession[] = []) => {
+    const base = state();
+    const mine: StoredSession = { sourceId: "33333333-3333-4333-8333-333333333333", date: base.today, sportId: "swimming", durationMin: 45, intensity: "easy", status: "pending", ...extra };
+    return state({ currentSessions: [...base.currentSessions.filter((s) => s.date < base.today), mine, ...more] });
+  };
+  const today = state().today;
+  const pendingToday = (r: ReturnType<typeof save>) => r.rpc.sessions.filter((s) => s.date === today && s.status === "pending");
+  it("lo pendiente de hoy se conserva, aunque el motor tenga que mover la exigente de mañana", () => {
+    const hard: StoredSession = { sourceId: "44444444-4444-4444-8444-444444444444", date: addDays(today, 1), sportId: "swimming", durationMin: 45, intensity: "hard", status: "pending" };
+    const r = save(planEdit(withToday({}, [hard]), add(today), [], PLAN));
+    expect(pendingToday(r)).toHaveLength(1);
+    expect(r.rpc.sessions.some((s) => s.date === addDays(today, 1) && s.intensity === "hard")).toBe(false);
+  });
+  it("si se pasa del tope diario, cede lo pendiente (también lo tuyo): un hecho no se rechaza", () => {
+    for (const extra of [{}, { editedByUser: true }]) {
+      const long = add(today);
+      const r = save(planEdit(withToday(extra), { ...long, session: { ...long.session, durationMin: 150 } }, [], PLAN));
+      expect(pendingToday(r)).toHaveLength(0);
+      expect(r.rpc.sessions.some((s) => s.durationMin === 150 && s.status === "done")).toBe(true);
+    }
+  });
+  it("un día futuro no puede quedar hecho", () => {
+    expect(planEdit(state(), add(D(6)), [], PLAN).kind).toBe("error");
+  });
+});

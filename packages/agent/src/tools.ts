@@ -45,7 +45,7 @@ export const PROPOSE_TOOLS: ToolSpec[] = [
   {
     name: "propose_log_session",
     description:
-      "Registra como hecha una sesión del plan (esta semana, hasta hoy). sport: nombre del deporte o su plan B, sin minutos. " +
+      "Registra una sesión que YA hizo (esta semana, hasta hoy), esté o no en el plan. sport: nombre del deporte, sin minutos. " +
       "durationMin: los minutos que dijo, no los del plan; distanceM e intensity solo si los dijo. distanceM en METROS " +
       "(5 km = 5000). Natación con metros no necesita intensity. plannedMin: solo si hay 2 del mismo deporte ese día.",
     parameters: {
@@ -68,7 +68,7 @@ export const PROPOSE_TOOLS: ToolSpec[] = [
     description:
       "Un cambio al plan de esta semana; el motor lo revisa antes. update: mover/cambiar (newDate, newSport, durationMin, intensity). " +
       "remove: quitar (mode fewer = un día menos, relocate = a otro día; si no lo dijo, pregunta). add: agregar (durationMin e " +
-      "intensity obligatorios; en un día pasado queda hecha). date y sport identifican la sesión. Un cambio por respuesta.",
+      "intensity obligatorios; si ya la hizo, usa propose_log_session). date y sport identifican la sesión. Un cambio por respuesta.",
     parameters: {
       type: "object",
       properties: {
@@ -100,7 +100,7 @@ export function coachSystemPrompt(p: { name: string | null; today: string; weekd
     "- Usa SOLO el contexto y las tools; nunca inventes cifras, sesiones, récords ni beneficios. Si falta un dato, dilo (ver Inicio o Progreso).",
     "- Honesto primero, motivador después; sin elogios vacíos ni culpas.",
     "- Por qué hay una sesión un día: get_day.",
-    "- Si cuenta algo de un día (viaje, día pesado, prueba, no puede), que hizo una sesión del plan, o pide un cambio al plan:",
+    "- Si cuenta algo de un día (viaje, día pesado, prueba, no puede), que hizo una sesión (del plan o no), o pide un cambio al plan:",
     "  propón con la tool propose_* que corresponda, directo y sin pedir confirmación (la tarjeta ES la confirmación).",
     "  Fechas: usa semana.dias. Si el día no es claro, pregunta antes de proponer (eso no es pedir confirmación). Si falta un",
     "  dato, pregunta; nunca inventes minutos, distancia ni intensidad.",

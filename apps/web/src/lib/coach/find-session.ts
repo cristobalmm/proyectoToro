@@ -3,6 +3,13 @@
 import type { ToolOutcome } from "@coach/agent";
 import { refuse } from "@/lib/coach/proposals";
 
+/** El id del deporte que nombró el modelo (por nombre o id), o null si no está en la app. */
+export function sportIdOf(x: unknown, names: Record<string, string>): string | null {
+  if (typeof x !== "string" || !x.trim()) return null;
+  const t = norm(x);
+  return Object.keys(names).find((id) => norm(id) === t || norm(names[id]!) === t) ?? null;
+}
+
 /** Sesión del plan vigente, como la lee el coach. */
 export type CoachSession = {
   id: string;
@@ -34,7 +41,8 @@ export type FoundSession =
       /** Minutos planificados de lo nombrado (los del plan B si se nombró el plan B). */
       plannedOf: (s: CoachSession) => number;
     }
-  | { ok: false; outcome: ToolOutcome };
+  /** notInPlan: se entendió el deporte, pero ese día no estaba en el plan. */
+  | { ok: false; outcome: ToolOutcome; notInPlan?: true };
 
 /**
  * La sesión de ese día con ese deporte (o con ese plan B), sin contar las movidas. Si hay dos, se elige con
@@ -55,7 +63,8 @@ export function findSession(
   const candidates = ofDay.filter((s) => matches(s.sport_id) || matches(s.alt_sport_id));
   if (candidates.length === 0) {
     const planned = ofDay.map((s) => name(s.sport_id) + (s.alt_sport_id ? ` (plan B: ${name(s.alt_sport_id)})` : ""));
-    return no((planned.length ? `Ese día tu plan tenía ${planned.join(" y ")}, no eso. ` : "Ese día no había sesiones en tu plan. ") + texts.notFound);
+    const e = no((planned.length ? `Ese día tu plan tenía ${planned.join(" y ")}, no eso. ` : "Ese día no había sesiones en tu plan. ") + texts.notFound);
+    return e.ok ? e : { ...e, notInPlan: true };
   }
   const plannedOf = (s: CoachSession) => (matches(s.sport_id) ? s.duration_min : (s.alt_duration_min ?? s.duration_min));
   let pool = candidates;

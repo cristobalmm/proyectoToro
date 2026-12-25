@@ -114,3 +114,11 @@ describe("needsRegenerate", () => {
     expect(needsRegenerate({ kind: "add", session: { date: TODAY, sportId: "swimming", durationMin: 30, intensity: "easy" } }, undefined, TODAY)).toBe(false);
   });
 });
+
+describe("parseEditRequest — agregar una ya hecha", () => {
+  const session = { date: "2026-12-10", sportId: "tennis", durationMin: 60, intensity: "moderate" };
+  it("solo acepta done: true", () => {
+    expect(parseEditRequest({ kind: "add", session, done: true })).toEqual({ ok: true, value: { kind: "add", session, done: true } });
+    for (const done of [false, "true", 1, null]) expect(parseEditRequest({ kind: "add", session, done }).ok).toBe(false);
+  });
+});

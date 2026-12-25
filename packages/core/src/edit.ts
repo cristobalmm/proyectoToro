@@ -10,7 +10,8 @@ export type PlanEdit =
   | { kind: "update"; index: number; changes: SessionChanges }
   /** fewer: entrenar un día menos esta semana · relocate: que el motor la ponga en otro día (ADR 0018 §4). */
   | { kind: "remove"; index: number; mode: "fewer" | "relocate" }
-  | { kind: "add"; session: Pick<PlannedSession, "date" | "sportId" | "durationMin" | "intensity"> };
+  /** done: ya la hiciste, fuera del plan (también hoy). Sin él, desde hoy queda pendiente. */
+  | { kind: "add"; session: Pick<PlannedSession, "date" | "sportId" | "durationMin" | "intensity">; done?: true };
 export type EditError = "index_out_of_range" | "outside_week" | "crosses_today" | "invalid_status" | "not_removable" | "not_editable";
 export type EditResult =
   | { ok: true; sessions: PlannedSession[]; targetDelta: -1 | 0 | 1; index: number | null }
@@ -54,11 +55,13 @@ export function applyPlanEdit(sessions: PlannedSession[], edit: PlanEdit, ctx: E
   if (edit.kind === "add") {
     const { date, sportId, durationMin, intensity } = edit.session;
     if (!inWeek(date)) return fail("outside_week");
-    // Pasado: es un hecho y cuenta para la meta. Desde hoy: es extra y sube la meta de la semana (ADR 0018 §1, §4).
+    // Pasado, o ya hecha hoy: es un hecho y cuenta para la meta. Desde hoy: es extra y sube la meta de la semana
+    // (ADR 0018 §1, §4).
     // La meta cuenta días: una segunda sesión en un día que ya cuenta no la sube.
-    const past = date < ctx.today;
-    const added: PlannedSession = { date, sportId, durationMin, intensity, status: past ? "done" : "pending", editedByUser: true };
-    const newDay = !past && !sessions.some((s) => covers(s, date, ctx.today));
+    if (edit.done && date > ctx.today) return fail("invalid_status");
+    const fact = date < ctx.today || edit.done === true;
+    const added: PlannedSession = { date, sportId, durationMin, intensity, status: fact ? "done" : "pending", editedByUser: true };
+    const newDay = !fact && !sessions.some((s) => covers(s, date, ctx.today));
     return { ok: true, sessions: [...sessions, added], targetDelta: newDay ? 1 : 0, index: sessions.length };
   }
 

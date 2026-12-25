@@ -323,6 +323,46 @@ describe("applyPlanEdit — add", () => {
   });
 });
 
+describe("applyPlanEdit — add con done: 'ya la hice, fuera del plan'", () => {
+  const addDone = (date: string): PlanEdit => ({ kind: "add", session: { date, sportId: "tennis", durationMin: 60, intensity: "moderate" }, done: true });
+  const doneOn = (date: string): PlannedSession => ({ date, sportId: "tennis", durationMin: 60, intensity: "moderate", status: "done", editedByUser: true });
+
+  it("hoy, sin otra sesión ese día: queda hecha y editada, y la meta no sube (es un hecho, no un extra)", () => {
+    const before = base().filter((s) => s.date !== TODAY);
+    const r = ok(applyPlanEdit(before, addDone(TODAY), ctx));
+    expect(r.sessions).toEqual([...before, doneOn(TODAY)]);
+    expect(r.targetDelta).toBe(0);
+    expect(r.index).toBe(before.length);
+  });
+
+  it("hoy, con una pendiente ese día: la pendiente queda igual y la entrada no se modifica", () => {
+    const input = base();
+    const snapshot = structuredClone(input);
+    const r = ok(applyPlanEdit(input, addDone(TODAY), ctx));
+    expect(r.sessions).toEqual([...snapshot, doneOn(TODAY)]); // la pendiente de hoy (índice 2) sigue pendiente
+    expect(r.targetDelta).toBe(0);
+    expect(r.index).toBe(snapshot.length);
+    expect(input).toEqual(snapshot);
+  });
+
+  it("en un día pasado de la semana: igual que sin done (hecha, meta sin cambio)", () => {
+    const { done: _done, ...withoutDone } = addDone(D(1)) as Extract<PlanEdit, { kind: "add" }>;
+    const r = ok(applyPlanEdit(base(), addDone(D(1)), ctx));
+    expect(r.sessions.at(-1)).toEqual(doneOn(D(1)));
+    expect(r.targetDelta).toBe(0);
+    expect(r).toEqual(applyPlanEdit(base(), withoutDone, ctx));
+  });
+
+  it("en un día futuro de la semana es inválido: todavía no la puedes haber hecho", () => {
+    // Mañana y el domingo: los dos bordes de lo que queda de semana.
+    for (const d of [D(3), D(6)]) expect(errorOf(applyPlanEdit(base(), addDone(d), ctx)), d).toBe("invalid_status");
+  });
+
+  it("fuera de la semana sigue siendo 'outside_week', antes o después", () => {
+    for (const d of [PREV_SUN, NEXT_MON]) expect(errorOf(applyPlanEdit(base(), addDone(d), ctx)), d).toBe("outside_week");
+  });
+});
+
 describe("unacceptedWarnings", () => {
   const warn = (extra: Partial<PlanCheck> = {}): PlanCheck => ({ rule: "x", message: "m", level: "warn", ...extra });
   const validation = (warnings: PlanCheck[], extra: Partial<PlanValidationV2> = {}): PlanValidationV2 => ({

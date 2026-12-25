@@ -4,7 +4,7 @@
 // Al aplicarla, `editPlan` vuelve a hacer todo con el plan al día. Sin I/O: la prueba llega como `evaluate`.
 import { isIsoDate, type ISODate, type SessionChanges } from "@coach/core";
 import { saidMinutes, type ToolOutcome } from "@coach/agent";
-import { findSession, norm, type CoachSession } from "@/lib/coach/find-session";
+import { findSession, sportIdOf, type CoachSession } from "@/lib/coach/find-session";
 import { dayLabel, refuse, type PlanChangeProposal } from "@/lib/coach/proposals";
 import type { EditFlowResult } from "@/lib/plan/edit-flow";
 import { REARRANGED_ON_EDIT, STALE } from "@/lib/plan/plan-messages";
@@ -35,6 +35,22 @@ export function describeChanges(c: SessionChanges, name: (id: string) => string)
     .join(", ");
 }
 
+/** Lo que dice el motor de un cambio ya probado: si reacomoda la semana, la meta y sus avisos. */
+export function engineLines(r: Extract<EditFlowResult, { kind: "save" }>): string[] {
+  const rationale = r.rpc.rationale;
+  // La primera oración es "Editaste tu semana." o la de reacomodar: lo demás (la meta, si faltan días) va tal cual.
+  const cut = rationale.indexOf(". ");
+  const first = cut === -1 ? rationale : rationale.slice(0, cut + 1);
+  const rest = cut === -1 ? "" : rationale.slice(cut + 2);
+  return [
+    rationale.startsWith(REARRANGED_ON_EDIT)
+      ? `Al aplicarlo, el motor reacomoda lo que queda de la semana${first.slice(REARRANGED_ON_EDIT.length)}`
+      : "",
+    rest,
+    ...r.notices,
+  ].filter(Boolean);
+}
+
 /**
  * `propose_plan_change`: update (mover o cambiar una sesión), remove (quitarla: un día menos o que el motor la
  * reubique) o add (agregar una; en un día pasado, queda como hecha).
@@ -52,11 +68,6 @@ export async function proposePlanChange(
 ): Promise<ToolOutcome> {
   const { today } = w;
   const name = (id: string) => w.names[id] ?? id;
-  const sportIdOf = (x: unknown): string | null => {
-    if (typeof x !== "string" || !x.trim()) return null;
-    const t = norm(x);
-    return Object.keys(w.names).find((id) => norm(id) === t || norm(w.names[id]!) === t) ?? null;
-  };
   if (!isIsoDate(args.date)) return refuse("Fecha inválida: usa YYYY-MM-DD.");
   const date = args.date;
   const action = args.action;
@@ -64,7 +75,7 @@ export async function proposePlanChange(
   let raw: unknown;
   let original: CoachSession | null = null;
   if (action === "add") {
-    const sportId = sportIdOf(args.sport);
+    const sportId = sportIdOf(args.sport, w.names);
     if (!sportId) return refuse("Ese deporte no está en la app. Pregunta cuál es.");
     if (!isNum(args.durationMin) || typeof args.intensity !== "string") {
       return refuse("Para agregar una sesión faltan los minutos o la intensidad: pregúntalos, no los inventes.");
@@ -99,7 +110,7 @@ export async function proposePlanChange(
         if (args.newDate !== original.date) changes.date = args.newDate;
       }
       if (args.newSport !== undefined) {
-        const s = sportIdOf(args.newSport);
+        const s = sportIdOf(args.newSport, w.names);
         if (!s) return refuse("Ese deporte no está en la app. Pregunta cuál es.");
         if (s !== original.sport_id) changes.sportId = s;
       }
@@ -170,21 +181,7 @@ export async function proposePlanChange(
       name,
     )}.`;
   }
-  const rationale = r.rpc.rationale;
-  // La primera oración es "Editaste tu semana." o la de reacomodar: lo demás (la meta, si faltan días) va tal cual.
-  const cut = rationale.indexOf(". ");
-  const first = cut === -1 ? rationale : rationale.slice(0, cut + 1);
-  const rest = cut === -1 ? "" : rationale.slice(cut + 2);
-  const detail = [
-    what,
-    rationale.startsWith(REARRANGED_ON_EDIT)
-      ? `Al aplicarlo, el motor reacomoda lo que queda de la semana${first.slice(REARRANGED_ON_EDIT.length)}`
-      : null,
-    rest,
-    ...r.notices,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  const detail = [what, ...engineLines(r)].join(" ");
   const proposal: PlanChangeProposal = { kind: "plan_change", date: v.kind === "add" ? v.session.date : original!.date, planId: ev.planId, req: v, title, detail };
   return {
     forModel: {

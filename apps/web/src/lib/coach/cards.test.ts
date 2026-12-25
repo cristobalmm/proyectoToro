@@ -67,9 +67,29 @@ describe("isCard", () => {
     expect(restoreCard({ p, state: "applying" })).toEqual({ p, state: "open" });
     expect(restoreCard({ p, state: "applied" })).toEqual({ p, state: "applied" });
     expect(restoreCard({ p, state: "open", error: "x" })).toEqual({ p, state: "open" });
+    // Un registro parcial sigue avisando después de recargar.
+    expect(restoreCard({ p, state: "applied", note: "Falta el detalle." })).toEqual({ p, state: "applied", note: "Falta el detalle." });
   });
   it("las notas sobreviven al recorte del servidor de un turno largo", () => {
     const t = toModelTurn({ role: "assistant", content: "x".repeat(5000), cards: [{ p, state: "applied" }] });
     expect(t.content.slice(0, 2000)).toContain("[La persona aplicó:");
+  });
+});
+
+describe("isCard — registro fuera del plan", () => {
+  it("plan con id válido, pedido de agregar y campos de texto", () => {
+    const extra = {
+      kind: "log_extra",
+      date: "2026-12-16",
+      planId: "0b6a1f7e-3c2d-4e5f-8a9b-1c2d3e4f5a60",
+      req: { kind: "add", session: { date: "2026-12-16", sportId: "tennis", durationMin: 100, intensity: "hard" }, done: true },
+      form: { duration: "100", distance: "", elevation: "", route: "", intensity: "hard" },
+      title: "t",
+      detail: "d",
+    };
+    expect(isCard({ p: extra, state: "open" })).toBe(true);
+    expect(isCard({ p: { ...extra, planId: "x" }, state: "open" })).toBe(false);
+    expect(isCard({ p: { ...extra, form: null }, state: "open" })).toBe(false);
+    expect(isCard({ p: { ...extra, req: { kind: "remove", sessionId: extra.planId, mode: "fewer" } }, state: "open" })).toBe(false);
   });
 });

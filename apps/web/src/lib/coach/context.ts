@@ -201,7 +201,7 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
       overridesRes.error
         ? { forModel: { error: "No pude leer los ajustes de días: no puedo proponer cambios ahora. Que lo haga en Inicio tocando el día." } }
         : limit(proposeDayContext(args, { today, current, derivedFrom })),
-    propose_log_session: async (args) => limit(proposeLogSession(args, { today, sessions, names, userSaid })),
+    propose_log_session: async (args) => limit(await proposeLogSession(args, { today, sessions, names, evaluate, userSaid })),
     propose_plan_change: async (args) => limit(await proposePlanChange(args, { today, sessions, names, evaluate, userSaid })),
     get_progress: async () => {
       const h = await loadHistory();
