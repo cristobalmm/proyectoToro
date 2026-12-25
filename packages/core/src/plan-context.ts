@@ -26,10 +26,12 @@ export function buildPlanContextV2(input: {
   const valid = input.logs.filter(isValidLog);
   const sunday = addDays(weekStart, -1);
 
-  // Exigente el domingo anterior: por el registro (si dijo su intensidad) o por el plan (sesión exigente hecha).
+  // Exigente el domingo anterior: manda la intensidad que registraste; la planificada solo cuenta si no la dijiste.
+  const said = valid.filter((l) => l.date === sunday && l.intensity);
+  const saidFor = (s: PlannedSession) => said.some((l) => l.sportId === s.sportId || l.sportId === s.alt?.sportId);
   const hardSunday =
-    valid.some((l) => l.date === sunday && l.intensity === "hard") ||
-    (input.prevWeekSessions ?? []).some((s) => s.date === sunday && s.status === "done" && s.intensity === "hard");
+    said.some((l) => l.intensity === "hard") ||
+    (input.prevWeekSessions ?? []).some((s) => s.date === sunday && s.status === "done" && s.intensity === "hard" && !saidFor(s));
 
   const trainedDates = [...new Set(valid.filter((l) => l.date >= weekStart && l.date <= today).map((l) => l.date))].sort();
 

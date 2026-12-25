@@ -25,6 +25,7 @@ Decisiones del dueño (9 dic 2026): opción 1 para las exigentes, A y B recomend
 - Puedes editar sesiones de **días pasados de la semana actual** (deporte, duración, intensidad, día, marcarla
   hecha o no hecha) y **agregar** una sesión que hiciste fuera del plan. Las semanas anteriores quedan cerradas
   (de ellas salen Progreso y la racha), igual que el check-in (`set_session_status`).
+  **Desde el ADR 0035, la anterior queda abierta una semana más.**
 - Lo pasado es un hecho, no una recomendación: **no genera advertencias** (ya era así en `validatePlanV2`).
 - Una edición no cruza "hoy": una sesión pasada no se mueve al futuro ni una futura al pasado.
   Ninguna sesión futura queda "hecha", y una pendiente de un día pasado (olvidada) se corrige marcándola hecha u

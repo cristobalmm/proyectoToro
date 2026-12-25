@@ -48,7 +48,7 @@ export type { StoredLog, StoredSession } from "@/lib/plan/edit-flow";
  * - si no existe, lo crea;
  * - si el calendario cambió después de crearlo (`profiles.calendar_changed_at`), lo rehace desde hoy;
  * - si no, se adapta día a día (ADR 0017 §4): como máximo una vez al día, si desde la última versión faltaste
- *   a una sesión o entrenaste un día fuera del plan, rehace lo que queda de la semana (`adaptCheck`, core).
+ *   a una sesión, quedó una sin marcar o entrenaste un día fuera del plan, rehace lo que queda de la semana (`adaptCheck`, core).
  * Si rehacerlo falla, se registra y se mantiene el plan anterior; se vuelve a intentar en la próxima carga.
  */
 export async function ensureWeekPlan(userId: string, today: string): Promise<EnsureOutcome> {
@@ -127,6 +127,25 @@ export async function replanWeek(userId: string, today: string, trigger: Exclude
   await withRetry(() => createPlanVersion(admin, userId, today, trigger, false));
 }
 
+/**
+ * Registraste algo de la semana anterior (ADR 0035). Solo toca el plan de esta semana si ahora rompe una regla (por
+ * ejemplo, el domingo fue exigente y el lunes tenía otra exigente). Si falla, tu registro ya quedó guardado: se anota
+ * y se mantiene el plan.
+ */
+export async function afterLateLog(userId: string, today: string): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    const w = await loadWeek(admin, userId, today);
+    // Solo si el problema viene del domingo: cualquier otro no lo causó este registro, y la nota mentiría.
+    const reason = unsavableReason(w.currentSessions, w);
+    const withoutSunday = unsavableReason(w.currentSessions, { ...w, context: { ...w.context, prevHardDate: null } });
+    if (!w.plan || reason === null || reason === withoutSunday) return;
+    await withRetry(() => createPlanVersion(admin, userId, today, "daily_adapt", false, { reasons: ["late_log"] }));
+  } catch (e) {
+    console.error("[plan] no se pudo revisar el plan tras un registro de la semana pasada", e instanceof Error ? e.message : e);
+  }
+}
+
 /** Si el plan cambió entre la lectura y el guardado (otra pestaña, un check-in), reintenta con datos frescos. */
 async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
   for (let i = 1; ; i++) {
@@ -142,11 +161,13 @@ async function withRetry<T>(fn: () => Promise<T>, attempts = 3): Promise<T> {
 /** Todo lo que hace falta para planificar o editar la semana de hoy (una sola lectura). */
 export type WeekState = Awaited<ReturnType<typeof loadWeek>>;
 
-/** Lee la semana de hoy: plan vigente, perfil, deportes, historial, calendario y ajustes (ADR 0012–0018). */
-export async function loadWeek(admin: Admin, userId: string, today: string) {
-  const weekStart = weekStartOf(today);
+/**
+ * Lee una semana: plan vigente, perfil, deportes, historial, calendario y ajustes (ADR 0012–0018). Por defecto, la de
+ * hoy; con la anterior (corregir lo que pasó, ADR 0035) todos sus días ya pasaron, así que el motor no agrega nada.
+ */
+export async function loadWeek(admin: Admin, userId: string, today: string, weekStart: string = weekStartOf(today)) {
   // 30 días antes de hoy: para el máximo reciente por deporte (tope de cada sesión, F24) y la exigente del domingo.
-  const historyFrom = addDays(today, -30);
+  const historyFrom = addDays(weekStart < weekStartOf(today) ? weekStart : today, -30);
 
   const profileRes = await admin
     .from("profiles")

@@ -13,3 +13,6 @@ export const NO_OTHER_DAY = "El motor no encontró otro día para esta sesión e
 /** Pediste otro día, pero la meta se cumple sin esta sesión: el motor completa días de meta, no agrega extras. */
 export const GOAL_COVERED =
   "Tu meta de esta semana queda cubierta sin esta sesión, así que el motor no agrega otro día y no cambié nada. Si la quieres hacer igual, elige tú el día en Editar.";
+
+/** La semana ya se cerró para registrar (más de una atrás, o la base todavía no tiene la migración 0024). */
+export const WEEK_CLOSED = "No se pudo guardar: esa semana ya está cerrada para registrar.";

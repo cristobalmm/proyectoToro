@@ -12,7 +12,7 @@ import { longDateEs, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel } from "@/lib/plan/day-adjust";
 import { loggedSummary } from "@/lib/plan/log-input";
 import { intensityInfo } from "@/lib/plan/intensity";
-import type { LogStep } from "@/lib/plan/edit-ui";
+import { buildLogStep, type LogStep } from "@/lib/plan/edit-ui";
 import { applyStatus } from "@/lib/plan/apply-status";
 import { CouldNotSheet } from "./CouldNotSheet";
 import { DaySheet } from "./DaySheet";
@@ -23,6 +23,7 @@ import { SessionDetailSheet } from "./SessionDetailSheet";
 import { SessionSheet } from "./SessionSheet";
 import { canRelocateToday, consistencyNow, honestText, type DayStatus, type SessionView, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
+import { unmarkedOf, weekPartOf } from "@/lib/plan/previous-week";
 import { streakLine } from "@/lib/plan/week-step-text";
 import { themeInfo } from "@/lib/sport-theme";
 
@@ -42,6 +43,7 @@ type Props = {
 const DOT: Record<DayStatus, string> = {
   done: "bg-done border-done",
   missed: "bg-white border-buoy",
+  unmarked: "bg-white border-ink border-dashed",
   planned: "bg-white border-ink",
   rest: "bg-line border-line",
 };
@@ -52,9 +54,15 @@ const sessionStatusText = (s: SessionView) =>
     : s.status === "skipped"
       ? "Quedó como no hecha."
       : "Planificada para hoy.";
+/** Lleva el foco a un día de la fila; si la fila muestra la otra semana, al botón que las cambia. */
+const focusDay = (date: string) =>
+  requestAnimationFrame(() =>
+    (document.querySelector<HTMLElement>(`[data-day="${date}"]`) ?? document.querySelector<HTMLElement>("[data-week-toggle]"))?.focus(),
+  );
 const DAY_LABEL: Record<DayStatus, string> = {
   done: "cumplido",
   missed: "no cumplido",
+  unmarked: "sin marcar",
   planned: "planificado",
   rest: "descanso",
 };
@@ -105,7 +113,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
 
   // Tarjeta de una sesión hecha (fase 3a-6): al registrarla o al tocar "Ver resumen".
   const [cardFor, setCardFor] = useState<{ id: string; justSaved: boolean; celebrate?: boolean; focus: string } | null>(null);
-  const openCard = cardFor ? m.cards[cardFor.id] : undefined;
+  const openCard = cardFor ? (m.cards[cardFor.id] ?? m.previousWeek?.cards[cardFor.id]) : undefined;
+  const cardFromLastWeek = Boolean(cardFor && !m.cards[cardFor.id] && m.previousWeek?.cards[cardFor.id]);
   // Si la tarjeta no llegó con el plan actualizado (sesión reemplazada, error), no queda nada colgando: se cierra
   // y el foco vuelve a la sesión. Así nunca aparece sola más tarde.
   // (Con 2 s de margen: el plan actualizado puede llegar un instante después del guardado.)
@@ -142,10 +151,16 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   const [openDay, setOpenDay] = useState<string | null>(null);
   // Con plan, todos los días se pueden tocar: desde hoy para ajustarlos, los pasados para corregir lo registrado.
   const canOpen = (d: { editable: boolean }) => d.editable || m.planId !== null;
-  const openDayView = m.days.find((d) => d.date === openDay && canOpen(d)) ?? null;
+  // La fila de días muestra esta semana o la anterior, que todavía se puede corregir (ADR 0035).
+  const [showPrevious, setShowPrevious] = useState(false);
+  const previous = m.previousWeek;
+  const shown = showPrevious && previous ? previous : m;
+  const openPart = openDay ? weekPartOf(m, openDay) : m;
+  const openDayView = openPart.days.find((d) => d.date === openDay && canOpen(d)) ?? null;
   // Hoja de una sesión (editar) o para agregar una en un día (ADR 0018).
   const [editing, setEditing] = useState<{ sessionId?: string; addDate?: string; fromDay: string; focus?: string } | null>(null);
-  const editingSession = editing?.sessionId ? Object.values(m.sessionsByDay).flat().find((s) => s.id === editing.sessionId) : undefined;
+  const editingPart = editing ? weekPartOf(m, editing.fromDay) : m;
+  const editingSession = editing?.sessionId ? Object.values(editingPart.sessionsByDay).flat().find((s) => s.id === editing.sessionId) : undefined;
   // Si la sesión ya no está (el plan se actualizó), no se abre una hoja vacía: se vuelve al día.
   useEffect(() => {
     if (editing?.sessionId && !editingSession) {
@@ -173,11 +188,41 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
   const [logStep, setLogStep] = useState<(LogStep & { fromDay: string; planId: string | null }) | null>(null);
   const closeLogStep = useCallback((message?: string) => {
     setLogStep((cur) => {
-      if (cur) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-day="${cur.fromDay}"]`)?.focus());
+      if (cur) focusDay(cur.fromDay);
       return null;
     });
     if (message) setFlash(message);
   }, [setLogStep, setFlash]);
+  // "¿La hiciste?" (ADR 0035): lo que quedó sin marcar se pregunta de a una, la más reciente primero.
+  const [answered, setAnswered] = useState<string[]>([]);
+  const unmarked = unmarkedOf(m).filter((s) => !answered.includes(s.id));
+  const asking = unmarked[0];
+  const didIt = (s: SessionView) => {
+    setFlash(null);
+    setError(null);
+    setLogStep({ ...buildLogStep({ session: s, values: s, sportName: s.sportName, today: m.today }), planId: weekPartOf(m, s.date).planId, fromDay: s.date });
+  };
+  const didNot = (s: SessionView) => {
+    setFlash(null);
+    setError(null);
+    if (preview) return setFlash("Vista previa: no se guarda.");
+    setAnswered((cur) => [...cur, s.id]);
+    const undo = (message: string) => {
+      setAnswered((cur) => cur.filter((id) => id !== s.id));
+      setError(message);
+    };
+    startTransition(async () => {
+      try {
+        const r = await setSessionStatus(s.id, "skipped");
+        if (r.error) undo(r.error);
+      } catch (e) {
+        const x = saveFailure(e);
+        if (x.reason === "new_version") window.location.reload();
+        else undo(x.message);
+      }
+    });
+    focusDay(s.date);
+  };
   const cancelLogStep = useCallback(() => closeLogStep(), [closeLogStep]);
   // Al cerrar la hoja, el foco vuelve al día que se tocó (la hoja se desmonta).
   const closeSheet = useCallback(() => {
@@ -321,11 +366,53 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           </p>
         )}
 
+        {asking && (
+          <section aria-labelledby="asking-title" className="mx-6 mt-4 rounded-[18px] border-[1.5px] border-line bg-white p-4">
+            <h2 id="asking-title" className="font-semibold leading-tight">
+              ¿La hiciste?
+            </h2>
+            <p className="mt-0.5 text-[14px] text-muted">
+              {`${asking.title}, el ${longDateEs(asking.date).toLocaleLowerCase("es-CL")}. Quedó sin marcar.`}
+            </p>
+            <div className="mt-3 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => didIt(asking)}
+                aria-haspopup="dialog"
+                className="h-11 flex-1 rounded-[14px] bg-btn px-3 text-sm font-semibold text-btn-text"
+              >
+                Sí, registrarla
+              </button>
+              <button type="button" onClick={() => didNot(asking)} className="h-11 flex-1 rounded-[14px] border-[1.5px] border-ink px-3 text-sm font-semibold">
+                No la hice
+              </button>
+            </div>
+            {unmarked.length > 1 && (
+              <p className="mt-2 text-[13px] text-muted">{unmarked.length === 2 ? "Queda 1 más sin marcar." : `Quedan ${unmarked.length - 1} más sin marcar.`}</p>
+            )}
+          </section>
+        )}
+
+        {previous && (
+          <div className="mx-6 mt-3 flex min-h-11 items-center justify-between gap-3 text-[14px]">
+            <p className="min-w-0 leading-tight text-muted" aria-live="polite">
+              {showPrevious ? previous.summary : ""}
+            </p>
+            <button
+              type="button"
+              data-week-toggle
+              onClick={() => setShowPrevious((x) => !x)}
+              className="inline-flex min-h-11 shrink-0 items-center font-semibold underline underline-offset-4"
+            >
+              {showPrevious ? "Ver esta semana" : "Ver semana pasada"}
+            </button>
+          </div>
+        )}
         <p id="days-hint" className="sr-only">
           {m.planId !== null ? "Toca un día para ver y editar sus sesiones; desde hoy, también para ajustarlo." : "Toca un día desde hoy para ajustarlo."}
         </p>
-        <ol className="mx-6 mt-4 grid grid-cols-7 gap-1.5" aria-label="Días de la semana" aria-describedby="days-hint">
-          {m.days.map((d) => {
+        <ol className={`mx-6 ${previous ? "" : "mt-4"} grid grid-cols-7 gap-1.5`} aria-label={showPrevious && previous ? "Días de la semana pasada" : "Días de la semana"} aria-describedby="days-hint">
+          {shown.days.map((d) => {
             const cell = `relative flex h-[62px] w-full flex-col items-center justify-center gap-[7px] rounded-[14px] border-[1.5px] transition-colors duration-[400ms] ${
               d.isToday ? "border-ink bg-day-active" : "border-line bg-white"
             }`;
@@ -465,7 +552,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             derivedFromLabel: openDayView.derivedFrom ? weekdayNameEs(openDayView.derivedFrom) : undefined,
             editable: openDayView.editable,
             past: openDayView.date < m.today,
-            sessions: m.sessionsByDay[openDayView.date] ?? [],
+            sessions: openPart.sessionsByDay[openDayView.date] ?? [],
           }}
           preview={Boolean(preview)}
           onClose={closeSheet}
@@ -483,7 +570,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             setOpenDay(null);
             setCardFor({ id, justSaved: false, focus: `[data-day="${day}"]` });
           }}
-          cards={m.cards}
+          cards={openPart.cards}
           onAddSession={
             (m.planId !== null || preview) && m.userSports.length > 0
               ? (date) => {
@@ -499,9 +586,10 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
         <PostSessionSheet
           key={cardFor.id}
           card={openCard}
-          weekText={honestText(m)}
+          weekText={cardFromLastWeek && previous ? previous.summary : honestText(m)}
+          weekHeading={cardFromLastWeek ? "Esa semana" : undefined}
           week={now}
-          next={m.next}
+          next={cardFromLastWeek ? null : m.next}
           justSaved={cardFor.justSaved}
           celebrate={cardFor.celebrate ?? false}
           onClose={closeCard}
@@ -513,16 +601,16 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           session={editingSession}
           addDate={editing.addDate}
           today={m.today}
-          weekStart={m.weekStart}
-          planId={m.planId}
+          weekStart={editingPart.weekStart}
+          planId={editingPart.planId}
           sports={m.userSports}
-          sessionsByDay={m.sessionsByDay}
-          weekTargetDays={m.weekTargetDays}
+          sessionsByDay={editingPart.sessionsByDay}
+          weekTargetDays={editingPart.weekTargetDays}
           preview={Boolean(preview)}
           onClose={closeEditing}
           onLog={(step) => {
             // El plan que ves queda fijo: reintentar sobre uno más nuevo podría agregar la sesión dos veces.
-            setLogStep({ ...step, planId: m.planId, fromDay: editing.fromDay });
+            setLogStep({ ...step, planId: editingPart.planId, fromDay: editing.fromDay });
             setEditing(null);
           }}
         />

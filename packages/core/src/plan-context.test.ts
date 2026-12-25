@@ -136,6 +136,16 @@ describe("buildPlanContextV2 — prevHardDate", () => {
     expect(context.prevHardDate).toBeNull();
   });
 
+  it("planificada exigente pero registrada suave: manda lo que registraste", () => {
+    const prevWeekSessions = [session(PREV_SUN, { intensity: "hard", status: "done", alt: { sportId: "running", durationMin: 30 } })];
+    expect(build({ prevWeekSessions, logs: [log(PREV_SUN, { intensity: "easy" })] }).context.prevHardDate).toBeNull();
+    // También si hiciste el plan B.
+    expect(build({ prevWeekSessions, logs: [log(PREV_SUN, { sportId: "running", intensity: "easy" })] }).context.prevHardDate).toBeNull();
+    // Un registro sin intensidad, o de otra cosa, no dice nada de esa sesión.
+    expect(build({ prevWeekSessions, logs: [log(PREV_SUN)] }).context.prevHardDate).toBe(PREV_SUN);
+    expect(build({ prevWeekSessions, logs: [log(PREV_SUN, { sportId: "tennis", intensity: "easy" })] }).context.prevHardDate).toBe(PREV_SUN);
+  });
+
   it("es null si la sesión del domingo está hecha pero no es exigente", () => {
     const { context } = build({ prevWeekSessions: [session(PREV_SUN, { status: "done", intensity: "easy" })] });
     expect(context.prevHardDate).toBeNull();

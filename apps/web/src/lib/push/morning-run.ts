@@ -1,6 +1,6 @@
 import "server-only";
 // La tarea de la mañana (ADR 0024, 4c): por cada persona con avisos, deja listo el plan de hoy y manda UN aviso.
-import { weekStartOf } from "@coach/core";
+import { addDays, weekStartOf } from "@coach/core";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { todayIn } from "@/lib/plan/dates";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
@@ -63,6 +63,21 @@ export async function runMorning(): Promise<MorningSummary> {
   return summary;
 }
 
+/** Deportes sin marcar de ese día (puede ser de la semana anterior). No es crítico: si falla, no se pregunta. */
+async function unmarkedOn(admin: Admin, userId: string, date: string, sportNames: Map<string, string>): Promise<string[]> {
+  const { data, error } = await admin
+    .from("weekly_plans")
+    .select("planned_sessions(date, sport_id, status)")
+    .eq("user_id", userId)
+    .eq("week_start", weekStartOf(date))
+    .eq("is_current", true)
+    .maybeSingle();
+  if (error) console.error("[morning] sesiones de ayer", error.message);
+  return (data?.planned_sessions ?? [])
+    .filter((s) => s.date === date && s.status === "pending")
+    .map((s) => sportNames.get(s.sport_id as string) ?? (s.sport_id as string));
+}
+
 /** "sent": al menos un dispositivo lo recibió. */
 async function morningFor(admin: Admin, userId: string, sportNames: Map<string, string>): Promise<"sent" | "skipped" | "failed"> {
   const { data: profile, error } = await admin
@@ -100,7 +115,11 @@ async function morningFor(admin: Admin, userId: string, sportNames: Map<string, 
       intensity: s.intensity as MorningSession["intensity"],
     }))
     .sort((a, b) => a.sportName.localeCompare(b.sportName, "es"));
-  const payload = morningMessage(change, { pending, resolvedToday: todays.some((s) => s.status !== "pending") });
+  const payload = morningMessage(change, {
+    pending,
+    resolvedToday: todays.some((s) => s.status !== "pending"),
+    unmarkedYesterday: await unmarkedOn(admin, userId, addDays(today, -1), sportNames),
+  });
   if (!payload) return "skipped";
 
   // Se marca antes de enviar y solo si nadie lo marcó hoy: si la tarea corre dos veces a la vez, avisa una sola.

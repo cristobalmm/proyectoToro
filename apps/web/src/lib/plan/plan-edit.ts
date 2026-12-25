@@ -1,9 +1,10 @@
 import "server-only";
-import type { SessionChanges } from "@coach/core";
+import { addDays, weekStartOf, type SessionChanges } from "@coach/core";
 import { pickLogged } from "@/lib/plan/edit-ui";
 import { planEdit, STALE } from "@/lib/plan/edit-flow";
+import { WEEK_CLOSED } from "@/lib/plan/plan-messages";
 import type { EditRequest } from "@/lib/plan/edit-request";
-import { ensureWeekPlan, loadWeek } from "@/lib/plan/plan-service";
+import { ensureWeekPlan, loadWeek, type Admin } from "@/lib/plan/plan-service";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type { EditWarning } from "@/lib/plan/edit-flow";
@@ -16,7 +17,7 @@ export type EditOutcome =
 const FAILED = "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.";
 
 /**
- * Edita la semana de hoy (ADR 0018). Primero pone el plan al día (calendario cambiado, adaptación diaria): así
+ * Edita la semana de hoy (ADR 0018) o corrige la anterior (ADR 0035): la semana es la del plan que viste. Primero pone el plan al día (calendario cambiado, adaptación diaria): así
  * nunca te pide aceptar advertencias que no vienen de tu edición. La lógica está en edit-flow (pura, con tests);
  * aquí solo se lee y se guarda con edit_week_plan (candado, plan y estados esperados, reglas aceptadas).
  */
@@ -29,7 +30,9 @@ export async function editWeekPlan(
 ): Promise<EditOutcome> {
   await ensureWeekPlan(userId, today);
   const admin = createAdminClient();
-  const w = await loadWeek(admin, userId, today);
+  const weekStart = await openWeekOf(admin, userId, today, expectedPlanId);
+  if (!weekStart) return { status: "error", message: STALE };
+  const w = await loadWeek(admin, userId, today, weekStart);
   const r = planEdit({ ...w, planId: w.plan?.id ?? null }, req, acceptedRules, expectedPlanId);
   if (r.kind === "error") return { status: "error", message: r.message };
   if (r.kind === "confirm") return { status: "needs_confirmation", planId: r.planId, warnings: r.warnings, notices: r.notices };
@@ -48,9 +51,19 @@ export async function editWeekPlan(
   });
   if (error) {
     console.error("[plan-edit] edit_week_plan", error.code, error.message);
-    return { status: "error", message: /plan_changed|unknown session|week closed/.test(error.message ?? "") ? STALE : FAILED };
+    if (/week closed/.test(error.message ?? "")) return { status: "error", message: WEEK_CLOSED };
+    return { status: "error", message: /plan_changed|unknown session/.test(error.message ?? "") ? STALE : FAILED };
   }
   return { status: "saved", notices: r.notices, planId: newPlanId as string };
+}
+
+/** Lunes de la semana de ese plan tuyo, si todavía se puede tocar: la actual o la anterior. */
+async function openWeekOf(admin: Admin, userId: string, today: string, planId: string): Promise<string | null> {
+  const { data, error } = await admin.from("weekly_plans").select("week_start").eq("id", planId).eq("user_id", userId).maybeSingle();
+  if (error) throw error;
+  const monday = weekStartOf(today);
+  const weekStart = data?.week_start as string | undefined;
+  return weekStart === monday || weekStart === addDays(monday, -7) ? weekStart : null;
 }
 
 type DoneSession = { date: string; sportId: string; durationMin: number; intensity: string };

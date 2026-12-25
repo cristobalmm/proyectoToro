@@ -47,7 +47,8 @@ import {
 import { themeFor, type SportTheme } from "@/lib/sport-theme";
 import { weekdayNameEs } from "./dates";
 
-export type DayStatus = "done" | "missed" | "planned" | "rest";
+/** `unmarked`: ese día ya pasó y no dijiste si hiciste la sesión. No es una falta (ADR 0035). */
+export type DayStatus = "done" | "missed" | "unmarked" | "planned" | "rest";
 export type DayView = {
   date: string;
   letter: string;
@@ -140,6 +141,15 @@ export type TodayModel = {
   /** Hoy es domingo: la semana termina hoy (los textos pueden hablar en pasado). */
   isLastDay: boolean;
   next: { when: string; title: string } | null;
+  /** null: no había plan esa semana (o no se pudo leer). */
+  previousWeek: PreviousWeek | null;
+};
+/** Lo que las hojas de un día o una sesión necesitan de su semana. */
+export type WeekPart = Pick<TodayModel, "planId" | "weekStart" | "days" | "sessionsByDay" | "weekTargetDays" | "cards">;
+/** La semana anterior: ya terminó, pero todavía se puede registrar o corregir (ADR 0035). */
+export type PreviousWeek = WeekPart & {
+  /** "La semana pasada quedó en 3 de 4 días." */
+  summary: string;
 };
 export type PlanSessionRow = PlannedSession & { id: string };
 
@@ -189,6 +199,7 @@ export function buildTodayModel(input: {
   weightKg?: number | null;
   /** Tus trekkings con nombre, para comparar el mismo cerro y sugerir nombres. */
   routeLogs?: SessionLog[];
+  previousWeek?: PreviousWeek | null;
 }): TodayModel {
   const { weekStart, today, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -199,7 +210,8 @@ export function buildTodayModel(input: {
     const daySessions = sessions.filter((s) => s.date === date);
     let status: DayStatus = "rest";
     if (daySessions.some((s) => s.status === "done")) status = "done";
-    else if (daySessions.some((s) => s.status === "skipped" || (s.status === "pending" && s.date < today))) status = "missed";
+    else if (daySessions.some((s) => s.status === "pending" && s.date < today)) status = "unmarked";
+    else if (daySessions.some((s) => s.status === "skipped")) status = "missed";
     else if (daySessions.some((s) => s.status === "pending")) status = "planned";
     return { date, letter: LETTERS[i]!, status, isToday: date === today, editable: date >= today, adjustment: adjustments[date], derivedFrom: input.derivedFrom?.[date] };
   });
@@ -358,6 +370,7 @@ export function buildTodayModel(input: {
     firstWeek,
     consistency,
     isLastDay,
+    previousWeek: input.previousWeek ?? null,
   };
 }
 

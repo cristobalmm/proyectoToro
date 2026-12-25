@@ -2,13 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { RULES } from "@coach/core";
+import { RULES, weekStartOf } from "@coach/core";
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn } from "@/lib/plan/dates";
 import { parseEditRequest } from "@/lib/plan/edit-request";
 import { doneSportOf } from "@/lib/plan/log-input";
 import { readLogForm, writeLog, type CompleteState } from "@/lib/plan/log-write";
 import { editWeekPlan, findDoneSession, otherTapLogs, STALE, type EditOutcome } from "@/lib/plan/plan-edit";
+import { afterLateLog } from "@/lib/plan/plan-service";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -38,8 +39,15 @@ export async function editPlan(raw: unknown, expectedPlanId: unknown, acceptedRu
   const { data: profile, error: profileError } = await supabase.from("profiles").select("timezone").eq("id", user.id).single();
   if (profileError || !profile) return { status: "error", message: "No se pudo guardar. Inténtalo de nuevo." };
 
+  // Una pantalla abierta desde ayer: "Agregar sesión" para un día que ya pasó no dice que la hiciste. No se registra sola.
+  const today = todayIn(profile.timezone);
+  if (req.value.kind === "add" && !req.value.done && req.value.session.date < today) {
+    revalidatePath("/");
+    return { status: "error", message: STALE };
+  }
+
   try {
-    const outcome = await editWeekPlan(user.id, todayIn(profile.timezone), req.value, accepted, planId);
+    const outcome = await editWeekPlan(user.id, today, req.value, accepted, planId);
     // También si el plan cambió: así Hoy muestra el plan nuevo (con sus sesiones) y no reintentas sobre el viejo.
     if (outcome.status === "saved" || (outcome.status === "error" && outcome.message === STALE)) revalidatePath("/");
     return outcome;
@@ -97,12 +105,13 @@ export async function logEditedSession(formData: FormData, raw: unknown, expecte
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
+  const { data: profile } = await supabase.from("profiles").select("timezone").eq("id", user.id).single();
+  if (!profile) return { formError: "No se pudo guardar. Inténtalo de nuevo.", at };
+  const today = todayIn(profile.timezone);
   if (req.kind === "add") {
     // Lo pasado se agrega como hecho; lo de hoy, solo si dices que ya la hiciste (ADR 0018 §1).
-    const { data: profile } = await supabase.from("profiles").select("timezone").eq("id", user.id).single();
-    if (!profile) return { formError: "No se pudo guardar. Inténtalo de nuevo.", at };
-    const today = todayIn(profile.timezone);
     if (req.session.date > today || (req.session.date === today && !req.done)) return invalid;
+    req = { ...req, done: true };
   }
   let others: string[];
   try {
@@ -129,8 +138,11 @@ export async function logEditedSession(formData: FormData, raw: unknown, expecte
             intensity: req.changes.intensity ?? before!.intensity,
           };
     const sessionId = await findDoneSession(user.id, outcome.planId, target, others);
-    if (!sessionId || (await writeLog(supabase, { sessionId, sportId: planSport }, form.value))) return partial;
+    const failed = !sessionId || (await writeLog(supabase, { sessionId, sportId: planSport }, form.value)) !== null;
+    // Después del registro, que trae la intensidad real: es la que cuenta para el lunes (ADR 0035).
+    if (target.date < weekStartOf(today)) await afterLateLog(user.id, today);
     revalidatePath("/");
+    if (failed) return partial;
     return { ok: true, sessionId, notices: outcome.notices, at };
   } catch (e) {
     console.error("[plan-edit] registro", e);
