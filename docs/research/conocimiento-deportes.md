@@ -293,6 +293,77 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 
 ---
 
+## 8. Músculos por deporte, qué hacer en cada sesión y cierre de semana (ADR 0039)
+
+> Fuentes consultadas el 25 de diciembre de 2026. Pendiente de revisión del dueño. Amplía §2 y §6.2.
+
+### 8.1 Core (tronco): lo que se puede y no se puede decir
+- **Natación:** el core trabaja sobre todo para **estabilizar**. En 15 nadadores a velocidad máxima, el recto abdominal
+  promedió ~8% de su máximo (el deltoides, ~28%). [F51] En otro estudio con 15 nadadores, oblicuos y recto abdominal
+  subieron al nadar más rápido, y el autor concluye que su papel es más de estabilidad y postura que de giro. [F50]
+  La app dice "apoyo", no "trabajaste el core".
+- **Tenis:** en el saque, los oblicuos y el recto abdominal sí se activan fuerte (el recto abdominal llegó a ~40% o más
+  de su máximo; el oblicuo interno izquierdo, en diestros, fue el más activo). [F52]
+- **Trote:** correr activó los erectores lumbares más que un ejercicio de extensión de espalda, pero los oblicuos menos
+  que un abdominal. [F54] Cuenta como apoyo.
+- **Fútbol y trekking:** no encontré una medición del core que permita afirmarlo: la app no lo nombra.
+
+### 8.2 Grupo principal y de apoyo por deporte
+"Principal" = lo que los estudios miden como motor del gesto. "Apoyo" = participa, con menos evidencia o menos carga.
+
+| Deporte | Principal | Apoyo | Cardio | Base |
+|---|---|---|---|---|
+| Natación | espalda, pecho, hombros, brazos | core, cuádriceps, isquiotibiales, pantorrillas | sí | F3, F4, F50, F51 |
+| Tenis | hombros, core, cuádriceps, pantorrillas | brazos (antebrazo), isquiotibiales | sí | F6–F9, F52, F53 |
+| Fútbol | cuádriceps, isquiotibiales, glúteos, pantorrillas | — | sí | F34, F35, F75 |
+| Trekking | cuádriceps, glúteos, pantorrillas | — | sí | F36, F37, F56 |
+| Trote | cuádriceps, isquiotibiales, glúteos, pantorrillas | core | sí | F38, F54 |
+| Gimnasio | según los ejercicios anotados | según los ejercicios | no | 8.3 |
+| Peso corporal | no se sabe (no se registran los ejercicios) | — | no | — |
+
+Es una **clasificación nuestra** hecha a partir de esos estudios (no viene así en ninguno) y describe el deporte, no mide
+tu sesión. En el saque del tenis, después de 3 horas de partido, bajó la actividad de cuádriceps y pantorrillas. [F53]
+
+### 8.3 Ejercicios que antes no tenían fuente
+- **Press militar y elevaciones laterales:** deltoides anterior y medio. [F58] **Dominadas:** dorsal ancho (~80% del
+  máximo) y bíceps (~44%). [F59] **Extensión de tríceps y fondos:** tríceps. [F60] **Curl:** bíceps y braquiorradial. [F61]
+  **Prensa:** vasto medial y lateral, y recto femoral. [F62] **Zancadas:** glúteo mayor (~66%). [F63]
+  **Abdominales:** recto abdominal, con activación baja (<20%). [F64]
+- Para hacer en casa: **flexiones**, pectoral mayor y tríceps [F65]; **plancha**, recto abdominal y oblicuos [F64];
+  **subidas a un escalón**, glúteo mayor. [F63]
+
+### 8.4 Recuperación por zona
+- 72 h después de un partido de **fútbol** la fuerza de isquiotibiales seguía más baja y había dolor muscular. [F55]
+- Tras 40 min de **caminata en bajada** con mochila, jóvenes no entrenados perdieron ~19% de fuerza de cuádriceps a las
+  24 h y no la recuperaron a las 72 h; con una bajada corta una semana antes, la pérdida fue la mitad. [F56]
+- Para **fuerza**, ≥48 h antes de repetir el mismo grupo. [F21]
+- **Límite honesto:** el partido es de futbolistas y la bajada, muy exigente (−28%). La app usa esto como criterio práctico
+  para no proponer fuerza en lo que cargaste el día anterior, no como un reloj de recuperación.
+
+### 8.5 Partes de una sesión
+- **Calentar:** mejoró el rendimiento en el 79% de los criterios de 32 estudios. [F66] En la práctica, 5–10 min suaves. [F68]
+- **Volver a la calma:** unos 5 min suaves. [F68] **No** está demostrado que evite el dolor muscular ni las lesiones, ni
+  que mejore tu próximo día [F67]: la app no lo promete.
+- **Intensidad por conversación:** moderada es justo bajo el punto en que cuesta conversar; vigorosa, sobre él. [F73]
+- **Natación:** calentamiento, técnica, serie principal (1/3 a 2/3 de la sesión) y vuelta a la calma. [F71]
+- **Trote exigente, 10-20-30:** bloques de 5 min (30 s suave, 20 s medio, 10 s rápido, repetido) con 2 min de pausa, 3–4
+  bloques. En 7 semanas, 18 corredores ya entrenados mejoraron 48 s en 5 km con la mitad de kilómetros. [F72]
+- **Fútbol, FIFA 11+:** trote, fuerza y equilibrio, y carreras (~20 min): ~30% menos lesiones en 6 ensayos (con mucha
+  diferencia entre ellos), usado al menos 2 veces por semana. [F69] La app propone una versión corta, sin prometer ese efecto.
+- **Tenis:** un calentamiento dinámico dio saques y carreras más rápidos que estirar quieto, en 12 juveniles de élite. [F70]
+- **Trekking:** partir lento 5–10 min, ritmo en que puedas conversar y bajar el ritmo al final. [F74]
+- **Fuerza:** 2–3 series por ejercicio, todos los grupos grandes al menos 2 veces por semana; no hace falta llegar al
+  fallo. [F57] 8–12 repeticiones sirven para la mayoría de los adultos. [F21]
+- **Criterio práctico (sin estudio):** cuántas repeticiones caben en tus minutos, el reparto de la clase de tenis y qué
+  ejercicios se eligen (los de los grupos que menos trabajaste en 7 días).
+
+### 8.6 Lo que el cierre de semana no dirá
+- Que un músculo "creció", que "recuperaste" algo ni cuánto trabajó: solo qué grupos carga lo que registraste.
+- Qué músculos fueron si no anotaste ejercicios. En ese caso tampoco dice qué grupos te faltaron.
+- "Buena semana" si no cumpliste tu meta de días. Reconoce lo que hiciste y dice cuánto faltó.
+
+---
+
 ## Fuentes
 
 - **[F1]** Bull FC et al. *World Health Organization 2020 guidelines on physical activity and sedentary behaviour.* Br J Sports Med 2020;54:1451–1462. https://pmc.ncbi.nlm.nih.gov/articles/PMC7719906/
@@ -344,3 +415,29 @@ minutos, si los registras. **Lo que no dirá**: diagnósticos, "peso ideal" ni p
 - **[F47]** Sylvester BD et al. *Variety support and exercise adherence behavior: experimental and mediating effects.* J Behav Med 2016;39(2):214–224. https://doi.org/10.1007/s10865-015-9688-4
 - **[F48]** *The impact of physical activity variety on physical activity participation* (estudio exploratorio). PLoS One 2025;20(5):e0323195. https://pmc.ncbi.nlm.nih.gov/articles/PMC12112371/
 - **[F49]** *An exploratory retrospective study on injury occurrence in triathletes and marathon runners* (revisa la evidencia limitada sobre entrenamiento cruzado y lesiones). Int J Sports Phys Ther 2025. https://ijspt.scholasticahq.com/article/144831
+- **[F50]** Andersen JT. *Movement Characteristics of Front Crawl Swimming at Sprint Pace and Middle-Distance Pace: Establishing Demands on the Torso Muscles* (tesis doctoral). University of Sydney, 2019. https://ses.library.usyd.edu.au/handle/2123/20906
+- **[F51]** Martens J et al. *Intra-Individual Variability of Surface Electromyography in Front Crawl Swimming.* PLoS One 2015. https://pmc.ncbi.nlm.nih.gov/articles/PMC4682934
+- **[F52]** Chow JW, Park SA, Tillman MD. *Lower trunk kinematics and muscle activity during different types of tennis serves.* 2009;1:24. https://pmc.ncbi.nlm.nih.gov/articles/PMC2770553
+- **[F53]** Hansen C et al. *How does prolonged tennis playing affect lower limb muscles' activity during first and second tennis serves?* 2024. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11451554/
+- **[F54]** *Trunk muscle activation during moderate- and high-intensity running* (resumen). https://pubmed.ncbi.nlm.nih.gov/20029508/
+- **[F55]** *Acute and Residual Soccer Match-Related Fatigue: A Systematic Review and Meta-analysis.* Sports Med 2018;48(3):539–583. https://pubmed.ncbi.nlm.nih.gov/29098658/
+- **[F56]** Maeo S et al. *Prevention of downhill walking-induced muscle damage by non-damaging downhill walking.* PLoS One 2017;12(3):e0173909. https://pmc.ncbi.nlm.nih.gov/articles/PMC5348007
+- **[F57]** Currier BS et al. *ACSM Position Stand: Resistance Training Prescription for Muscle Function, Hypertrophy, and Physical Performance in Healthy Adults.* Med Sci Sports Exerc 2026;58(4):851–872. https://pmc.ncbi.nlm.nih.gov/articles/PMC12965823
+- **[F58]** Campos YAC et al. *Different Shoulder Exercises Affect the Activation of Deltoid Portions in Resistance-Trained Individuals.* J Hum Kinet 2020;75:5–14. https://pmc.ncbi.nlm.nih.gov/articles/PMC7706677
+- **[F59]** Snarr RL et al. *Electromyographical Comparison of a Traditional, Suspension Device, and Towel Pull-Up.* J Hum Kinet 2017;58:5–13. https://pmc.ncbi.nlm.nih.gov/articles/PMC5548150
+- **[F60]** Boehler B et al. Estudio de ejercicios de tríceps financiado por ACE (15 mujeres). https://acefitness.org/certifiednewsarticle/1562/ace-sponsored-research-best-triceps-exercises/
+- **[F61]** Marcolin G et al. *Differences in electromyographic activity of biceps brachii and brachioradialis while performing three variants of curl.* PeerJ 2018;6:e5165. https://pmc.ncbi.nlm.nih.gov/articles/PMC6047503
+- **[F62]** Martín-Fuentes I et al. *Evaluation of the Lower Limb Muscles' Electromyographic Activity during the Leg Press Exercise and Its Variants: A Systematic Review.* IJERPH 2020;17(13):4626. https://pmc.ncbi.nlm.nih.gov/articles/PMC7369968
+- **[F63]** Krause Neto W et al. *Gluteus Maximus Activation during Common Strength and Hypertrophy Exercises: A Systematic Review.* J Sports Sci Med 2020;19:195–203. https://jssm.org/19-1-195.p_d_f
+- **[F64]** Oliva-Lozano JM, Muyor JM. *Core Muscle Activity during Physical Fitness Exercises: A Systematic Review.* IJERPH 2020;17(12):4306. https://pmc.ncbi.nlm.nih.gov/articles/PMC7345922
+- **[F65]** Kowalski KL et al. *Shoulder electromyography activity during push-up variations: a scoping review.* Shoulder Elbow 2021;14(3):326–340. https://pmc.ncbi.nlm.nih.gov/articles/PMC9121296
+- **[F66]** Fradkin AJ, Zazryn TR, Smoliga JM. *Effects of warming-up on physical performance: a systematic review with meta-analysis.* J Strength Cond Res 2010;24(1):140–148. https://search.pedro.org.au/search-results/record-detail/24982
+- **[F67]** Van Hooren B, Peake JM. *Do We Need a Cool-Down After Exercise?* Sports Med 2018;48(7):1575–1595. https://pmc.ncbi.nlm.nih.gov/articles/PMC5999142
+- **[F68]** Mayo Clinic. *Aerobic exercise: How to warm up and cool down.* https://www.mayoclinic.org/healthy-lifestyle/fitness/in-depth/exercise/art-20045517
+- **[F69]** Sadigursky D et al. *The FIFA 11+ injury prevention program for soccer players: a systematic review.* BMC Sports Sci Med Rehabil 2017;9:18. https://pmc.ncbi.nlm.nih.gov/articles/PMC5704377
+- **[F70]** Ayala F et al. *Acute and Time-Course Effects of Traditional and Dynamic Warm-Up Routines in Young Elite Junior Tennis Players.* PLoS One 2016;11(4):e0152790. https://pmc.ncbi.nlm.nih.gov/articles/PMC4829215
+- **[F71]** U.S. Masters Swimming (Heggy T). *How to Write a Swimming Workout*, 2023. https://www.usms.org/fitness-and-training/articles-and-videos/articles/how-to-write-a-swimming-workout
+- **[F72]** Gunnarsson TP, Bangsbo J. *The 10-20-30 training concept improves performance and health profile in moderately trained runners.* J Appl Physiol 2012;113(1):16–24. https://pubmed.ncbi.nlm.nih.gov/22556401/
+- **[F73]** MacIntosh BR et al. *What Is Moderate to Vigorous Exercise Intensity?* Front Physiol 2021;12:682233. https://pmc.ncbi.nlm.nih.gov/articles/PMC8493117/
+- **[F74]** California State Parks. Consejos para caminar en senderos. https://parks.ca.gov/?page_id=24050
+- **[F75]** *Acute arm and leg muscle glycogen and metabolite responses to small-sided football games in healthy young men.* https://research.regionh.dk/en/publications/acute-arm-and-leg-muscle-glycogen-and-metabolite-responses-to-sma/

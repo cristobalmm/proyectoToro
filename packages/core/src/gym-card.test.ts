@@ -45,8 +45,8 @@ describe("gymSessionFact — caso normal", () => {
       previous: { date: "2026-12-03", volume: 4020, sessions: 1 },
       newBests: [{ exercise: "Press de banca", kg: 60, previousKg: 55 }],
       firstWithWeight: [],
-      // Curl de bíceps no tiene fuente: no aparece.
-      worked: [worked("Press de banca"), worked("Sentadilla")],
+      // Curl de bíceps también tiene fuente desde el ADR 0039 (F61).
+      worked: [worked("Press de banca"), worked("Sentadilla"), worked("Curl de bíceps")],
     };
     expect(gymSessionFact(current, history)).toEqual(expected);
   });
@@ -189,7 +189,7 @@ describe("gymSessionFact — peso corporal", () => {
       previous: null,
       newBests: [],
       firstWithWeight: [],
-      worked: [worked("Sentadilla")],
+      worked: [worked("Sentadilla"), worked("Dominadas"), worked("Fondos")],
     });
   });
 
@@ -299,7 +299,7 @@ describe("gymSessionFact — sin historial e historial cortado", () => {
       previous: null,
       newBests: [],
       firstWithWeight: ["Press de banca", "Sentadilla"],
-      worked: [worked("Press de banca"), worked("Sentadilla")],
+      worked: [worked("Press de banca"), worked("Sentadilla"), worked("Dominadas")],
     });
   });
 
@@ -328,13 +328,13 @@ describe("gymSessionFact — músculos (solo ejercicios con fuente)", () => {
   it("lista los ejercicios con fuente sin repetir, en orden de aparición y con el nombre del catálogo", () => {
     const current = session("now", TODAY, [
       row("hip THRUST", 60),
-      row("Curl de bíceps", 10), // sin fuente
+      row("Curl de bíceps", 10),
       row("Remo con mancuerna", 20), // fuera del catálogo
       row("jalon al pecho", 45),
       row("Hip thrust", 70),
       row("Peso muerto", null, 3, 5), // con peso corporal igual dice qué trabaja
     ]);
-    expect(gymSessionFact(current, []).worked).toEqual([worked("Hip thrust"), worked("Jalón al pecho"), worked("Peso muerto")]);
+    expect(gymSessionFact(current, []).worked).toEqual([worked("Hip thrust"), worked("Curl de bíceps"), worked("Jalón al pecho"), worked("Peso muerto")]);
   });
 
   it("sin filas: sin músculos, volumen 0 y nada que afirmar", () => {

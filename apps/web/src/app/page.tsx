@@ -36,7 +36,7 @@ import { showsPlanNote } from "@/lib/plan/edit-flow";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
-import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
+import { PREVIEW_DEMOS, previewModel, previewRecapModel } from "@/lib/plan/preview";
 import { nextPieceView } from "@/lib/bull-text";
 import { ACHIEVEMENT_COLUMNS, achievementsOfRows, logAchievementsOf, type LogRow } from "@/lib/plan/achievements-input";
 import { gymWeekBySession } from "@/lib/plan/gym-input";
@@ -51,7 +51,7 @@ import { createClient } from "@/lib/supabase/server";
 const SESSION_COLUMNS =
   "planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)" as const;
 
-type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string }> };
+type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string; cierre?: string }> };
 
 /**
  * Pantalla Hoy (fase 1c): tu plan real de la semana y check-in.
@@ -59,8 +59,9 @@ type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?
  */
 export default async function Home({ searchParams }: Props) {
   if (!isSupabaseConfigured()) {
-    const { demo, peso, progresion } = await searchParams;
-    const { model, today } = previewModel(PREVIEW_DEMOS.find((x) => x === demo) ?? "swimming");
+    const { demo, peso, progresion, cierre } = await searchParams;
+    const { model, today } = cierre ? previewRecapModel() : previewModel(PREVIEW_DEMOS.find((x) => x === demo) ?? "swimming");
+    // `?cierre=1` muestra el cierre de semana;
     // `?peso=1` muestra la tarjeta de pesaje; `?progresion=minutes|days|down`, la de progresión (ADR 0021, P4b).
     const demoSuggestion: ProgressionSuggestion | null =
       progresion === "minutes"
@@ -378,8 +379,15 @@ export default async function Home({ searchParams }: Props) {
     routeName: l.route_name ?? undefined,
     source: l.source,
   }));
+  // Si esta semana aceptaste subir o bajar días, la semana pasada se cierra con la meta que tenía (ADR 0039).
+  const lastStep = parseLastProgression(progressionRes.data?.last_progression);
+  const lastWeekTarget =
+    lastStep?.change === "days" && lastStep.at >= weekStart
+      ? (weekTargetsOf(lastStep.from, startedOn, weekAdjusts)[prevStart] ?? lastStep.from)
+      : undefined;
   const shared = {
     today, sportNames, loggedBySession, gymNames, gymHistory, gymHistoryComplete, logAchievements, history, weekTargets, startedOn, routeLogs,
+    gymHistoryFailed: Boolean(gymRes.error) && gymWeek.state !== "off",
     gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
     weightKg: weightRes.error ? null : Number(weightRes.data?.weight_kg) || null,
@@ -387,11 +395,15 @@ export default async function Home({ searchParams }: Props) {
   const model = buildTodayModel({
     ...shared,
     weekStart, sessions, logs, adjustments: byDay, derivedFrom, todayOutsidePlan,
+    lastWeekTarget,
     nextPiece: nextPieceView(earned, achievementsReady),
     planId: (planRes.data?.id as string | undefined) ?? null,
     userSports: (userSportsRes.data ?? []).map((u) => u.sport_id as string),
+    previousWeekFailed: Boolean(prevPlanRes.error),
     previousWeek: buildPreviousWeek({
       ...shared,
+      // La misma meta que usa el cierre: las dos frases no pueden decir números distintos.
+      weekTargets: lastWeekTarget === undefined ? weekTargets : { ...weekTargets, [prevStart]: lastWeekTarget },
       weekStart: prevStart,
       sessions: toSessionRows(prevPlanRes.data?.planned_sessions),
       logs: [],
@@ -423,7 +435,7 @@ export default async function Home({ searchParams }: Props) {
         focusSportId: (progressionRes.data?.focus_sport_id as string | null) ?? null,
         typicalBySport,
         recentMaxMin: recentMaxBySport(history, addDays(today, 1)),
-        last: parseLastProgression(progressionRes.data?.last_progression),
+        last: lastStep,
       });
   // Con la semana ya fuera de alcance no se ofrece subir los días de la meta: contradice la frase de la semana.
   const raisesDays = suggestion?.direction === "up" && suggestion.change === "days";

@@ -46,4 +46,19 @@ describe("la semana anterior en Inicio (ADR 0035)", () => {
     const wednesday = buildTodayModel({ ...base, today: "2026-12-23", weekStart: today, sessions: [S("d", today), S("e", "2026-12-23")], planId: "p1", previousWeek });
     expect(unmarkedOf(wednesday).map((s) => s.id)).toEqual(["d", "c"]);
   });
+
+  it("el cierre del lunes avisa que queda algo sin marcar, y deja de hacerlo al responder (ADR 0039)", () => {
+    expect(model.recap!.title).toBe("Llevas 1 de 3 días");
+    expect(model.recap!.lead).toContain("Queda 1 sesión sin marcar");
+    const sessions = prevSessions.map((s) => (s.id === "c" ? { ...s, status: "skipped" as const } : s));
+    const answered = buildPreviousWeek({ ...base, weekStart: "2026-12-14", sessions, planId: "p0" })!;
+    const closed = buildTodayModel({ ...base, weekStart: today, sessions: [S("d", today)], planId: "p1", previousWeek: answered });
+    expect(closed.recap!.title).toBe("Entrenaste 1 de 3 días");
+  });
+
+  it("si no se pudo leer la semana pasada, el lunes no hay cierre", () => {
+    const input = { ...base, weekStart: today, sessions: [S("d", today)], planId: "p1", previousWeek: null };
+    expect(buildTodayModel({ ...input, previousWeekFailed: true }).recap).toBeNull();
+    expect(buildTodayModel(input).recap).not.toBeNull();
+  });
 });

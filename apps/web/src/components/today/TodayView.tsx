@@ -21,6 +21,7 @@ import { LogSheet } from "./LogSheet";
 import { PostSessionSheet } from "./PostSessionSheet";
 import { SessionDetailSheet } from "./SessionDetailSheet";
 import { SessionSheet } from "./SessionSheet";
+import { WeekRecapCard } from "./WeekRecapCard";
 import { canRelocateToday, consistencyNow, honestText, type DayStatus, type SessionView, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
 import { unmarkedOf, weekPartOf } from "@/lib/plan/previous-week";
@@ -279,7 +280,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
               {s.planBLine && <p className="mt-0.5 text-sm font-semibold text-card-sub">{s.planBLine}</p>}
               <p className="mt-1 text-sm text-card-text">{sessionStatusText(s)}</p>
               <p id={`detail-hint-${s.id}`} className="mb-3.5 mt-1 text-sm font-semibold text-card-sub">
-                Ver detalle y por qué <span aria-hidden="true">›</span>
+                {s.guide ? "Ver qué hacer y por qué" : "Ver detalle y por qué"} <span aria-hidden="true">›</span>
               </p>
               {s.status === "pending" ? (
                 <div className="relative z-10 flex gap-2.5">
@@ -392,6 +393,9 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             )}
           </section>
         )}
+
+        {/* Después de "¿La hiciste?": tu respuesta puede cambiar el cierre. */}
+        {m.recap && <WeekRecapCard recap={m.recap} />}
 
         {previous && (
           <div className="mx-6 mt-3 flex min-h-11 items-center justify-between gap-3 text-[14px]">
