@@ -49,6 +49,29 @@ const ROUTES: SessionLog[] = [
   { date: "2026-10-18", sportId: "hiking", durationMin: 300, distanceM: 14000, elevationGainM: 1700, routeName: "La Campana", source: "tap" },
 ];
 
+/** Domingo con la semana cumplida (`?cierre=1`): el cierre de semana (ADR 0039). */
+export function previewRecapModel(): { model: TodayModel; today: string } {
+  const today = "2026-12-06";
+  const week = [log("2026-11-30", "gym", 50), log("2026-12-02", "hiking", 120), log(today, "swimming", 45, 1500)];
+  const bench = [{ exercise: "Press de banca", sets: 3, reps: 10, kg: 40 }, { exercise: "Remo sentado", sets: 3, reps: 10, kg: 35 }];
+  return {
+    today,
+    model: buildTodayModel({
+      weekStart: WEEK,
+      today,
+      sportNames: NAMES,
+      sessions: week.map((l, i) => row(`r${i}`, l.date, l.sportId, l.durationMin, "done")),
+      logs: week,
+      history: [...HISTORY, ...week],
+      gymHistory: [{ logId: "r0", sessionId: "r0", date: "2026-11-30", rows: bench }],
+      loggedBySession: { r0: { durationMin: 50, exercises: bench } },
+      targetDays: 3,
+      planId: "preview",
+      userSports: ["swimming", "hiking", "gym"],
+    }),
+  };
+}
+
 export function previewModel(demo: PreviewDemo): { model: TodayModel; today: string } {
   const swimming = {
     sessions: [

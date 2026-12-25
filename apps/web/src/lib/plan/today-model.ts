@@ -6,6 +6,8 @@ import { cardAchievementsView } from "../achievements-text";
 import { stepLines, type NextPiece } from "../bull-text";
 import { gymCardView } from "./gym-card-text";
 import { cardView, type CardView } from "./post-session-text";
+import { guideView, type GuideView } from "./guide-text";
+import { recapView, type RecapView } from "./recap-text";
 import {
   cleanRouteName,
   routeKey,
@@ -43,6 +45,13 @@ import {
   weekConsistency,
   weekEffort,
   weekStep,
+  exerciseId,
+  muscleHistory,
+  recapWeekStart,
+  sessionGuide,
+  guidableGroups,
+  weekRecap,
+  type GymExerciseId,
 } from "@coach/core";
 import { themeFor, type SportTheme } from "@/lib/sport-theme";
 import { weekdayNameEs } from "./dates";
@@ -97,6 +106,8 @@ export type SessionView = {
   logged?: LoggedDetails;
   intensity: PlannedSession["intensity"];
   status: PlannedSession["status"];
+  /** Qué hacer (ADR 0039): solo en las pendientes de hoy, porque depende de lo que trabajaste estos días. */
+  guide?: GuideView;
 };
 export type TodayModel = {
   /** Plan vigente que se dibujó: toda edición va atada a él (ADR 0018). */
@@ -140,6 +151,8 @@ export type TodayModel = {
   /** Hoy es domingo: la semana termina hoy (los textos pueden hablar en pasado). */
   isLastDay: boolean;
   next: { when: string; title: string } | null;
+  /** Cierre de la semana (ADR 0039): domingo, o lunes y martes sobre la anterior. null si no toca o no hay registros. */
+  recap: RecapView | null;
 };
 export type PlanSessionRow = PlannedSession & { id: string };
 
@@ -169,12 +182,16 @@ export function buildTodayModel(input: {
   nextPiece?: NextPiece | null;
   /** false si el historial se cortó: la tarjeta no afirma récords. */
   gymHistoryComplete?: boolean;
+  /** No se pudieron leer los ejercicios: no se afirma nada sobre los músculos de la semana. */
+  gymHistoryFailed?: boolean;
   /** false si falta la migración 0021: la hoja no muestra el formulario de ejercicios. */
   gymEnabled?: boolean;
   /** Historial de registros (hasta ~1 año) para la racha y las comparaciones. Sin él se usan los de la semana. */
   history?: SessionLog[];
   /** Días meta por semana (constancia). */
   targetDays?: number;
+  /** Meta que regía la semana pasada, si la cambiaste después (progresión aceptada). Solo para su cierre. */
+  lastWeekTarget?: number;
   /** Hoy hay un registro válido fuera de las sesiones planificadas de hoy. */
   todayOutsidePlan?: boolean;
   /** Plan vigente (para editar). */
@@ -238,7 +255,36 @@ export function buildTodayModel(input: {
   });
   // "moved" es un estado heredado de v1: no se muestra ni se edita.
   const visible = sessions.filter((s) => s.status === "pending" || s.status === "done" || s.status === "skipped");
-  const todaySessions = visible.filter((s) => s.date === today).map(view);
+  // Qué hacer hoy: depende de lo trabajado en los 7 días anteriores (y hoy, si ya registraste algo).
+  const gymHistory = input.gymHistory ?? [];
+  const muscles = muscleHistory(input.history ?? logs, gymHistory, addDays(today, -7), today);
+  const lastKg: Partial<Record<GymExerciseId, number>> = {};
+  const known = new Set<GymExerciseId>();
+  for (const g of [...gymHistory].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    const best = new Map<GymExerciseId, number>();
+    for (const r of g.rows) {
+      const id = exerciseId(r.exercise);
+      if (!id) continue;
+      known.add(id);
+      if (r.kg) best.set(id, Math.max(best.get(id) ?? 0, r.kg));
+    }
+    best.forEach((kg, id) => (lastKg[id] = kg));
+  }
+  const swimPace = swimPerformance(input.history ?? logs, weekStart, today)?.recentSecPer100m ?? null;
+  const withGuide = (s: SessionView): SessionView => {
+    if (s.status !== "pending") return s;
+    const g = sessionGuide({
+      sportId: s.sportId,
+      date: today,
+      durationMin: s.durationMin,
+      intensity: s.intensity,
+      swimSecPer100m: swimPace,
+      lastMain: muscles.lastMain,
+      knownExercises: [...known],
+    });
+    return g ? { ...s, guide: guideView(g, s.sportId, { lastKg, historyFailed: input.gymHistoryFailed === true }) } : s;
+  };
+  const todaySessions = visible.filter((s) => s.date === today).map(view).map(withGuide);
   const sessionsByDay = Object.fromEntries(datesOfWeek(weekStart).map((d) => [d, visible.filter((s) => s.date === d).map(view)]));
 
   const nextSession = sessions.find((s) => s.status === "pending" && s.date > today);
@@ -335,6 +381,17 @@ export function buildTodayModel(input: {
   const firstWeek = firstTarget !== targetDays && weekTargetDays === firstTarget ? { from: targetDays, to: firstTarget } : null;
   const isLastDay = today === addDays(weekStart, 6);
 
+  const recapStart = input.gymHistoryFailed ? null : recapWeekStart(today, todaySessions.some((s) => s.status === "pending"));
+  const recapData = recapStart
+    ? weekRecap({ weekStart: recapStart, today, logs: history, gym: gymHistory, targetDays: input.lastWeekTarget !== undefined && recapStart !== weekStart ? input.lastWeekTarget : (weekTargets?.[recapStart] ?? targetDays) })
+    : null;
+  const recap = recapData
+    ? recapView(recapData, name, {
+        closed: recapStart !== weekStart,
+        guidable: guidableGroups(input.userSports ?? []),
+      })
+    : null;
+
   return {
     planId: input.planId ?? null,
     weekStart,
@@ -358,6 +415,7 @@ export function buildTodayModel(input: {
     firstWeek,
     consistency,
     isLastDay,
+    recap,
   };
 }
 

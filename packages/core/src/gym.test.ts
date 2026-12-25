@@ -87,28 +87,18 @@ describe("GYM_EXERCISES (catálogo común)", () => {
   });
 
   it.each([
-    "Press militar",
-    "Curl de bíceps",
-    "Extensión de tríceps",
-    "Prensa de piernas",
-    "Zancadas",
-    "Dominadas",
-    "Fondos",
-    "Elevaciones laterales",
-    "Abdominales",
-  ])("«%s» está en la lista pero no muestra músculos (no tiene fuente)", (name) => {
-    const e = byName(name);
-    expect(e).toBeDefined();
-    expect(e!.worked).toBeUndefined();
-  });
-
-  it("solo 6 ejercicios tienen músculos, y todos con fuente F39–F43", () => {
-    const withWorked = GYM_EXERCISES.filter((e) => e.worked !== undefined);
-    expect(withWorked).toHaveLength(6);
-    for (const e of withWorked) {
-      expect(["F39", "F40", "F41", "F42", "F43"]).toContain(e.worked!.source);
-      expect(e.worked!.muscles.length).toBeGreaterThan(0);
-    }
+    ["Press militar", "F58"],
+    ["Curl de bíceps", "F61"],
+    ["Extensión de tríceps", "F60"],
+    ["Prensa de piernas", "F62"],
+    ["Zancadas", "F63"],
+    ["Dominadas", "F59"],
+    ["Fondos", "F60"],
+    ["Elevaciones laterales", "F58"],
+    ["Abdominales", "F64"],
+  ])("«%s» muestra músculos con su fuente %s (ADR 0039)", (name, source) => {
+    expect(byName(name)!.worked!.source).toBe(source);
+    expect(byName(name)!.worked!.muscles.length).toBeGreaterThan(0);
   });
 });
 
@@ -405,9 +395,8 @@ describe("exerciseWorked", () => {
     });
   });
 
-  it("un ejercicio del catálogo sin fuente devuelve null", () => {
-    expect(exerciseWorked("Dominadas")).toBeNull();
-    expect(exerciseWorked("Press militar")).toBeNull();
+  it("un ejercicio escrito por ti (sin fuente) devuelve null", () => {
+    expect(exerciseWorked("Curl martillo")).toBeNull();
   });
 
   it("un ejercicio escrito por el usuario devuelve null", () => {

@@ -55,6 +55,33 @@ export function SessionDetailSheet({ session: s, statusText, onEdit, onClose }: 
           </p>
         )}
 
+        {s.guide && (
+          <section aria-labelledby="detail-guide" className={section}>
+            <h3 id="detail-guide" className={heading}>
+              Qué hacer
+            </h3>
+            {s.guide.parts.map((p) => (
+              <div key={p.title} className="mt-2.5">
+                <h4 className="flex items-baseline justify-between gap-3">
+                  <span className="text-[17px] font-bold">{p.title}</span>
+                  <span className="shrink-0 text-sm text-muted">{p.time}</span>
+                </h4>
+                <ul className="mt-1 flex list-disc flex-col gap-1 pl-5 text-[15px] leading-[1.45]">
+                  {p.lines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+            {s.guide.notes.map((line) => (
+              <p key={line} className="mt-3 text-[15px] leading-[1.45]">
+                {line}
+              </p>
+            ))}
+            <p className="mt-3 text-[13px] leading-[1.4] text-muted">{s.guide.sources}</p>
+          </section>
+        )}
+
         <section aria-labelledby="detail-intensity" className={section}>
           <h3 id="detail-intensity" className={heading}>
             Intensidad planificada

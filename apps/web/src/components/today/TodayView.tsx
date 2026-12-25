@@ -21,6 +21,7 @@ import { LogSheet } from "./LogSheet";
 import { PostSessionSheet } from "./PostSessionSheet";
 import { SessionDetailSheet } from "./SessionDetailSheet";
 import { SessionSheet } from "./SessionSheet";
+import { WeekRecapCard } from "./WeekRecapCard";
 import { canRelocateToday, consistencyNow, honestText, type DayStatus, type SessionView, type TodayModel } from "@/lib/plan/today-model";
 import { consistencySlide } from "@/lib/plan/metric-slides";
 import { streakLine } from "@/lib/plan/week-step-text";
@@ -234,7 +235,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
               {s.planBLine && <p className="mt-0.5 text-sm font-semibold text-card-sub">{s.planBLine}</p>}
               <p className="mt-1 text-sm text-card-text">{sessionStatusText(s)}</p>
               <p id={`detail-hint-${s.id}`} className="mb-3.5 mt-1 text-sm font-semibold text-card-sub">
-                Ver detalle y por qué <span aria-hidden="true">›</span>
+                {s.guide ? "Ver qué hacer y por qué" : "Ver detalle y por qué"} <span aria-hidden="true">›</span>
               </p>
               {s.status === "pending" ? (
                 <div className="relative z-10 flex gap-2.5">
@@ -313,6 +314,8 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
         <div aria-live="polite" className="mx-6 text-sm leading-[1.45]">
           {flash && <p className="mt-3">{flash}</p>}
         </div>
+
+        {m.recap && <WeekRecapCard recap={m.recap} />}
 
         {planNote && (
           <p className="mx-6 mt-3 text-[14px] leading-[1.45] text-muted">

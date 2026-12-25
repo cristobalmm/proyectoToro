@@ -16,10 +16,14 @@ export interface DatedGymRow extends GymRow {
   date: ISODate;
 }
 
+export type GymExerciseId =
+  | "bench_press" | "squat" | "deadlift" | "lat_pulldown" | "seated_row" | "hip_thrust" | "overhead_press" | "biceps_curl"
+  | "triceps_extension" | "leg_press" | "lunge" | "pull_up" | "dip" | "lateral_raise" | "crunch";
+
 export interface GymExercise {
-  id: string;
+  id: GymExerciseId;
   name: string;
-  /** Solo los ejercicios con fuente (sección 6.2 de la investigación) dicen qué trabajan. */
+  /** Solo los ejercicios con fuente (secciones 6.2 y 8.3 de la investigación) dicen qué trabajan. */
   worked?: { muscles: string[]; source: string };
 }
 
@@ -37,7 +41,7 @@ export function cleanGymName(raw: string): string {
   return raw.replace(/\s+/g, " ").trim();
 }
 
-/** Lista común (decisión del dueño, 11 dic 2026): los 6 con fuente primero; el resto sin músculos hasta tener una. */
+/** Lista común (decisión del dueño, 11 dic 2026): los 6 primeros con fuente desde el ADR 0019; el resto, desde el 0039. */
 export const GYM_EXERCISES: readonly GymExercise[] = deepFreeze<GymExercise[]>([
   { id: "bench_press", name: "Press de banca", worked: { muscles: ["pectoral mayor", "tríceps", "deltoides anterior"], source: "F39" } },
   { id: "squat", name: "Sentadilla", worked: { muscles: ["cuádriceps (sobre todo vasto medial)"], source: "F40" } },
@@ -54,15 +58,15 @@ export const GYM_EXERCISES: readonly GymExercise[] = deepFreeze<GymExercise[]>([
     worked: { muscles: ["dorsal ancho", "bíceps", "trapecio medio y romboides (más que en el jalón)"], source: "F42" },
   },
   { id: "hip_thrust", name: "Hip thrust", worked: { muscles: ["glúteo mayor", "isquiotibiales"], source: "F43" } },
-  { id: "overhead_press", name: "Press militar" },
-  { id: "biceps_curl", name: "Curl de bíceps" },
-  { id: "triceps_extension", name: "Extensión de tríceps" },
-  { id: "leg_press", name: "Prensa de piernas" },
-  { id: "lunge", name: "Zancadas" },
-  { id: "pull_up", name: "Dominadas" },
-  { id: "dip", name: "Fondos" },
-  { id: "lateral_raise", name: "Elevaciones laterales" },
-  { id: "crunch", name: "Abdominales" },
+  { id: "overhead_press", name: "Press militar", worked: { muscles: ["deltoides anterior y medio"], source: "F58" } },
+  { id: "biceps_curl", name: "Curl de bíceps", worked: { muscles: ["bíceps", "braquiorradial"], source: "F61" } },
+  { id: "triceps_extension", name: "Extensión de tríceps", worked: { muscles: ["tríceps"], source: "F60" } },
+  { id: "leg_press", name: "Prensa de piernas", worked: { muscles: ["vasto medial y lateral", "recto femoral"], source: "F62" } },
+  { id: "lunge", name: "Zancadas", worked: { muscles: ["glúteo mayor"], source: "F63" } },
+  { id: "pull_up", name: "Dominadas", worked: { muscles: ["dorsal ancho", "bíceps"], source: "F59" } },
+  { id: "dip", name: "Fondos", worked: { muscles: ["tríceps"], source: "F60" } },
+  { id: "lateral_raise", name: "Elevaciones laterales", worked: { muscles: ["deltoides medio y anterior"], source: "F58" } },
+  { id: "crunch", name: "Abdominales", worked: { muscles: ["recto abdominal (con activación baja)"], source: "F64" } },
 ]);
 
 const catalogByKey = new Map(GYM_EXERCISES.map((e) => [routeKey(e.name), e]));
@@ -149,4 +153,9 @@ export function exerciseSuggestions(past: { date: ISODate; exercise: string }[])
 /** Qué trabaja un ejercicio, solo si está en la lista con fuente. */
 export function exerciseWorked(name: string): GymExercise["worked"] | null {
   return catalogByKey.get(routeKey(name))?.worked ?? null;
+}
+
+/** Id del ejercicio en la lista común (sin distinguir mayúsculas ni tildes); null si lo escribiste tú. */
+export function exerciseId(name: string): GymExerciseId | null {
+  return catalogByKey.get(routeKey(name))?.id ?? null;
 }

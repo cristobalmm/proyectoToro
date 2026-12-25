@@ -43,20 +43,21 @@ export const SPORT_WORKED: Partial<Record<SportId, SportWorked>> = {
         muscles: ["trapecio superior", "dorsal ancho", "pectoral mayor", "deltoides anterior y posterior", "tríceps", "bíceps"],
       },
       { label: "Piernas", muscles: ["recto femoral", "bíceps femoral", "gastrocnemio", "tibial anterior"] },
+      { label: "Core (estabiliza, con poca activación)", muscles: ["recto abdominal", "oblicuos"] },
     ],
     caveat:
       "Son estudios del crol y se han concentrado en los brazos: falta medir mejor piernas y tronco. Describe el deporte, no mide tu sesión, y no trabaja todo el cuerpo por igual.",
-    sources: ["F3", "F4"],
+    sources: ["F3", "F4", "F50", "F51"],
   },
   tennis: {
     groups: [
       { label: "Piernas (el saque nace aquí)", muscles: ["cuádriceps", "isquiotibiales", "rotadores de cadera"] },
-      { label: "Tronco", muscles: ["los que rotan la pelvis y el tronco (dan velocidad a la derecha)"] },
+      { label: "Tronco", muscles: ["oblicuos", "recto abdominal", "los que rotan la pelvis y el tronco (dan velocidad a la derecha)"] },
       { label: "Hombro", muscles: ["deltoides", "manguito rotador"] },
       { label: "Antebrazo", muscles: ["extensores de la muñeca"] },
     ],
     caveat: "Viene de estudios del saque y la derecha (en parte con jugadores de alto rendimiento): describe el deporte, no mide tu sesión.",
-    sources: ["F6", "F7", "F8", "F9"],
+    sources: ["F6", "F7", "F8", "F9", "F52"],
   },
   // ADR 0019 (investigación §6.2).
   football: {

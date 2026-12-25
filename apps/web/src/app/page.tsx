@@ -36,7 +36,7 @@ import { showsPlanNote } from "@/lib/plan/edit-flow";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
 import { ensureWeekPlan } from "@/lib/plan/plan-service";
-import { PREVIEW_DEMOS, previewModel } from "@/lib/plan/preview";
+import { PREVIEW_DEMOS, previewModel, previewRecapModel } from "@/lib/plan/preview";
 import { nextPieceView } from "@/lib/bull-text";
 import { ACHIEVEMENT_COLUMNS, achievementsOfRows, logAchievementsOf, type LogRow } from "@/lib/plan/achievements-input";
 import { gymWeekBySession } from "@/lib/plan/gym-input";
@@ -47,7 +47,7 @@ import { buildTodayModel, weekWithinReach, type PlanSessionRow } from "@/lib/pla
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
-type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string }> };
+type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string; cierre?: string }> };
 
 /**
  * Pantalla Hoy (fase 1c): tu plan real de la semana y check-in.
@@ -55,8 +55,9 @@ type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?
  */
 export default async function Home({ searchParams }: Props) {
   if (!isSupabaseConfigured()) {
-    const { demo, peso, progresion } = await searchParams;
-    const { model, today } = previewModel(PREVIEW_DEMOS.find((x) => x === demo) ?? "swimming");
+    const { demo, peso, progresion, cierre } = await searchParams;
+    const { model, today } = cierre ? previewRecapModel() : previewModel(PREVIEW_DEMOS.find((x) => x === demo) ?? "swimming");
+    // `?cierre=1` muestra el cierre de semana;
     // `?peso=1` muestra la tarjeta de pesaje; `?progresion=minutes|days|down`, la de progresión (ADR 0021, P4b).
     const demoSuggestion: ProgressionSuggestion | null =
       progresion === "minutes"
@@ -384,15 +385,24 @@ export default async function Home({ searchParams }: Props) {
     routeName: l.route_name ?? undefined,
     source: l.source,
   }));
+  // Si esta semana aceptaste subir o bajar días, la semana pasada se cierra con la meta que tenía (ADR 0039).
+  const lastStep = parseLastProgression(progressionRes.data?.last_progression);
+  const lastWeekStart = addDays(weekStart, -7);
+  const lastWeekTarget =
+    lastStep?.change === "days" && lastStep.at >= weekStart
+      ? (weekTargetsOf(lastStep.from, startedOn, weekAdjusts)[lastWeekStart] ?? lastStep.from)
+      : undefined;
   const model = buildTodayModel({
     weekStart, today, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
     gymNames,
     gymHistory,
     gymHistoryComplete,
+    gymHistoryFailed: Boolean(gymRes.error) && gymWeek.state !== "off",
     logAchievements,
     nextPiece: nextPieceView(earned, achievementsReady),
     gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
+    lastWeekTarget,
     history,
     todayOutsidePlan,
     planId: (planRes.data?.id as string | undefined) ?? null,
@@ -427,7 +437,7 @@ export default async function Home({ searchParams }: Props) {
         focusSportId: (progressionRes.data?.focus_sport_id as string | null) ?? null,
         typicalBySport,
         recentMaxMin: recentMaxBySport(history, addDays(today, 1)),
-        last: parseLastProgression(progressionRes.data?.last_progression),
+        last: lastStep,
       });
   // Con la semana ya fuera de alcance no se ofrece subir los días de la meta: contradice la frase de la semana.
   const raisesDays = suggestion?.direction === "up" && suggestion.change === "days";
