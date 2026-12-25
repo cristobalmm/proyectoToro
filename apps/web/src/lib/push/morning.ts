@@ -20,27 +20,34 @@ export interface MorningDay {
   pending: MorningSession[];
   /** ¿Hay sesiones de hoy ya registradas (o resueltas)? Así no se dice "descanso" si ya entrenaste. */
   resolvedToday: boolean;
+  /** Deportes de ayer que quedaron sin marcar: se pregunta, no se asume que faltaste (ADR 0035). */
+  unmarkedYesterday?: string[];
 }
 
 const INTENSITY: Record<MorningSession["intensity"], string> = { easy: "suave", moderate: "moderada", hard: "exigente" };
 
 const sessionText = (s: MorningSession) => `${s.sportName}, ${s.durationMin} min`;
 
+/** "¿Hiciste tenis ayer? Márcalo en la app." Solo acompaña a un aviso que ya se iba a mandar. */
+const askYesterday = (sports: string[] = []) =>
+  sports.length === 0 ? "" : ` ¿Hiciste ${[...new Set(sports)].join(" y ").toLocaleLowerCase("es-CL")} ayer? Márcalo en la app.`;
+
 /** El aviso, o null si no hay nada que decir (descanso, o ya hiciste lo de hoy, y el plan no cambió). */
 export function morningMessage(change: PlanChange, day: MorningDay): PushPayload | null {
   const { pending } = day;
   const base = { url: "/", tag: "morning" };
+  const ask = askYesterday(day.unmarkedYesterday);
   const todayLine =
     pending.length > 0
       ? `Hoy: ${pending.map((s) => `${sessionText(s)} (${INTENSITY[s.intensity]})`).join(" + ")}.`
       : day.resolvedToday
         ? "Lo de hoy ya está registrado."
         : "Hoy toca descanso.";
-  if (change === "new_week") return { ...base, title: "Tu semana está lista", body: `${todayLine} Mira la semana completa en la app.` };
-  if (change === "changed") return { ...base, title: "Tu plan cambió", body: `${todayLine} Revisa en la app qué se movió y por qué.` };
+  if (change === "new_week") return { ...base, title: "Tu semana está lista", body: `${todayLine} Mira la semana completa en la app.${ask}` };
+  if (change === "changed") return { ...base, title: "Tu plan cambió", body: `${todayLine} Revisa en la app qué se movió y por qué.${ask}` };
   if (pending.length === 0) return null;
   const title = `Hoy: ${pending.map(sessionText).join(" + ")}`;
   const intensities = [...new Set(pending.map((s) => INTENSITY[s.intensity]))];
-  const body = `Intensidad ${intensities.join(" y ")}. Cuando termines, ${pending.length > 1 ? "regístralas" : "regístrala"} en la app.`;
+  const body = `Intensidad ${intensities.join(" y ")}. Cuando termines, ${pending.length > 1 ? "regístralas" : "regístrala"} en la app.${ask}`;
   return { ...base, title, body };
 }

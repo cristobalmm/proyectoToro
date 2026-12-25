@@ -15,6 +15,8 @@ type Props = {
   weekText: string;
   /** Tus días de la semana, los mismos que muestra Inicio. */
   week: { activeDays: number; targetDays: number };
+  /** Título de esa parte: "Tu semana", salvo en una sesión de la semana anterior. */
+  weekHeading?: string;
   /** Tu próxima sesión planificada, si hay. */
   next: { when: string; title: string } | null;
   /** Recién registrada (el título lo dice). */
@@ -28,7 +30,7 @@ type Props = {
  * Tarjeta después de una sesión (fase 3a-6, sin IA): qué hiciste, energía estimada, qué trabajaste, tu progreso
  * y tu semana. Cada parte aparece solo si hay datos para decirla con honestidad (core: postSessionCard).
  */
-export function PostSessionSheet({ card, weekText, week, next, justSaved, celebrate, onClose }: Props) {
+export function PostSessionSheet({ card, weekText, week, weekHeading = "Tu semana", next, justSaved, celebrate, onClose }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -70,7 +72,7 @@ export function PostSessionSheet({ card, weekText, week, next, justSaved, celebr
             {card.week && <RingStep step={card.week} now={week} animate={celebrate} />}
             <div className="min-w-0 flex-1">
               <h3 id="card-week" className={celebrate && card.week ? "text-[17px] font-bold leading-tight" : heading}>
-                {celebrate && card.week ? weekStepTitle(card.week) : "Tu semana"}
+                {celebrate && card.week ? weekStepTitle(card.week) : weekHeading}
               </h3>
               <p className="mt-1 text-[15px] leading-[1.45]">{weekText}</p>
             </div>

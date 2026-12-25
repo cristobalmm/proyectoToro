@@ -83,7 +83,7 @@ export async function proposePlanChange(
     if (w.userSaid && !saidMinutes(w.userSaid, args.durationMin)) {
       return refuse(`La persona no dijo ${args.durationMin} minutos: pregúntale cuánto rato quiere (no lo inventes).`);
     }
-    raw = { kind: "add", session: { date, sportId, durationMin: args.durationMin, intensity: args.intensity } };
+    raw = { kind: "add", session: { date, sportId, durationMin: args.durationMin, intensity: args.intensity }, ...(date < today ? { done: true } : {}) };
   } else if (action === "update" || action === "remove") {
     const found = findSession(args, date, w, {
       notFound: "Explícaselo: solo se pueden cambiar sesiones que están en el plan.",

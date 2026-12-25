@@ -16,7 +16,8 @@ pecho, el miércoles piernas en el trekking…"). Además, la sesión decía dep
    peso corporal elige ejercicios de los grupos que menos trabajaste en 7 días y evita lo que cargaste ayer.
 3. **Cierre de semana** (`week-recap.ts`): se calcula siempre desde tus registros y no se guarda, así una sesión anotada
    tarde lo corrige solo. Aparece en Inicio el domingo, cuando no queda nada pendiente hoy, y el lunes y martes sobre la
-   semana anterior. Sin registros no aparece.
+   semana anterior. Sin registros no aparece. Si quedan sesiones sin marcar (ADR 0035), va después de "¿La hiciste?", dice
+   "Llevas 3 de 4 días" y no habla de faltas ni de grupos que faltaron.
 4. **Honestidad:** "buena semana" solo si cumpliste la meta. El apoyo no se presenta como trabajo principal (la natación
    usa el core para estabilizar). Con sesiones sin ejercicios anotados no se dice qué grupo faltó.
 5. **El plan** usará el mismo mapa para elegir y ordenar deportes, en un PR aparte (después de los cambios de intensidad).

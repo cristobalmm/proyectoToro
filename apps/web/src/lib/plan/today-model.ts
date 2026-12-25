@@ -48,6 +48,7 @@ import {
   exerciseId,
   muscleHistory,
   recapWeekStart,
+  unmarkedSessions,
   sessionGuide,
   guidableGroups,
   weekRecap,
@@ -56,7 +57,8 @@ import {
 import { themeFor, type SportTheme } from "@/lib/sport-theme";
 import { weekdayNameEs } from "./dates";
 
-export type DayStatus = "done" | "missed" | "planned" | "rest";
+/** `unmarked`: ese día ya pasó y no dijiste si hiciste la sesión. No es una falta (ADR 0035). */
+export type DayStatus = "done" | "missed" | "unmarked" | "planned" | "rest";
 export type DayView = {
   date: string;
   letter: string;
@@ -153,6 +155,15 @@ export type TodayModel = {
   next: { when: string; title: string } | null;
   /** Cierre de la semana (ADR 0039): domingo, o lunes y martes sobre la anterior. null si no toca o no hay registros. */
   recap: RecapView | null;
+  /** null: no había plan esa semana (o no se pudo leer). */
+  previousWeek: PreviousWeek | null;
+};
+/** Lo que las hojas de un día o una sesión necesitan de su semana. */
+export type WeekPart = Pick<TodayModel, "planId" | "weekStart" | "days" | "sessionsByDay" | "weekTargetDays" | "cards">;
+/** La semana anterior: ya terminó, pero todavía se puede registrar o corregir (ADR 0035). */
+export type PreviousWeek = WeekPart & {
+  /** "La semana pasada quedó en 3 de 4 días." */
+  summary: string;
 };
 export type PlanSessionRow = PlannedSession & { id: string };
 
@@ -184,6 +195,8 @@ export function buildTodayModel(input: {
   gymHistoryComplete?: boolean;
   /** No se pudieron leer los ejercicios: no se afirma nada sobre los músculos de la semana. */
   gymHistoryFailed?: boolean;
+  /** No se pudo leer el plan de la semana pasada (distinto de no haber tenido plan). */
+  previousWeekFailed?: boolean;
   /** false si falta la migración 0021: la hoja no muestra el formulario de ejercicios. */
   gymEnabled?: boolean;
   /** Historial de registros (hasta ~1 año) para la racha y las comparaciones. Sin él se usan los de la semana. */
@@ -206,6 +219,7 @@ export function buildTodayModel(input: {
   weightKg?: number | null;
   /** Tus trekkings con nombre, para comparar el mismo cerro y sugerir nombres. */
   routeLogs?: SessionLog[];
+  previousWeek?: PreviousWeek | null;
 }): TodayModel {
   const { weekStart, today, sessions, logs, sportNames } = input;
   const adjustments = input.adjustments ?? {};
@@ -216,7 +230,8 @@ export function buildTodayModel(input: {
     const daySessions = sessions.filter((s) => s.date === date);
     let status: DayStatus = "rest";
     if (daySessions.some((s) => s.status === "done")) status = "done";
-    else if (daySessions.some((s) => s.status === "skipped" || (s.status === "pending" && s.date < today))) status = "missed";
+    else if (daySessions.some((s) => s.status === "pending" && s.date < today)) status = "unmarked";
+    else if (daySessions.some((s) => s.status === "skipped")) status = "missed";
     else if (daySessions.some((s) => s.status === "pending")) status = "planned";
     return { date, letter: LETTERS[i]!, status, isToday: date === today, editable: date >= today, adjustment: adjustments[date], derivedFrom: input.derivedFrom?.[date] };
   });
@@ -381,7 +396,9 @@ export function buildTodayModel(input: {
   const firstWeek = firstTarget !== targetDays && weekTargetDays === firstTarget ? { from: targetDays, to: firstTarget } : null;
   const isLastDay = today === addDays(weekStart, 6);
 
-  const recapStart = input.gymHistoryFailed ? null : recapWeekStart(today, todaySessions.some((s) => s.status === "pending"));
+  const recapWeek = input.gymHistoryFailed ? null : recapWeekStart(today, todaySessions.some((s) => s.status === "pending"));
+  // Si no se pudo leer la semana pasada, no sabemos si quedó algo sin marcar: no se cierra.
+  const recapStart = input.previousWeekFailed && recapWeek !== weekStart ? null : recapWeek;
   const recapData = recapStart
     ? weekRecap({ weekStart: recapStart, today, logs: history, gym: gymHistory, targetDays: input.lastWeekTarget !== undefined && recapStart !== weekStart ? input.lastWeekTarget : (weekTargets?.[recapStart] ?? targetDays) })
     : null;
@@ -389,6 +406,7 @@ export function buildTodayModel(input: {
     ? recapView(recapData, name, {
         closed: recapStart !== weekStart,
         guidable: guidableGroups(input.userSports ?? []),
+        unmarked: unmarkedSessions(Object.values(recapStart === weekStart ? sessionsByDay : (input.previousWeek?.sessionsByDay ?? {})).flat(), today).length,
       })
     : null;
 
@@ -416,6 +434,7 @@ export function buildTodayModel(input: {
     consistency,
     isLastDay,
     recap,
+    previousWeek: input.previousWeek ?? null,
   };
 }
 

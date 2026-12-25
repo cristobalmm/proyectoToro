@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { adaptCheck } from "./adapt";
+import { adaptCheck, unmarkedSessions } from "./adapt";
 import { addDays } from "./dates";
+import * as core from "./index";
 import type { ISODate, PlannedSession, SessionStatus } from "./types";
 
 // Semana de referencia: lunes 2026-12-07 … domingo 2026-12-13.
@@ -45,15 +46,15 @@ describe("adaptCheck — una adaptación como máximo por día", () => {
   });
 });
 
-describe("adaptCheck — sesión no hecha (missed)", () => {
-  it("adapta por 'missed' si ayer quedó una sesión pendiente que nunca se hizo", () => {
+describe("adaptCheck — sesión no hecha (missed) o sin marcar (unmarked)", () => {
+  it("adapta por 'unmarked', no por 'missed', si ayer quedó una sesión pendiente (nadie dijo que faltó)", () => {
     const result = adaptCheck({
       planDay: D(1),
       today: D(2),
       sessions: [session(D(1), "pending"), session(D(3), "pending")],
       trainedDates: [],
     });
-    expect(result).toEqual({ adapt: true, reasons: ["missed"] });
+    expect(result).toEqual({ adapt: true, reasons: ["unmarked"] });
   });
 
   it("adapta por 'missed' si ayer una sesión se marcó como saltada", () => {
@@ -86,14 +87,47 @@ describe("adaptCheck — sesión no hecha (missed)", () => {
     expect(result).toEqual(NO_ADAPT);
   });
 
-  it("reporta 'missed' una sola vez aunque haya varias sesiones fallidas", () => {
+  it.each([
+    ["missed", "skipped"],
+    ["unmarked", "pending"],
+  ] as const)("reporta '%s' una sola vez aunque haya varias sesiones en estado '%s'", (reason, status) => {
+    const result = adaptCheck({
+      planDay: D(0),
+      today: D(3),
+      sessions: [session(D(0), status), session(D(1), status), session(D(2), status)],
+      trainedDates: [],
+    });
+    expect(result).toEqual({ adapt: true, reasons: [reason] });
+  });
+
+  it("entrega 'missed' antes que 'unmarked' aunque la sesión sin marcar sea anterior", () => {
     const result = adaptCheck({
       planDay: D(0),
       today: D(3),
       sessions: [session(D(0), "pending"), session(D(1), "skipped"), session(D(2), "pending")],
       trainedDates: [],
     });
-    expect(result).toEqual({ adapt: true, reasons: ["missed"] });
+    expect(result).toEqual({ adapt: true, reasons: ["missed", "unmarked"] });
+  });
+
+  it("entrega ambas razones si el mismo día hay una sesión omitida y otra sin marcar", () => {
+    const result = adaptCheck({
+      planDay: D(1),
+      today: D(2),
+      sessions: [session(D(1), "pending"), session(D(1), "skipped")],
+      trainedDates: [],
+    });
+    expect(result).toEqual({ adapt: true, reasons: ["missed", "unmarked"] });
+  });
+
+  it("entrenar un día no justifica la sesión sin marcar de otro día", () => {
+    const result = adaptCheck({
+      planDay: D(0),
+      today: D(2),
+      sessions: [session(D(0), "pending"), session(D(1), "pending")],
+      trainedDates: [D(0)],
+    });
+    expect(result).toEqual({ adapt: true, reasons: ["unmarked"] });
   });
 });
 
@@ -141,7 +175,7 @@ describe("adaptCheck — entrenó fuera del plan (extra_day)", () => {
   });
 });
 
-describe("adaptCheck — ambas razones", () => {
+describe("adaptCheck — varias razones a la vez", () => {
   it("entrega 'missed' antes que 'extra_day' cuando ocurren ambas", () => {
     const result = adaptCheck({
       planDay: D(0),
@@ -152,14 +186,24 @@ describe("adaptCheck — ambas razones", () => {
     expect(result).toEqual({ adapt: true, reasons: ["missed", "extra_day"] });
   });
 
-  it("mantiene el orden aunque el día extra sea anterior a la sesión fallida", () => {
+  it("entrega 'missed', 'unmarked' y 'extra_day' en ese orden cuando ocurren las tres", () => {
+    const result = adaptCheck({
+      planDay: D(0),
+      today: D(3),
+      sessions: [session(D(1), "pending"), session(D(2), "skipped")],
+      trainedDates: [D(0)],
+    });
+    expect(result).toEqual({ adapt: true, reasons: ["missed", "unmarked", "extra_day"] });
+  });
+
+  it("mantiene el orden aunque el día extra sea anterior a la sesión sin marcar", () => {
     const result = adaptCheck({
       planDay: D(0),
       today: D(3),
       sessions: [session(D(2), "pending")],
       trainedDates: [D(0)],
     });
-    expect(result.reasons).toEqual(["missed", "extra_day"]);
+    expect(result.reasons).toEqual(["unmarked", "extra_day"]);
     expect(result.adapt).toBe(true);
   });
 });
@@ -182,7 +226,7 @@ describe("adaptCheck — ventana [planDay, today)", () => {
       sessions: [session(D(2), "pending")],
       trainedDates: [],
     });
-    expect(result).toEqual({ adapt: true, reasons: ["missed"] });
+    expect(result).toEqual({ adapt: true, reasons: ["unmarked"] });
   });
 
   it("ignora la sesión pendiente de hoy (todavía se puede hacer)", () => {
@@ -284,5 +328,79 @@ describe("adaptCheck — fechas inválidas", () => {
     ["today con texto", D(1), "hoy"],
   ])("no adapta si %s", (_label, planDay, today) => {
     expect(adaptCheck({ planDay, today, sessions, trainedDates })).toEqual(NO_ADAPT);
+  });
+});
+
+describe("unmarkedSessions — sesiones pasadas que nadie marcó", () => {
+  it("index.ts re-exporta la función", () => {
+    expect(typeof core.unmarkedSessions).toBe("function");
+  });
+
+  it("devuelve las pendientes anteriores a hoy, de la más reciente a la más antigua", () => {
+    const sessions = [session(D(1), "pending"), session(D(3), "pending"), session(D(0), "pending")];
+    expect(unmarkedSessions(sessions, D(4)).map((s) => s.date)).toEqual([D(3), D(1), D(0)]);
+  });
+
+  it("no incluye las pendientes de hoy ni las futuras", () => {
+    const sessions = [session(D(1), "pending"), session(D(2), "pending"), session(D(3), "pending")];
+    expect(unmarkedSessions(sessions, D(2)).map((s) => s.date)).toEqual([D(1)]);
+  });
+
+  it("ignora las hechas, omitidas y movidas", () => {
+    const sessions = [session(D(0), "done"), session(D(1), "skipped"), session(D(2), "moved")];
+    expect(unmarkedSessions(sessions, D(4))).toEqual([]);
+  });
+
+  it("devuelve [] sin sesiones", () => {
+    expect(unmarkedSessions([], D(4))).toEqual([]);
+  });
+
+  it("mantiene el orden de entrada entre sesiones del mismo día", () => {
+    const sessions = [
+      session(D(1), "pending", { sportId: "tennis" }),
+      session(D(2), "pending", { sportId: "tennis" }),
+      session(D(1), "pending", { sportId: "swimming" }),
+      session(D(2), "pending", { sportId: "football" }),
+    ];
+    expect(unmarkedSessions(sessions, D(4)).map((s) => [s.date, s.sportId])).toEqual([
+      [D(2), "tennis"],
+      [D(2), "football"],
+      [D(1), "tennis"],
+      [D(1), "swimming"],
+    ]);
+  });
+
+  it("cruza semanas: el lunes incluye lo sin marcar de la semana anterior", () => {
+    const nextMon = D(7);
+    const sessions = [session(D(4), "pending"), session(D(6), "pending"), session(nextMon, "pending"), session(D(-1), "pending")];
+    expect(unmarkedSessions(sessions, nextMon).map((s) => s.date)).toEqual([D(6), D(4), D(-1)]);
+  });
+
+  it("cruza el cambio de año", () => {
+    const sessions = [session("2026-12-30", "pending"), session("2027-01-01", "pending"), session("2026-12-31", "pending")];
+    expect(unmarkedSessions(sessions, "2027-01-02").map((s) => s.date)).toEqual(["2027-01-01", "2026-12-31", "2026-12-30"]);
+  });
+
+  it("conserva los campos propios de cada sesión (sirve con filas que traen id)", () => {
+    const rows = [{ id: "a", date: D(0), status: "pending" as SessionStatus }, { id: "b", date: D(1), status: "pending" as SessionStatus }];
+    expect(unmarkedSessions(rows, D(2)).map((r) => r.id)).toEqual(["b", "a"]);
+    expect(unmarkedSessions(rows, D(2))).toEqual([rows[1], rows[0]]);
+  });
+
+  it("no modifica la entrada", () => {
+    const sessions = [session(D(0), "pending"), session(D(2), "pending"), session(D(1), "done")];
+    const snapshot = structuredClone(sessions);
+    const result = unmarkedSessions(sessions, D(4));
+    expect(sessions).toEqual(snapshot);
+    expect(result).not.toBe(sessions);
+  });
+
+  it.each(["", "hoy", "11/12/2026", "2026-02-30"])("devuelve [] si today es inválido ('%s')", (today) => {
+    expect(unmarkedSessions([session(D(0), "pending")], today)).toEqual([]);
+  });
+
+  it("ignora las sesiones con fecha inválida", () => {
+    const sessions = [session("", "pending"), session("2026-02-30", "pending"), session("08/12/2026", "pending"), session(D(1), "pending")];
+    expect(unmarkedSessions(sessions, D(4)).map((s) => s.date)).toEqual([D(1)]);
   });
 });

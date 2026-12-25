@@ -34,10 +34,11 @@ function sportLine(s: RecapSport, name: string): string {
   return `${head}${s.cardio ? "cardio y " : ""}${musclesText(s.main)}${exercises}.${core}${partial}`;
 }
 
-export function recapView(r: WeekRecap, name: (sportId: string) => string, opts: { closed: boolean; /** Grupos que tu guía de fuerza puede tomar como foco (vacío si no haces fuerza). */ guidable: MuscleGroup[] }): RecapView {
+export function recapView(r: WeekRecap, name: (sportId: string) => string, opts: { closed: boolean; /** Grupos que tu guía de fuerza puede tomar como foco (vacío si no haces fuerza). */ guidable: MuscleGroup[]; /** Sesiones de esa semana sin marcar (ADR 0035): no son faltas y el cierre aún puede cambiar. */ unmarked?: number }): RecapView {
+  const unmarked = opts.unmarked ?? 0;
   const a = r.activeDays;
   const t = r.targetDays;
-  const title = t === null ? `Entrenaste ${nDays(a)}` : r.met ? (a > t ? `Gran semana: ${nDays(a)}, y tu meta era ${t}` : `Buena semana: cumpliste tus ${nDays(t)}`) : `Entrenaste ${a} de ${nDays(t)}`;
+  const title = t === null ? `Entrenaste ${nDays(a)}` : r.met ? (a > t ? `Gran semana: ${nDays(a)}, y tu meta era ${t}` : `Buena semana: cumpliste tus ${nDays(t)}`) : unmarked > 0 ? `Llevas ${a} de ${nDays(t)}` : `Entrenaste ${a} de ${nDays(t)}`;
 
   const mix =
     r.cardioDays > 0 && r.strengthDays > 0
@@ -45,7 +46,8 @@ export function recapView(r: WeekRecap, name: (sportId: string) => string, opts:
       : r.cardioDays > 0
         ? `Sumaste ${formatDuration(r.minutes)} de cardio.`
         : `Sumaste ${formatDuration(r.minutes)} de entrenamiento.`;
-  const missing = t !== null && !r.met ? `Te ${t - a === 1 ? "faltó 1 día" : `faltaron ${t - a} días`} para tu meta según lo que registraste. Lo que hiciste cuenta. ` : "";
+  const open = unmarked === 1 ? "Queda 1 sesión sin marcar: si la hiciste, regístrala y este cierre se actualiza. " : `Quedan ${unmarked} sesiones sin marcar: si las hiciste, regístralas y este cierre se actualiza. `;
+  const missing = unmarked > 0 ? open : t !== null && !r.met ? `Te ${t - a === 1 ? "faltó 1 día" : `faltaron ${t - a} días`} para tu meta según lo que registraste. Lo que hiciste cuenta. ` : "";
   // Solo se dice cuando mejora: si bajó, el título ya muestra cómo quedó la semana.
   const more = r.daysVsPrevious !== null && r.daysVsPrevious > 0 ? ` Fue ${nDays(r.daysVsPrevious)} más que la semana anterior.` : "";
 
@@ -56,7 +58,8 @@ export function recapView(r: WeekRecap, name: (sportId: string) => string, opts:
     if (r.days.some((d) => d.sports.some((s) => s.sportId === "gym" && s.exercises.length === 0))) {
       balance.push("Si anotas tus ejercicios del gimnasio, el próximo cierre dirá qué músculos trabajaste.");
     }
-  } else {
+  } else if (unmarked === 0) {
+    // Con sesiones sin marcar todavía no se puede decir qué grupo faltó.
     const gaps = [...r.supportOnly, ...r.untouched];
     const next = gaps.filter((g) => opts.guidable.includes(g));
     if (gaps.length > 0) {

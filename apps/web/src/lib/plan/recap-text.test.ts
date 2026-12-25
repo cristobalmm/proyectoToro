@@ -6,8 +6,8 @@ import { recapView } from "./recap-text";
 const NAMES: Record<string, string> = { swimming: "Natación", hiking: "Trekking", gym: "Gimnasio", bodyweight: "Peso corporal" };
 const log = (date: string, sportId: string, durationMin: number): SessionLog => ({ date, sportId, durationMin, source: "tap" });
 const bench: GymRow = { exercise: "Press de banca", sets: 3, reps: 10, kg: 40 };
-const view = (logs: SessionLog[], gym: { date: string; rows: GymRow[] }[] = [], targetDays = 3, sports = ["gym"]) =>
-  recapView(weekRecap({ weekStart: "2026-12-14", today: "2026-12-21", logs, gym, targetDays })!, (id) => NAMES[id] ?? id, { closed: true, guidable: guidableGroups(sports) });
+const view = (logs: SessionLog[], gym: { date: string; rows: GymRow[] }[] = [], targetDays = 3, sports = ["gym"], unmarked = 0) =>
+  recapView(weekRecap({ weekStart: "2026-12-14", today: "2026-12-21", logs, gym, targetDays })!, (id) => NAMES[id] ?? id, { closed: true, guidable: guidableGroups(sports), unmarked });
 const WEEK = [log("2026-12-14", "gym", 50), log("2026-12-16", "hiking", 120), log("2026-12-20", "swimming", 45)];
 const GYM = [{ date: "2026-12-14", rows: [bench] }];
 
@@ -30,6 +30,14 @@ describe("cierre de semana", () => {
     expect(v.title).toBe("Entrenaste 3 de 4 días");
     expect(v.lead).toMatch(/^Te faltó 1 día para tu meta/);
     expect(JSON.stringify(v)).not.toMatch(/[Bb]uena semana|[Gg]ran semana/);
+  });
+
+  it("con sesiones sin marcar no habla de faltas ni de grupos que faltaron", () => {
+    const v = view(WEEK, GYM, 4, ["gym"], 1);
+    expect(v.title).toBe("Llevas 3 de 4 días");
+    expect(v.lead).toBe("Queda 1 sesión sin marcar: si la hiciste, regístrala y este cierre se actualiza. Combinaste cardio (2 días) y fuerza (1 día).");
+    expect(v.balance.join(" ")).not.toContain("Sin ser el foco");
+    expect(view(WEEK, GYM, 3, ["gym"], 2).title).toBe("Buena semana: cumpliste tus 3 días");
   });
 
   it("gimnasio sin ejercicios: no inventa músculos ni dice qué faltó", () => {

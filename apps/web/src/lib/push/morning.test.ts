@@ -39,4 +39,11 @@ describe("morningMessage", () => {
       body: "Hoy: Tenis, 60 min (exigente). Mira la semana completa en la app.",
     });
   });
+  it("ayer quedó algo sin marcar: lo pregunta, sin decir que faltaste", () => {
+    const d = { ...day([swim]), unmarkedYesterday: ["Tenis"] };
+    expect(morningMessage("same", d)?.body).toBe("Intensidad suave. Cuando termines, regístrala en la app. ¿Hiciste tenis ayer? Márcalo en la app.");
+    expect(morningMessage("new_week", d)?.body).toContain("¿Hiciste tenis ayer?");
+    // No agrega avisos: en un día de descanso sin cambios no se manda nada.
+    expect(morningMessage("same", { ...day([]), unmarkedYesterday: ["Tenis"] })).toBeNull();
+  });
 });

@@ -7,7 +7,7 @@ import type { ToolSpec } from "./provider";
 export const READ_TOOLS: ToolSpec[] = [
   {
     name: "get_day",
-    description: "Sesiones de un día de esta semana, con estado y las razones del motor.",
+    description: "Sesiones de un día de esta semana o la pasada, con estado y las razones del motor.",
     parameters: { type: "object", properties: { date: { type: "string", description: "YYYY-MM-DD" } }, required: ["date"] },
   },
   {
@@ -45,7 +45,7 @@ export const PROPOSE_TOOLS: ToolSpec[] = [
   {
     name: "propose_log_session",
     description:
-      "Registra una sesión que YA hizo (esta semana, hasta hoy), esté o no en el plan. sport: nombre del deporte, sin minutos. " +
+      "Registra una sesión que YA hizo (esta semana o la pasada, hasta hoy), esté o no en el plan. sport: nombre del deporte, sin minutos. " +
       "durationMin: los minutos que dijo, no los del plan; distanceM e intensity solo si los dijo. distanceM en METROS " +
       "(5 km = 5000). Natación con metros no necesita intensity. plannedMin: solo si hay 2 del mismo deporte ese día.",
     parameters: {
@@ -102,13 +102,14 @@ export function coachSystemPrompt(p: { name: string | null; today: string; weekd
     "- Por qué hay una sesión un día: get_day.",
     "- Si cuenta algo de un día (viaje, día pesado, prueba, no puede), que hizo una sesión (del plan o no), o pide un cambio al plan:",
     "  propón con la tool propose_* que corresponda, directo y sin pedir confirmación (la tarjeta ES la confirmación).",
-    "  Fechas: usa semana.dias. Si el día no es claro, pregunta antes de proponer (eso no es pedir confirmación). Si falta un",
+    "  Fechas: usa semana.dias (la anterior: semanaPasada). Si el día no es claro, pregunta antes de proponer (eso no es pedir confirmación). Si falta un",
     "  dato, pregunta; nunca inventes minutos, distancia ni intensidad.",
     "- Tú no registras ni cambias nada: armas tarjetas y la persona decide con \"Aplicar\".",
     "  Di \"te armo la tarjeta\", no \"lo registro\". Nunca digas que algo ya quedó hecho. Solo hay tarjeta si una propose_* de ESTA respuesta",
     "  no devolvió error; si no, no hables de Aplicar. Si devuelve error, explícalo con tus palabras; si son advertencias del",
     "  motor, di el riesgo y la alternativa, y que si igual lo quiere lo cambia en Inicio → la sesión → Editar. Nunca lo",
     "  presiones. Tras un error o una advertencia no propongas otra fecha ni la alternativa por tu cuenta: solo si te la pide.",
+    "- sinMarcar: no se sabe si la hizo. Nunca digas que faltó; si viene al caso, pregunta.",
     "- Las notas [La persona aplicó: …] del historial dicen qué pasó con tarjetas anteriores.",
     "- Nada de consejos médicos: ante dolor o lesión, que consulte a un profesional.",
     "Semana (JSON):",

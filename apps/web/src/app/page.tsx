@@ -20,7 +20,7 @@ const HISTORY_LIMIT = 2000;
 const ROUTE_LIMIT = 500;
 /** Filas de gimnasio del historial, las más recientes (sugerencias, mejores pesos, volumen). Las de esta semana se leen aparte y completas para corregir. */
 const GYM_LIMIT = 3000;
-/** Una semana tiene a lo más ~7 sesiones × 30 filas; con esto nunca se corta. */
+/** Dos semanas tienen a lo más ~14 sesiones × 30 filas; con esto no se corta. */
 const GYM_WEEK_LIMIT = 1000;
 /** Registros leídos para los logros (como en Progreso). Si se llega al límite, no se destacan logros. */
 const ACHIEVEMENT_LOGS = 5000;
@@ -43,9 +43,13 @@ import { gymWeekBySession } from "@/lib/plan/gym-input";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { parseLastProgression, progressionView } from "@/lib/plan/progression-text";
 import { parseReasons } from "@/lib/plan/reason-text";
+import { buildPreviousWeek } from "@/lib/plan/previous-week";
 import { buildTodayModel, weekWithinReach, type PlanSessionRow } from "@/lib/plan/today-model";
 import { hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+
+const SESSION_COLUMNS =
+  "planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)" as const;
 
 type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string; cierre?: string }> };
 
@@ -99,6 +103,8 @@ export default async function Home({ searchParams }: Props) {
 
   const today = todayIn(profile.timezone);
   const weekStart = weekStartOf(today);
+  // La semana anterior también se puede registrar y corregir (ADR 0035).
+  const prevStart = addDays(weekStart, -7);
 
   // El plan lo crea el servidor (secret key), después de validatePlan(). Ver ADR 0011.
   if (!hasSecretKey()) {
@@ -116,17 +122,17 @@ export default async function Home({ searchParams }: Props) {
   }
 
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes, prevPlanRes] = await Promise.all([
     supabase
       .from("weekly_plans")
-      .select("id, created_at, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
+      .select(`id, created_at, ${SESSION_COLUMNS}`)
       .eq("week_start", weekStart)
       .eq("is_current", true)
       .maybeSingle(),
     supabase
       .from("session_logs")
       .select("planned_session_id, date, sport_id, duration_min, distance_m, elevation_gain_m, intensity, rpe, source")
-      .gte("date", weekStart)
+      .gte("date", prevStart)
       .lte("date", today),
     supabase.from("sports").select("id, name"),
     // Ajustes hechos tocando un día (ADR 0014): el día elegido es date_to.
@@ -175,12 +181,12 @@ export default async function Home({ searchParams }: Props) {
     // Progresión (ADR 0021, P4b): consulta aparte y no crítica; si falla (o falta la migración), no hay tarjeta.
     supabase.from("profiles").select("focus_sport_id, last_progression").eq("id", user.id).maybeSingle(),
     // Ejercicios del gimnasio (ADR 0019, paso 5), consultas aparte y no críticas (si fallan o falta la 0021, no rompen Hoy).
-    // a) Los de esta semana, completos: son los que se corrigen (una lista cortada borraría filas al guardar).
+    // a) Los de esta semana y la anterior, completos: son los que se corrigen (una lista cortada borraría filas al guardar).
     supabase
       .from("log_exercises")
       .select("log_id, position, exercise, sets, reps, kg, session_logs!inner(date, planned_session_id, source, sport_id)")
       .eq("session_logs.sport_id", "gym")
-      .gte("session_logs.date", weekStart)
+      .gte("session_logs.date", prevStart)
       .lte("session_logs.date", today)
       .limit(GYM_WEEK_LIMIT),
     // b) Historial: los más recientes primero (si se corta, se pierde lo más antiguo y no se afirman récords).
@@ -216,6 +222,8 @@ export default async function Home({ searchParams }: Props) {
       // Con más registros que el máximo no se dice nada: no vale la pena leer todas las páginas.
       { key: (r) => r.id, stopIfOver: true },
     ),
+    // El plan de la semana anterior. No es crítico: si falla, Hoy sale igual, sin ella.
+    supabase.from("weekly_plans").select(`id, ${SESSION_COLUMNS}`).eq("week_start", prevStart).eq("is_current", true).maybeSingle(),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -238,23 +246,9 @@ export default async function Home({ searchParams }: Props) {
       planNote = planNoteOf(change.data?.explanation as string);
     }
   }
-  const sessions: PlanSessionRow[] = (planRes.data?.planned_sessions ?? [])
-    .map((s: Record<string, unknown>) => ({
-      id: s.id as string,
-      date: s.date as string,
-      sportId: s.sport_id as string,
-      durationMin: s.duration_min as number,
-      intensity: s.intensity as PlanSessionRow["intensity"],
-      status: s.status as PlanSessionRow["status"],
-      ...(() => {
-        const reasons = parseReasons(s.reasons);
-        return reasons ? { reasons } : {};
-      })(),
-      ...(s.alt_sport_id && s.alt_duration_min ? { alt: { sportId: s.alt_sport_id as string, durationMin: s.alt_duration_min as number } } : {}),
-      ...(s.edited_by_user ? { editedByUser: true } : {}),
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const logs: SessionLog[] = (logsRes.data ?? []).map((l) => ({
+  const sessions = toSessionRows(planRes.data?.planned_sessions);
+  if (prevPlanRes.error) console.error("[home] semana anterior", prevPlanRes.error);
+  const logs: SessionLog[] = (logsRes.data ?? []).filter((l) => l.date >= weekStart).map((l) => ({
     date: l.date,
     sportId: l.sport_id,
     durationMin: l.duration_min,
@@ -367,12 +361,12 @@ export default async function Home({ searchParams }: Props) {
   const weekAdjusts = (weekAdjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number }));
   const startedOn = startedOnOf(profile);
   const weekTargets = weekTargetsOf(baseTarget, startedOn, weekAdjusts);
-  // Logros de cada sesión de esta semana (ADR 0022, 3a-2) y la próxima pieza del toro (ADR 0030). Con historial fallido
+  // Logros de cada sesión de esta semana y la anterior (ADR 0022, 3a-2) y la próxima pieza del toro (ADR 0030). Con historial fallido
   // o incompleto no se dice nada (sería afirmar algo falso).
   if (allLogsRes.error) console.error("[home] historial para logros", allLogsRes.error);
   else if (!allLogsRes.complete) console.warn("[home] historial largo: sin destacar logros");
   const achievementsReady = allLogsRes.complete && !allLogsRes.error;
-  const achievementContext = { today, weekStart, targetDays: baseTarget, weekTargets };
+  const achievementContext = { today, weekStart: prevStart, targetDays: baseTarget, weekTargets };
   const earned = achievementsOfRows(achievementsReady ? allLogsRes.rows : [], achievementContext);
   const logAchievements = logAchievementsOf(allLogsRes.rows, achievementsReady, achievementContext, earned);
 
@@ -387,30 +381,34 @@ export default async function Home({ searchParams }: Props) {
   }));
   // Si esta semana aceptaste subir o bajar días, la semana pasada se cierra con la meta que tenía (ADR 0039).
   const lastStep = parseLastProgression(progressionRes.data?.last_progression);
-  const lastWeekStart = addDays(weekStart, -7);
   const lastWeekTarget =
     lastStep?.change === "days" && lastStep.at >= weekStart
-      ? (weekTargetsOf(lastStep.from, startedOn, weekAdjusts)[lastWeekStart] ?? lastStep.from)
+      ? (weekTargetsOf(lastStep.from, startedOn, weekAdjusts)[prevStart] ?? lastStep.from)
       : undefined;
-  const model = buildTodayModel({
-    weekStart, today, sessions, logs, sportNames, adjustments: byDay, derivedFrom, loggedBySession,
-    gymNames,
-    gymHistory,
-    gymHistoryComplete,
+  const shared = {
+    today, sportNames, loggedBySession, gymNames, gymHistory, gymHistoryComplete, logAchievements, history, weekTargets, startedOn, routeLogs,
     gymHistoryFailed: Boolean(gymRes.error) && gymWeek.state !== "off",
-    logAchievements,
-    nextPiece: nextPieceView(earned, achievementsReady),
     gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
+    weightKg: weightRes.error ? null : Number(weightRes.data?.weight_kg) || null,
+  };
+  const model = buildTodayModel({
+    ...shared,
+    weekStart, sessions, logs, adjustments: byDay, derivedFrom, todayOutsidePlan,
     lastWeekTarget,
-    history,
-    todayOutsidePlan,
+    nextPiece: nextPieceView(earned, achievementsReady),
     planId: (planRes.data?.id as string | undefined) ?? null,
     userSports: (userSportsRes.data ?? []).map((u) => u.sport_id as string),
-    weekTargets,
-    startedOn,
-    weightKg: weightRes.error ? null : Number(weightRes.data?.weight_kg) || null,
-    routeLogs,
+    previousWeekFailed: Boolean(prevPlanRes.error),
+    previousWeek: buildPreviousWeek({
+      ...shared,
+      // La misma meta que usa el cierre: las dos frases no pueden decir números distintos.
+      weekTargets: lastWeekTarget === undefined ? weekTargets : { ...weekTargets, [prevStart]: lastWeekTarget },
+      weekStart: prevStart,
+      sessions: toSessionRows(prevPlanRes.data?.planned_sessions),
+      logs: [],
+      planId: (prevPlanRes.data?.id as string | undefined) ?? null,
+    }),
   });
   // Recordatorio de pesaje: si la consulta falla, simplemente no se muestra (no es crítico).
   const reminder = weightRes.error
@@ -462,6 +460,26 @@ export default async function Home({ searchParams }: Props) {
       account={<AccountMenu name={profile.display_name ?? user.email ?? ""} />}
     />
   );
+}
+
+/** Filas de `planned_sessions` como las usa Hoy, en orden de fecha. */
+function toSessionRows(rows: Record<string, unknown>[] | null | undefined): PlanSessionRow[] {
+  return (rows ?? [])
+    .map((s) => ({
+      id: s.id as string,
+      date: s.date as string,
+      sportId: s.sport_id as string,
+      durationMin: s.duration_min as number,
+      intensity: s.intensity as PlanSessionRow["intensity"],
+      status: s.status as PlanSessionRow["status"],
+      ...(() => {
+        const reasons = parseReasons(s.reasons);
+        return reasons ? { reasons } : {};
+      })(),
+      ...(s.alt_sport_id && s.alt_duration_min ? { alt: { sportId: s.alt_sport_id as string, durationMin: s.alt_duration_min as number } } : {}),
+      ...(s.edited_by_user ? { editedByUser: true } : {}),
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function ErrorState({ message }: { message: string }) {
