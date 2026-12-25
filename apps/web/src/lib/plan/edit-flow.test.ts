@@ -71,6 +71,21 @@ describe("planEdit — guardar", () => {
     expect(r.rpc.sessions.every((x) => !("loggedIntensity" in x))).toBe(true);
   });
 
+  it("al mover de día un gimnasio hecho, sus ejercicios se mueven con el registro (ADR 0040)", () => {
+    const rows = ["Press de banca", "Remo sentado", "Press militar"].map((exercise) => ({ exercise, sets: 3, reps: 10, kg: 30 }));
+    const w = state({
+      baseTargetDays: 2,
+      focusSportId: null,
+      sports: ["swimming", "running", "gym"].map((sportId) => ({ sportId, typicalDurationMin: 45 })),
+      currentSessions: [s(1, D(0), { sportId: "gym", status: "done" }), s(2, D(5))],
+      logs: [{ id: "log-1", date: D(0), sportId: "gym", durationMin: 45, source: "manual", plannedSessionId: id(1), tap: true }],
+      gym: [{ logId: "log-1", date: D(0), rows }],
+    });
+    const r = save(planEdit(w, { kind: "update", sessionId: id(1), changes: { date: D(1) } }, [], PLAN));
+    // El tren superior ya está trabajado el martes: el turno que queda es para las piernas.
+    expect(r.rpc.sessions.map((x) => [x.date, x.sportId])).toEqual([[D(1), "gym"], [expect.any(String), "running"]]);
+  });
+
   it("envía los estados de todas las sesiones que leyó (para detectar un check-in simultáneo)", () => {
     const r = save(planEdit(state(), { kind: "update", sessionId: id(3), changes: { durationMin: 30 } }, [], PLAN));
     expect(r.rpc.expectedStatuses).toEqual({ [id(1)]: "done", [id(2)]: "pending", [id(3)]: "pending" });

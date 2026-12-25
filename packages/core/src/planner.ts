@@ -1,5 +1,6 @@
 import { addDays, datesOfWeek, isIsoDate, weekdayOf } from "./dates";
 import { isValidLog } from "./metrics";
+import { overlapOf, SPORT_MUSCLES, type MuscleGroup } from "./muscles";
 import { INTENSITY_RPE, RULES } from "./rules";
 import type { ISODate, Intensity, PlanReason, PlannedSession, Purpose, SessionLog, SessionStatus, SportId } from "./types";
 
@@ -48,20 +49,13 @@ function prevHardOf(ctx: PlanContextV2): ISODate | null {
 /** Deportes de fortalecimiento (ADR 0021: 1 día por semana si tienes alguno). */
 export const STRENGTH_SPORTS: readonly SportId[] = ["gym", "bodyweight"];
 
-/**
- * Zona que carga cada deporte (investigación §2 y §6.2): natación sobre todo tren superior; trote, trekking y fútbol
- * piernas; tenis cuerpo completo; gimnasio y peso corporal fortalecimiento. Solo "legs"/"upper" cuentan para no
- * repetir zona en días seguidos (criterio práctico, ADR 0021).
- */
-export const SPORT_REGION: Record<string, "legs" | "upper" | "full" | "strength"> = {
-  swimming: "upper",
-  running: "legs",
-  hiking: "legs",
-  football: "legs",
-  tennis: "full",
-  gym: "strength",
-  bodyweight: "strength",
-};
+/** Días hacia atrás que miran los músculos para repartir los turnos (ADR 0040). */
+export const MUSCLE_DAYS = 7;
+
+/** Grupos principales de un deporte planificado. Gimnasio y peso corporal dependen de los ejercicios: no se sabe aún. */
+function sportGroups(sportId: SportId): MuscleGroup[] {
+  return (Object.hasOwn(SPORT_MUSCLES, sportId) ? SPORT_MUSCLES[sportId]?.main : undefined) ?? [];
+}
 
 /** Deportes que el motor nunca propone solos (difíciles de coordinar): siempre van con un plan B (ADR 0021). */
 export const PLAN_B_SPORTS: readonly SportId[] = ["football"];
@@ -98,6 +92,8 @@ export interface PlanContextV2 {
   lightDates?: ISODate[];
   /** Hueco libre más largo de cada día, en minutos. Un día que no aparece no tiene límite conocido (ADR 0038). */
   freeMinutes?: Record<ISODate, number>;
+  /** Grupos principales que trabajaste cada día, desde 7 días antes de `fromDate` (ADR 0040). Sin esto, se rota por preferencia. */
+  musclesByDate?: Record<ISODate, MuscleGroup[]>;
 }
 
 export interface GeneratePlanV2Input {
@@ -466,11 +462,12 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
 
   // 2. Deportes (ADR 0017 y 0021): el foco se lleva la mayoría (con 2 sesiones, 1 y 1 para variar). Los demás turnos
   // van primero a los deportes que llevas ≥14 días sin hacer, luego a 1 día de fuerza si no hay en la semana, y luego
-  // rotan por preferencia. Al final se reordena para no cargar la misma zona dos días seguidos, si hay cómo.
+  // rotan: si no caben todos, primero los que más músculos descansados trabajan (ADR 0040); si caben, por preferencia.
+  // Al final se reordena para repetir menos los mismos músculos en días seguidos, si hay cómo.
   const focus = sports.find((s) => s.sportId === input.focusSportId)?.sportId ?? null;
   const others = sports.filter((s) => s.sportId !== focus).map((s) => s.sportId);
   type SlotWhy = "focus" | "resume" | "strength" | "variety" | "rotation";
-  type Slot = { sportId: SportId; why: SlotWhy; days?: number };
+  type Slot = { sportId: SportId; why: SlotWhy; days?: number; muscles?: MuscleGroup[] };
   const pool = focus ? others : sports.map((s) => s.sportId);
   const daysSince = (sp: SportId): number | null => {
     const last = input.lastDoneBySport?.[sp];
@@ -490,10 +487,33 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   const queue: Slot[] = [
     ...resume.map((sp): Slot => ({ sportId: sp, why: "resume", days: daysSince(sp)! })),
     ...(strength ? [{ sportId: strength, why: "strength" as const }] : []),
-    ...pool.filter((sp) => !resume.includes(sp) && sp !== strength).map((sp): Slot => ({ sportId: sp, why: "rotation" })),
   ];
   const focusCount = !focus ? 0 : others.length === 0 ? k : k === 2 ? 1 : k - Math.floor(k / 3);
   const otherCount = k - focusCount;
+  const keptActive = existing.filter((s) => counts(s, ctx.fromDate));
+  // De una sesión hecha manda tu registro: si hiciste el plan B, cuentan los músculos de lo que hiciste.
+  const logRules = (s: PlannedSession) => s.status === "done" && ctx.musclesByDate?.[s.date] !== undefined;
+  const rotating = pool.filter((sp) => !queue.some((x) => x.sportId === sp));
+  const turns = Math.max(0, otherCount - queue.length);
+  if (ctx.musclesByDate && turns > 0 && turns < rotating.length) {
+    // Cada turno es para el deporte con mayor parte de sus músculos sin trabajar en 7 días ni en el resto de la semana.
+    const since = addDays(ctx.fromDate, -MUSCLE_DAYS);
+    const covered7 = new Set<MuscleGroup>([
+      ...Object.entries(ctx.musclesByDate).flatMap(([d, groups]) => (d >= since && d <= ctx.fromDate ? groups : [])),
+      ...[...keptActive.filter((s) => !logRules(s)).map((s) => s.sportId), ...(focus && focusCount > 0 ? [focus] : []), ...queue.map((x) => x.sportId)].flatMap(sportGroups),
+    ]);
+    const byPreference = rotating.slice(0, turns);
+    const left = [...rotating];
+    const restedOf = (sp: SportId) => sportGroups(sp).filter((g) => !covered7.has(g));
+    const share = (sp: SportId) => restedOf(sp).length / Math.max(1, sportGroups(sp).length);
+    for (let i = 0; i < turns; i++) {
+      const pick = left.reduce((a, b) => (share(b) > share(a) ? b : a));
+      const rested = restedOf(pick);
+      queue.push({ sportId: pick, why: "rotation", ...(!byPreference.includes(pick) && rested.length > 0 ? { muscles: rested } : {}) });
+      left.splice(left.indexOf(pick), 1);
+      rested.forEach((g) => covered7.add(g));
+    }
+  } else queue.push(...rotating.map((sp): Slot => ({ sportId: sp, why: "rotation" })));
   const otherIdx = days.map((_, i) => i).filter((i) => (focus ? i % 3 === 2 : true)).slice(0, otherCount);
   for (let i = k - 1; otherIdx.length < otherCount && i >= 0; i--) if (!otherIdx.includes(i)) otherIdx.push(i);
   otherIdx.sort((a, b) => a - b);
@@ -510,9 +530,8 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
 
   // Intensidad (ADR 0017): como máximo floor(n/3) exigentes en la semana, nunca en días seguidos, solo en días del
   // foco; suave el día después de una exigente. Y la sesión larga: la última sesión base del foco, si su tope
-  // supera tu duración típica. Es una función del orden de deportes para que la zona no empeore esto.
+  // supera tu duración típica. Es una función del orden de deportes para que reordenar no empeore esto.
   const isHard = (s: PlannedSession) => effectiveIntensity(s, ctx) === "hard";
-  const existingActive = existing.filter((s) => counts(s, ctx.fromDate));
   const noHard = new Set(ctx.noHardDates ?? []);
   const prevHard = prevHardOf(ctx);
   const light = new Set(ctx.lightDates ?? []);
@@ -532,8 +551,8 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     return long > baseOf.get(focus!)! ? long : 0;
   };
   const intensityPlan = (order: SportId[]) => {
-    let hardAllowed = Math.floor((existingActive.length + k) / PLAN_V2.HARD_EVERY) - existingActive.filter(isHard).length;
-    const hardSet = new Set([...existingActive.filter(isHard).map((s) => s.date), ...loggedHardDates(ctx)]);
+    let hardAllowed = Math.floor((keptActive.length + k) / PLAN_V2.HARD_EVERY) - keptActive.filter(isHard).length;
+    const hardSet = new Set([...keptActive.filter(isHard).map((s) => s.date), ...loggedHardDates(ctx)]);
     if (prevHard) hardSet.add(prevHard);
     const intensity: Intensity[] = days.map(() => "moderate");
     const purpose: Purpose[] = days.map(() => "base");
@@ -567,28 +586,26 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     return { intensity, purpose, hard, longIdx };
   };
 
-  // Zona: entre los órdenes posibles (lugar y plan B), el que menos repite piernas o tren superior en días seguidos.
-  const zoneOf = (sp: SportId | undefined) => {
-    const r = sp ? SPORT_REGION[sp] : undefined;
-    return r === "legs" || r === "upper" ? r : null;
-  };
-  const fixedByDate = new Map(existing.filter((s) => counts(s, ctx.fromDate)).map((s) => [s.date, s.sportId]));
+  // Músculos (ADR 0040): entre los órdenes posibles (lugar y plan B), el que menos repite grupos principales en días
+  // seguidos. De lo ya hecho valen tus registros; de lo planificado, lo que carga cada deporte.
+  const knownGroups = new Map(Object.entries(ctx.musclesByDate ?? {}));
+  for (const s of keptActive) {
+    if (logRules(s)) continue;
+    knownGroups.set(s.date, [...new Set([...(knownGroups.get(s.date) ?? []), ...sportGroups(s.sportId)])]);
+  }
   const adjacencies = (order: Slot[]) => {
-    const byDate = new Map(fixedByDate);
-    days.forEach((d, i) => byDate.set(d, order[i]!.sportId));
+    const byDate = new Map(knownGroups);
+    days.forEach((d, i) => byDate.set(d, sportGroups(order[i]!.sportId)));
     let n = 0;
-    for (const [d, sp] of byDate) {
-      const z = zoneOf(sp);
-      if (z && zoneOf(byDate.get(addDays(d, 1))) === z) n++;
-    }
+    for (const [d, groups] of byDate) n += overlapOf(groups, byDate.get(addDays(d, 1)) ?? []);
     return n;
   };
   let slots = defaultSlots;
-  const zoneMoved = days.map(() => false);
+  const moved = days.map(() => false);
   if (days.every((d, i) => canDo(defaultSlots[i]!.sportId, d))) {
     let best = { order: defaultSlots, adj: adjacencies(defaultSlots), changed: 0 };
     const start = best.adj;
-    // La zona nunca empeora el entrenamiento: no quita exigentes ni la sesión larga del orden por defecto.
+    // Reordenar nunca empeora el entrenamiento: no quita exigentes ni la sesión larga del orden por defecto.
     const ref = intensityPlan(defaultSlots.map((x) => x.sportId));
     const keepsTraining = (order: Slot[]) => {
       const p = intensityPlan(order.map((x) => x.sportId));
@@ -615,7 +632,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     permute(defaultSlots, []);
     if (best.adj < start) {
       slots = best.order;
-      slots.forEach((s, i) => (zoneMoved[i] = s.sportId !== defaultSlots[i]!.sportId));
+      slots.forEach((s, i) => (moved[i] = s.sportId !== defaultSlots[i]!.sportId));
     }
   }
   const mix: SportId[] = slots.map((s) => s.sportId);
@@ -685,9 +702,10 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     else if (sportId !== mix[i] || slot.why === "focus") out.push(focus && sportId === focus ? { code: "focus", sportId } : { code: "rotation", sportId });
     else if (slot.why === "resume") out.push({ code: "resume", sportId, days: slot.days! });
     else out.push({ code: slot.why, sportId });
+    if (slot.muscles && sportId === slot.sportId) out.push({ code: "muscles", sportId, groups: slot.muscles });
     const alt = altOf(i);
     if (alt) out.push({ code: "plan_b", sportId: alt.sportId });
-    if (zoneMoved[i]) out.push({ code: "zone" });
+    if (moved[i]) out.push({ code: "zone" });
     if (purpose[i] === "quality") out.push({ code: "hard" });
     else if (purpose[i] === "recovery") out.push({ code: "recovery" });
     else if (intensity[i] === "moderate") out.push({ code: "moderate" });

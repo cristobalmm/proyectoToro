@@ -64,6 +64,7 @@ describe("reasonText", () => {
     expect(reasonText({ code: "strength", sportId: "tennis" }, name)).toBe("Tenis para tener 1 día de fuerza esta semana (la OMS recomienda 2).");
     expect(reasonText({ code: "variety", sportId: "tennis" }, name)).toBe("Turno de tenis para variar: la variedad ayuda a sostener el hábito.");
     expect(reasonText({ code: "zone" }, name)).toContain("criterio práctico");
+    expect(reasonText({ code: "muscles", sportId: "swimming", groups: ["chest", "back"] }, name)).toContain("carga pecho y espalda, y eso no aparece como foco en tus registros");
   });
 });
 
@@ -110,6 +111,11 @@ describe("whyLines", () => {
   });
   it("plan anterior sin razones: no inventa", () => {
     expect(whyLines(null, false, name)[0]).toContain("plan anterior a las explicaciones");
+  });
+
+  it("músculos: descarta grupos que no existen, y la razón entera si no queda ninguno (ADR 0040)", () => {
+    expect(parseReasons([{ code: "muscles", sportId: "swimming", groups: ["back", "x"] }])).toEqual([{ code: "muscles", sportId: "swimming", groups: ["back"] }]);
+    expect(parseReasons([{ code: "muscles", sportId: "swimming", groups: ["x"] }])).toBeNull();
   });
 });
 

@@ -70,20 +70,6 @@ describe("constantes de los criterios (ADR 0021 P4a)", () => {
   it("los deportes de fortalecimiento son gimnasio y peso corporal", () => {
     expect((planner as Record<string, unknown>).STRENGTH_SPORTS).toEqual(["gym", "bodyweight"]);
   });
-
-  it("cada deporte conocido tiene su zona del cuerpo; uno desconocido no tiene", () => {
-    const region = (planner as Record<string, unknown>).SPORT_REGION as Record<string, string> | undefined;
-    expect(region).toEqual({
-      swimming: "upper",
-      running: "legs",
-      hiking: "legs",
-      football: "legs",
-      tennis: "full",
-      gym: "strength",
-      bodyweight: "strength",
-    });
-    expect(region?.yoga).toBeUndefined();
-  });
 });
 
 describe("generatePlanV2 — variedad: con 2 sesiones, 1 del foco + 1 de otro deporte", () => {
@@ -384,10 +370,10 @@ describe("generatePlanV2 — zona del cuerpo en días seguidos", () => {
     ]);
   });
 
-  it("si todas las opciones cargan la misma zona (trote y trekking), no se mueve nada ni hay zone", () => {
+  it("si solo hay deportes de piernas, alterna los que menos músculos repiten (trote y trekking, ADR 0040)", () => {
     const { sessions } = gen({ focusSportId: "running", sports: [RUNNING, HIKING, SWIMMING], context: { availableDates: MON_TUE_WED } });
-    expect(sportsByDate(sessions)).toEqual([[D(0), "running"], [D(1), "running"], [D(2), "hiking"]]);
-    expect(allCodes(sessions)).not.toContain("zone");
+    expect(sportsByDate(sessions)).toEqual([[D(0), "running"], [D(1), "hiking"], [D(2), "running"]]);
+    expect(allCodes(sessions)).toContain("zone");
   });
 
   it("sin días seguidos la disposición por defecto ya es óptima: no hay zone", () => {
@@ -477,10 +463,9 @@ describe("generatePlanV2 — zona del cuerpo en días seguidos", () => {
   });
 
   it.each([
-    ["deporte sin zona conocida (yoga)", "yoga", [YOGA, SWIMMING], "swimming"],
-    ["cuerpo completo (tenis)", "tennis", [TENNIS, SWIMMING], "swimming"],
+    ["un deporte sin músculos conocidos (yoga)", "yoga", [YOGA, SWIMMING], "swimming"],
     ["fortalecimiento (gimnasio)", "gym", [GYM, RUNNING], "running"],
-  ] as const)("dos días seguidos de %s no cuentan como misma zona: no se mueve nada", (_name, focus, sports, other) => {
+  ] as const)("dos días seguidos de %s no cuentan como repetir músculos: no se mueve nada", (_name, focus, sports, other) => {
     const { sessions } = gen({ focusSportId: focus, sports: [...sports], context: { availableDates: MON_TUE_WED } });
     expect(sportsByDate(sessions)).toEqual([[D(0), focus], [D(1), focus], [D(2), other]]);
     expect(allCodes(sessions)).not.toContain("zone");
@@ -528,7 +513,8 @@ describe("generatePlanV2 — criterios nuevos y fútbol con plan B", () => {
     const long = (xs: PlannedSession[]) => xs.some((x) => x.purpose === "long");
     expect(hard(alias)).toBe(2);
     expect(hard(real)).toBeGreaterThanOrEqual(hard(alias));
-    expect(long(real)).toBe(long(alias));
+    // Puede ganar la larga, nunca perderla.
+    if (long(alias)) expect(long(real)).toBe(true);
   });
 
   it("sin plan B posible, el fútbol olvidado igual no se propone", () => {

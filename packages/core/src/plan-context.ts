@@ -1,6 +1,8 @@
 import { addDays, datesOfWeek } from "./dates";
+import type { GymRow } from "./gym";
 import { isValidLog } from "./metrics";
-import { recentMaxBySport, type LoggedIntensity, type PlanContextV2 } from "./planner";
+import { musclesByDate } from "./muscles";
+import { MUSCLE_DAYS, recentMaxBySport, type LoggedIntensity, type PlanContextV2 } from "./planner";
 import { INTENSITY_RPE, plannedLoad } from "./rules";
 import type { ISODate, PlannedSession, SessionLog, SportId } from "./types";
 
@@ -23,6 +25,8 @@ export function buildPlanContextV2(input: {
   logs: SessionLog[];
   /** Sesiones del plan vigente de la semana anterior (para la exigente del domingo). */
   prevWeekSessions?: PlannedSession[];
+  /** Ejercicios de gimnasio anotados en los últimos 7 días, uno por registro. null: no se pudieron leer (ADR 0040). */
+  gym?: { date: ISODate; rows: GymRow[] }[] | null;
 }): { context: PlanContextV2; trainedDates: ISODate[] } {
   const { weekStart, today, calendar } = input;
   const valid = input.logs.filter(isValidLog);
@@ -64,6 +68,8 @@ export function buildPlanContextV2(input: {
       recentMaxMin: recentMaxBySport(valid, today),
       ...(lightDates.length > 0 ? { lightDates } : {}),
       ...(calendar.freeMinutes ? { freeMinutes: calendar.freeMinutes } : {}),
+      // Si los ejercicios no se pudieron leer, el motor no puede decir qué no trabajaste: rota por preferencia.
+      ...(input.gym === null ? {} : { musclesByDate: musclesByDate(valid, input.gym ?? [], addDays(today, -MUSCLE_DAYS), today) }),
     },
     trainedDates,
   };
