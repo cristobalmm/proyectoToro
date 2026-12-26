@@ -8,7 +8,7 @@ import { saveDayAdjustment } from "@/app/actions/day-adjust";
 import { editPlan, logEditedSession } from "@/app/actions/plan-edit";
 import { busyText } from "@/lib/coach/failure";
 import { COACH } from "@/lib/coach/messages";
-import { FORM_FIELDS, isCard, restoreCard, toModelTurn, type Card, type Turn } from "@/lib/coach/cards";
+import { COACH_STORE, FORM_FIELDS, isCard, restoreCard, toModelTurn, type Card, type Turn } from "@/lib/coach/cards";
 import type { CoachProposal } from "@/lib/coach/proposals";
 import { STALE as PLAN_STALE } from "@/lib/plan/plan-messages";
 import { LOG_STALE, LOG_STALE_CHAT } from "@/lib/plan/log-messages";
@@ -58,7 +58,6 @@ async function applyProposal(p: CoachProposal): Promise<string | null | { note: 
 }
 
 const PLAN_STALE_CHAT = "Tu plan cambió desde que el coach lo propuso: no se aplicó. Pídeselo de nuevo.";
-const STORE = "coach-chat";
 const SUGGESTIONS = ["¿Cómo voy esta semana?", "¿Por qué tengo esta sesión hoy?", "¿Qué logro tengo más cerca?", "Mañana estoy fuera de casa"];
 
 const ERRORS: Record<CoachError, string> = {
@@ -94,7 +93,7 @@ export function CoachChat({ name }: { name: string | null }) {
 
   useEffect(() => {
     try {
-      const saved = JSON.parse(sessionStorage.getItem(STORE) ?? "[]");
+      const saved = JSON.parse(sessionStorage.getItem(COACH_STORE) ?? "[]");
       if (Array.isArray(saved)) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- la conversación vive en el navegador
         setTurns(
@@ -113,7 +112,7 @@ export function CoachChat({ name }: { name: string | null }) {
   }, []);
   useEffect(() => {
     try {
-      sessionStorage.setItem(STORE, JSON.stringify(turns.slice(-30)));
+      sessionStorage.setItem(COACH_STORE, JSON.stringify(turns.slice(-30)));
     } catch {}
   }, [turns]);
   // Solo al llegar un mensaje nuevo: aplicar o descartar una tarjeta no debe mover la vista.

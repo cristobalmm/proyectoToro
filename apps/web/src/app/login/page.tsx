@@ -1,4 +1,5 @@
 import { Wordmark } from "@/components/brand/Wordmark";
+import Link from "next/link";
 import { LoginOptions } from "./LoginOptions";
 
 type Props = { searchParams: Promise<{ error?: string }> };
@@ -45,7 +46,10 @@ export default async function LoginPage({ searchParams }: Props) {
           )}
           <p className="mt-4 text-sm text-muted">
             Usamos tu correo (y, si entras con Google, tu nombre) solo para identificarte. El código sirve para cuentas
-            que ya existen: la primera vez, entra con Google.
+            que ya existen: la primera vez, entra con Google.{" "}
+            <Link href="/privacidad" className="underline underline-offset-4">
+              Qué datos guardamos
+            </Link>
           </p>
         </div>
       </main>

@@ -32,7 +32,8 @@ export function CodeLogin({ primaryStyle }: { primaryStyle: boolean }) {
           {notice ?? (
             <>
               Si <strong>{email}</strong> tiene cuenta en Toro, te enviamos un código (revisa también spam). Vence en 15
-              minutos.
+              minutos. Si ya habías pedido uno hace poco, usa ese. Si no llega, espera un
+              rato o entra con Google.
             </>
           )}
         </p>

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { deletePushSubscription } from "@/app/actions/push";
 import { signOut } from "@/app/auth/actions";
+import { COACH_STORE } from "@/lib/coach/cards";
 
 /**
  * "Cerrar sesión" que primero quita los avisos de este dispositivo (ADR 0024): si no, en un teléfono compartido los
@@ -25,6 +26,10 @@ export function SignOutButton() {
     } catch {
       // Sin avisos que quitar o sin soporte: se cierra la sesión igual.
     }
+    try {
+      // La conversación con el Coach queda en la pestaña: quien entre después no debe verla.
+      sessionStorage.removeItem(COACH_STORE);
+    } catch {}
     try {
       await signOut(); // redirige a /login
     } finally {

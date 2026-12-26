@@ -16,8 +16,8 @@
 - Solo para cuentas que ya existen (`shouldCreateUser: false`): por correo no se crean cuentas. La primera vez se
   entra con Google.
 - No se revela si un correo tiene cuenta: al pedir el código la respuesta es la misma ("si tiene cuenta, te
-  enviamos un código"). El límite de envío también: solo le pasa a correos con cuenta, así que se responde como
-  enviado ("si tiene cuenta, ya le enviamos uno hace poco").
+  enviamos un código"). El límite de envío de Supabase también: solo le pasa a correos con cuenta, así que se responde
+  con el mismo texto (corregido en el ADR 0042: antes decía "ya le enviamos uno hace poco" y eso delataba la cuenta).
 - En la app instalada el código va primero y Google queda como opción secundaria (con la explicación). En el
   navegador, Google primero, como antes.
 - Lógica pura (limpiar correo y código, traducir errores) en `lib/auth/login-code.ts`, con tests. Una sola acción
@@ -34,6 +34,6 @@
 - `signInWithOtp` y `verifyOtp` corren en el servidor: Supabase limita los intentos por la IP de Vercel, no por la
   de cada persona. Por eso el código es de 8 dígitos y vence en 15 minutos. Alguien que sepa el correo del dueño
   puede hacer que le lleguen códigos no pedidos y gastar el límite de envío (30 por hora al activar un SMTP propio; no
-  entra, pero molesta). Antes de abrir la app a más personas (fase 5): un límite propio por correo.
+  entra, pero molesta). Antes de abrir la app a más personas (fase 5): un límite propio por correo (hecho: ADR 0042).
 - La sesión que quedó dentro de la hoja de Safari no sirve para la app: hay que cerrar la hoja (X), abrir la app desde
   el ícono y entrar con el código.

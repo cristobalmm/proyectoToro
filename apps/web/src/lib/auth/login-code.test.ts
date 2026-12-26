@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSendRateLimited, isUnknownAccount, normalizeCode, normalizeEmail, sendCodeError, verifyCodeError } from "./login-code";
+import { isSendRateLimited, isUnknownAccount, normalizeCode, normalizeEmail, verifyCodeError } from "./login-code";
 
 describe("normalizeEmail", () => {
   it("limpia espacios y mayúsculas", () => {
@@ -28,7 +28,6 @@ describe("errores", () => {
     expect(isSendRateLimited("over_email_send_rate_limit")).toBe(true);
     expect(isSendRateLimited("over_request_rate_limit")).toBe(true);
     expect(isSendRateLimited("otp_disabled")).toBe(false);
-    expect(sendCodeError()).toMatch(/No se pudo enviar/);
   });
   it("verificación: código malo vs. otro error", () => {
     expect(verifyCodeError("otp_expired")).toMatch(/no es correcto o ya venció/);

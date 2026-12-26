@@ -6,10 +6,11 @@ import {
   isUnknownAccount,
   normalizeCode,
   normalizeEmail,
-  RATE_LIMITED_HINT,
-  sendCodeError,
+  SEND_LIMIT_HINT,
+  VERIFY_LIMIT_ERROR,
   verifyCodeError,
 } from "@/lib/auth/login-code";
+import { allowAttempt } from "@/lib/rate-limit";
 import { siteUrl } from "@/lib/site-url";
 import { createClient } from "@/lib/supabase/server";
 
@@ -58,16 +59,18 @@ export async function codeLogin(_prev: CodeState, formData: FormData): Promise<C
   if (intent === "verify") {
     const token = normalizeCode(formData.get("code"));
     if (!token) return { step: "code", email, error: "Revisa el código: son solo los números del correo." };
+    if (!(await allowAttempt("login_verify", email))) return { step: "code", email, error: VERIFY_LIMIT_ERROR };
     const { error } = await supabase.auth.verifyOtp({ email, token, type: "email" });
     if (error) return { step: "code", email, error: verifyCodeError(error.code) };
     redirect("/");
   }
 
+  // Antes de preguntarle a Supabase: el límite cuenta igual para correos con y sin cuenta (ADR 0042).
+  if (!(await allowAttempt("login_send", email))) return { step: "code", email, notice: SEND_LIMIT_HINT };
   const { error } = await supabase.auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
-  if (error && isSendRateLimited(error.code)) return { step: "code", email, notice: RATE_LIMITED_HINT };
-  if (error && !isUnknownAccount(error.code)) {
-    console.error("[login] enviar código", error.code ?? error.message);
-    return { step: "email", email, error: sendCodeError() };
+  if (error && !isSendRateLimited(error.code) && !isUnknownAccount(error.code)) {
+    // Un envío que falla solo le pasa a correos con cuenta: mostrarlo revelaría cuáles son. Queda en el log.
+    console.error("[login] enviar código", error.code ?? error.name);
   }
   return { step: "code", email };
 }

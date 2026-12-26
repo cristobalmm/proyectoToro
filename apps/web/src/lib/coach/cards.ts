@@ -5,6 +5,9 @@ import type { CoachProposal } from "@/lib/coach/proposals";
 import { isDayChoice, isFacility } from "@/lib/plan/day-adjust";
 import { parseEditRequest } from "@/lib/plan/edit-request";
 
+/** Clave de sessionStorage de la conversación; se borra al cerrar sesión. */
+export const COACH_STORE = "coach-chat";
+
 const STATES = ["open", "applying", "applied", "discarded"] as const;
 
 /** Una propuesta y lo que hiciste con ella (solo vive en esta pestaña, como la conversación). */
