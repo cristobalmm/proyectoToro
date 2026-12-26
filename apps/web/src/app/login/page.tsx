@@ -2,7 +2,7 @@ import { Wordmark } from "@/components/brand/Wordmark";
 import Link from "next/link";
 import { LoginOptions } from "./LoginOptions";
 
-type Props = { searchParams: Promise<{ error?: string }> };
+type Props = { searchParams: Promise<{ error?: string; cuenta?: string }> };
 
 export const metadata = { title: "Entrar — proyectoToro" };
 
@@ -13,7 +13,7 @@ const ERRORS: Record<string, string> = {
 };
 
 export default async function LoginPage({ searchParams }: Props) {
-  const { error } = await searchParams;
+  const { error, cuenta } = await searchParams;
   const message = error ? (ERRORS[error] ?? ERRORS.google) : null;
 
   return (
@@ -38,6 +38,11 @@ export default async function LoginPage({ searchParams }: Props) {
           <p className="mb-8 text-[17px] leading-[1.45]">
             Planifica tu semana deportiva y mira tu avance real, sin adornos.
           </p>
+          {cuenta === "borrada" && (
+            <p className="mb-6 rounded-[18px] bg-white p-4 text-[15px] leading-[1.45] ring-[1.5px] ring-line" role="status">
+              Tu cuenta y tus datos se borraron.
+            </p>
+          )}
           <LoginOptions />
           {message && (
             <p className="mt-3 text-sm text-buoy" role="alert" aria-live="assertive">

@@ -137,6 +137,8 @@ Reglas iniciales (configurables en `core/src/rules.ts`):
 - Endpoints de cron protegidos con `CRON_SECRET`.
 - Límite de mensajes de chat por usuario/día para no agotar el plan gratuito del proveedor (ADR 0015).
 - Límite de intentos por correo al entrar y por cuenta al probar links de calendario (`take_rate_limit`, ADR 0042).
+- Cada persona puede borrar su cuenta y sus datos desde la app (ADR 0043). Toda tabla nueva con datos de una persona debe
+  borrarse en cascada con `profiles`.
 - `/privacidad` (pública) dice qué se guarda y quién lo recibe: si cambia eso en el código, cambia la página.
 
 ## 7. Observabilidad

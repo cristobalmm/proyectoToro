@@ -85,7 +85,14 @@ export default function PrivacyPage() {
             apagar los avisos.
           </p>
           <p>
-            Para pedir una copia de tus datos o borrar tu cuenta con todo lo que tiene,{" "}
+            Puedes{" "}
+            <Link href="/configuracion/cuenta" className="font-semibold underline underline-offset-4">
+              borrar tu cuenta
+            </Link>{" "}
+            y todo lo que registraste, cuando quieras. No se puede deshacer.
+          </p>
+          <p>
+            Para pedir una copia de tus datos,{" "}
             {contact ? (
               <>
                 escribe a{" "}
