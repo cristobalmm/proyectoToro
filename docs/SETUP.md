@@ -80,8 +80,7 @@ Comandos útiles: `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build`.
 
 Desde aquí, cada push a `main` despliega solo, y cada PR recibe una URL de preview.
 
-Opcional: `PRIVACY_CONTACT_EMAIL` es el correo que se muestra en `/privacidad` para pedir una copia de los datos o borrar la
-cuenta. Es público: usa uno que no te moleste mostrar. Sin él, la página dice que le escriban a quien los invitó. Se fija
+Opcional: `PRIVACY_CONTACT_EMAIL` es el correo que se muestra en `/privacidad` para pedir una copia de los datos. Es público: usa uno que no te moleste mostrar. Sin él, la página dice que le escriban a quien los invitó. Se fija
 al compilar: después de cambiarlo, haz **Redeploy**.
 
 ## 4. CI

@@ -119,18 +119,17 @@ export default async function SetupPage() {
             <span aria-hidden="true" className="text-xl">›</span>
           </Link>
         )}
-        {!firstTime && (
-          <Link
-            href="/privacidad"
-            className="mx-6 mt-2.5 flex min-h-[56px] items-center justify-between rounded-[18px] bg-white px-4 py-3 ring-[1.5px] ring-line"
-          >
-            <span>
-              <span className="block font-semibold">Privacidad</span>
-              <span className="block text-[13px] text-muted">Qué guardamos y quién lo recibe</span>
-            </span>
-            <span aria-hidden="true" className="text-xl">›</span>
-          </Link>
-        )}
+        {/* También la primera vez: quien no quiere seguir puede leer qué se guarda y borrar su cuenta. */}
+        <Link
+          href="/privacidad"
+          className="mx-6 mt-2.5 flex min-h-[56px] items-center justify-between rounded-[18px] bg-white px-4 py-3 ring-[1.5px] ring-line"
+        >
+          <span>
+            <span className="block font-semibold">Privacidad</span>
+            <span className="block text-[13px] text-muted">Qué guardamos, quién lo recibe y cómo borrar tu cuenta</span>
+          </span>
+          <span aria-hidden="true" className="text-xl">›</span>
+        </Link>
         {loadError ? (
           <div className="mx-6 mt-8 rounded-[18px] bg-white p-4 ring-[1.5px] ring-line" role="alert">
             <p className="text-[15px] leading-[1.45]">

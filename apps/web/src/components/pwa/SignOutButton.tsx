@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { deletePushSubscription } from "@/app/actions/push";
 import { signOut } from "@/app/auth/actions";
-import { COACH_STORE } from "@/lib/coach/cards";
+import { devicePushSubscription, forgetCoachChat } from "@/lib/leave-device";
 
 /**
  * "Cerrar sesión" que primero quita los avisos de este dispositivo (ADR 0024): si no, en un teléfono compartido los
@@ -16,20 +16,12 @@ export function SignOutButton() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    try {
-      const reg = "serviceWorker" in navigator ? await navigator.serviceWorker.getRegistration("/") : undefined;
-      const sub = reg && "pushManager" in reg ? await reg.pushManager.getSubscription() : null;
-      if (sub) {
-        await deletePushSubscription(sub.endpoint).catch(() => undefined);
-        await sub.unsubscribe().catch(() => undefined);
-      }
-    } catch {
-      // Sin avisos que quitar o sin soporte: se cierra la sesión igual.
+    const sub = await devicePushSubscription();
+    if (sub) {
+      await deletePushSubscription(sub.endpoint).catch(() => undefined);
+      await sub.unsubscribe().catch(() => undefined);
     }
-    try {
-      // La conversación con el Coach queda en la pestaña: quien entre después no debe verla.
-      sessionStorage.removeItem(COACH_STORE);
-    } catch {}
+    forgetCoachChat();
     try {
       await signOut(); // redirige a /login
     } finally {

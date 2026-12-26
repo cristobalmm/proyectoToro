@@ -38,8 +38,7 @@ enviamos un código hace poco". Eso permitía averiguar quién tiene cuenta.
   se ve afectado, aunque en la app instalada del iPhone abre Safari (ADR 0025).
 - Quien llame directo a Supabase con la llave pública se salta nuestro límite, pero ahí Supabase sí ve su IP real y aplica el
   suyo.
-- Todavía no hay un botón para borrar la cuenta: se pide por correo y se borra en Supabase (Authentication → Users), que
-  arrastra todos sus datos.
+- Borrar la cuenta desde la app: ADR 0043.
 - La página describe el código de hoy; no es una revisión legal.
 
 ## Alternativas descartadas
