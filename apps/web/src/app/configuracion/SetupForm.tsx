@@ -10,6 +10,9 @@ import { submitKeeping } from "@/lib/submit-keeping";
 
 export type CatalogSport = { id: string; name: string; requirements: string[]; defaultDuration: number };
 
+/** Señales de que la persona ya está usando la pantalla. */
+const TOUCHES = ["pointerdown", "touchstart", "wheel", "keydown"] as const;
+
 type Props = {
   catalog: CatalogSport[];
   initial: SetupInput;
@@ -129,6 +132,24 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, asksRouti
     setDraftRead(true);
     // Solo al abrir: después manda el formulario.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // Al llegar con #seccion (tarjeta de novedades), Next la busca mientras carga y todavía no existe: se baja aquí.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    const heading = id ? document.getElementById(id) : null;
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    // Lo de arriba (la tarjeta de avisos) puede aparecer un poco después y empujar: se corrige por 3 s o hasta que tocas algo.
+    const follow = new ResizeObserver(() => heading.closest("section")?.scrollIntoView());
+    follow.observe(document.body);
+    const stop = () => {
+      follow.disconnect();
+      clearTimeout(timer);
+      for (const e of TOUCHES) window.removeEventListener(e, stop);
+    };
+    const timer = setTimeout(stop, 3000);
+    for (const e of TOUCHES) window.addEventListener(e, stop, { passive: true });
+    return stop;
   }, []);
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- patrón anterior a Next 16 (ADR 0033)
@@ -287,7 +308,7 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, asksRouti
       {asksExperience && (
         <section className="px-6 pt-8" aria-labelledby="level-title">
           <input type="hidden" name="asksExperience" value="1" />
-          <h2 id="level-title" className="font-display text-[26px] font-extrabold leading-none">
+          <h2 id="level-title" tabIndex={-1} className="outline-none font-display text-[26px] font-extrabold leading-none">
             ¿Cómo partes?
           </h2>
           <div role="radiogroup" aria-labelledby="level-title" className="mt-4 flex flex-col gap-2">
@@ -400,7 +421,7 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, asksRouti
       {asksRoutine && (
         <section className="px-6 pt-9" aria-labelledby="plan-title">
           <input type="hidden" name="asksRoutine" value="1" />
-          <h2 id="plan-title" className="font-display text-[26px] font-extrabold leading-none">
+          <h2 id="plan-title" tabIndex={-1} className="outline-none font-display text-[26px] font-extrabold leading-none">
             ¿Ya tienes un plan?
           </h2>
           <div role="radiogroup" aria-labelledby="plan-title" className="mt-4 flex flex-col gap-2">

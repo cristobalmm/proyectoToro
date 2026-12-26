@@ -34,6 +34,7 @@ const ACHIEVEMENT_LOGS = 5000;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
 import { DiscoverCard } from "@/components/today/DiscoverCard";
+import { NewsSheet } from "@/components/today/NewsSheet";
 import { ProgressionCard } from "@/components/today/ProgressionCard";
 import { TodayView } from "@/components/today/TodayView";
 import { WeighCard } from "@/components/today/WeighCard";
@@ -61,7 +62,7 @@ import { createClient } from "@/lib/supabase/server";
 const SESSION_COLUMNS =
   "planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)" as const;
 
-type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string; cierre?: string }> };
+type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?: string; cierre?: string; novedades?: string }> };
 
 /**
  * Pantalla Hoy (fase 1c): tu plan real de la semana y check-in.
@@ -69,9 +70,9 @@ type Props = { searchParams: Promise<{ demo?: string; peso?: string; progresion?
  */
 export default async function Home({ searchParams }: Props) {
   if (!isSupabaseConfigured()) {
-    const { demo, peso, progresion, cierre } = await searchParams;
+    const { demo, peso, progresion, cierre, novedades } = await searchParams;
     const { model, today } = cierre ? previewRecapModel() : previewModel(PREVIEW_DEMOS.find((x) => x === demo) ?? "swimming");
-    // `?cierre=1` muestra el cierre de semana;
+    // `?cierre=1` muestra el cierre de semana; `?novedades=1`, la tarjeta de novedades;
     // `?peso=1` muestra la tarjeta de pesaje; `?progresion=minutes|days|down`, la de progresión (ADR 0021, P4b).
     const demoSuggestion: ProgressionSuggestion | null =
       progresion === "minutes"
@@ -82,8 +83,9 @@ export default async function Home({ searchParams }: Props) {
             ? { direction: "down", change: "days", from: 4, to: 3, weeks: 2 }
             : null;
     const notice =
-      peso || demoSuggestion ? (
+      peso || demoSuggestion || novedades ? (
         <>
+          {novedades && <NewsSheet userId={null} startedOn="2000-01-01" />}
           {demoSuggestion && (
             <ProgressionCard
               suggestion={demoSuggestion}
@@ -498,6 +500,7 @@ export default async function Home({ searchParams }: Props) {
       model={model}
       notice={
         <>
+          <NewsSheet userId={user.id} startedOn={startedOn} />
           {progressionCard}
           <DiscoverCard userId={user.id} hasCalendar={calendarsRes.error ? null : (calendarsRes.data ?? []).length > 0} hasLogs={history.length > 0}>
             {reminder.due ? <WeighCard reminder={reminder} /> : null}
