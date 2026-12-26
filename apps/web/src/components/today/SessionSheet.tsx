@@ -39,6 +39,8 @@ export type SessionSheetProps = {
   /** Meta de días de esta semana. */
   weekTargetDays: number;
   preview: boolean;
+  /** Recién empieza (ADR 0045): lo que agrega parte corto y suave. */
+  starting?: boolean;
   /** Se cierra; `message` es lo que Hoy debe decir (guardado, avisos o que el plan cambió). */
   onClose: (message?: string) => void;
   /** "La hice": pasa al formulario de registro (ADR 0027). Todavía no se guarda nada. */
@@ -54,7 +56,7 @@ const MAX_MIN = RULES.maxSessionMinutes;
  * del día. Si la edición tiene advertencias, no guarda: muestra por qué es arriesgado, una alternativa y
  * "Guardar igual". Todo se guarda sobre el plan que ves (`planId`).
  */
-export function SessionSheet({ session, addDate, today, weekStart, planId, sports, sessionsByDay, weekTargetDays, preview, onClose, onLog }: SessionSheetProps) {
+export function SessionSheet({ session, addDate, today, weekStart, planId, sports, sessionsByDay, weekTargetDays, preview, starting = false, onClose, onLog }: SessionSheetProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -63,8 +65,8 @@ export function SessionSheet({ session, addDate, today, weekStart, planId, sport
 
   const [date, setDate] = useState(startDate);
   const [sportId, setSportId] = useState(session?.sportId ?? sports[0]?.id ?? "");
-  const [duration, setDuration] = useState(String(session?.durationMin ?? 45));
-  const [intensity, setIntensity] = useState<Intensity>(session?.intensity ?? "moderate");
+  const [duration, setDuration] = useState(String(session?.durationMin ?? (starting ? 30 : 45)));
+  const [intensity, setIntensity] = useState<Intensity>(session?.intensity ?? (starting ? "easy" : "moderate"));
   // Nunca se elige un estado por ti: una pendiente de un día pasado parte sin estado (marca si la hiciste).
   const [status, setStatus] = useState<Status | null>(session ? initialStatus(session, today) : null);
   const [phase, setPhase] = useState<"form" | "confirm" | "remove">("form");

@@ -32,10 +32,12 @@ export function CodeLogin({ primaryStyle }: { primaryStyle: boolean }) {
           {notice ?? (
             <>
               Si <strong>{email}</strong> tiene cuenta en Toro, te enviamos un código (revisa también spam). Vence en 15
-              minutos. Si ya habías pedido uno hace poco, usa ese. Si no llega, espera un
-              rato o entra con Google.
+              minutos. Si ya habías pedido uno hace poco, usa ese.
             </>
           )}
+        </p>
+        <p id="login-code-new" className="text-[15px] font-semibold leading-[1.45]">
+          ¿Es tu primera vez? No te va a llegar: entra con Google. También sirve si tienes cuenta y el código no llega.
         </p>
         <input type="hidden" name="email" value={email} />
         <label htmlFor="login-code" className="text-[13px] font-semibold">
@@ -51,7 +53,7 @@ export function CodeLogin({ primaryStyle }: { primaryStyle: boolean }) {
           maxLength={12}
           required
           aria-invalid={Boolean(error)}
-          aria-describedby={error ? "login-code-hint login-code-err" : "login-code-hint"}
+          aria-describedby={`login-code-hint login-code-new${error ? " login-code-err" : ""}`}
           className={`${field} text-center font-display text-2xl tracking-[0.3em]`}
         />
         {error && (

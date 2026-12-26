@@ -74,6 +74,21 @@ export function SessionDetailSheet({ session: s, statusText, onEdit, onClose }: 
                 </ul>
               </div>
             ))}
+            {s.guide.how && (
+              <details open={s.guide.how.open} className="mt-3 border-t border-line pt-1">
+                <summary className="flex min-h-11 cursor-pointer items-center text-[15px] font-semibold underline underline-offset-4">
+                  Cómo se hace cada ejercicio
+                </summary>
+                <dl className="flex flex-col gap-2 pb-1 text-[15px] leading-[1.45]">
+                  {s.guide.how.items.map((x) => (
+                    <div key={x.name}>
+                      <dt className="font-semibold">{x.name}</dt>
+                      <dd>{x.text}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+            )}
             {s.guide.notes.map((line) => (
               <p key={line} className="mt-3 text-[15px] leading-[1.45]">
                 {line}

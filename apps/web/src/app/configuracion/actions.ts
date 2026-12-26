@@ -1,6 +1,6 @@
 "use server";
 
-import { toAvailabilitySlots, validateSetup, type DayPart, type SetupInput, type SetupIssue } from "@coach/core";
+import { toAvailabilitySlots, validateSetup, type DayPart, type Experience, type SetupInput, type SetupIssue } from "@coach/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -24,7 +24,10 @@ function parseForm(formData: FormData): SetupInput {
     parts: PARTS.filter((p) => formData.get(`slot_${weekday}_${p}`) === "on"),
   }));
   const focus = formData.get("focus");
+  // El formulario solo manda "asksExperience" si la base ya tiene la columna (migración 0026).
+  const asks = formData.get("asksExperience") === "1";
   return {
+    ...(asks ? { experience: (formData.get("experience") ?? null) as Experience | null } : {}),
     targetDaysPerWeek: Number(formData.get("targetDays")),
     focusSportId: typeof focus === "string" && focus !== "" ? focus : null,
     sports,
@@ -69,6 +72,14 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
     return { errors: [], saveError: "No se pudo guardar. Revisa tu conexión e inténtalo de nuevo." };
   }
 
+  // Aparte de la función SQL (ADR 0045). Va antes de rehacer el plan, que la usa.
+  let experienceError = false;
+  if (input.experience !== undefined) {
+    const saved = await supabase.from("profiles").update({ experience: input.experience }).eq("id", user.id);
+    if (saved.error) console.error("[setup] experiencia", saved.error);
+    experienceError = Boolean(saved.error);
+  }
+
   // Ya se guardó: las páginas que el navegador tenía en caché (30 s, next.config) muestran datos viejos.
   // Se invalidan todas, también si después falla el replan (la configuración nueva igual quedó guardada).
   revalidatePath("/", "layout");
@@ -87,5 +98,8 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
     }
   }
 
+  if (experienceError) {
+    return { errors: [], saveError: "Se guardó todo menos cómo partes. Vuelve a tocar Guardar." };
+  }
   redirect("/");
 }

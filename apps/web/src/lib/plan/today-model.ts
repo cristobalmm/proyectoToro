@@ -142,11 +142,15 @@ export type TodayModel = {
   /** Sesiones pendientes de días posteriores a hoy (para la proyección honesta). */
   futurePending: { count: number; minutes: number };
   hasPlan: boolean;
+  /** Recién empieza (ADR 0045): una sesión que agrega parte en suave. */
+  starting: boolean;
   todaySessions: SessionView[];
   /** Las tres métricas del carrusel (ADR 0016). */
   slides: MetricSlide[];
   /** Meta rebajada porque partiste a mitad de esta semana (ADR 0029). null si no aplica o si ya la cambiaste tú. */
   firstWeek: { from: number; to: number } | null;
+  /** Armaste tu semana en esta y no tiene sesiones ni registros (ni la ajustaste tú): el lunes en que parte tu plan (ADR 0044). */
+  startsOn: string | null;
   /** Base de la constancia para recalcularla en pantalla (registro optimista); las reglas están en el core. */
   consistency: ConsistencyBase & {
     /** Días posteriores a hoy con sesiones planificadas pendientes. */
@@ -205,6 +209,8 @@ export function buildTodayModel(input: {
   gymEnabled?: boolean;
   /** Historial de registros (hasta ~1 año) para la racha y las comparaciones. Sin él se usan los de la semana. */
   history?: SessionLog[];
+  /** Recién empieza (ADR 0045): guía con menos ejercicios y cómo se hacen. */
+  starting?: boolean;
   /** Días meta por semana (constancia). */
   targetDays?: number;
   /** Meta que regía la semana pasada, si la cambiaste después (progresión aceptada). Solo para su cierre. */
@@ -311,8 +317,9 @@ export function buildTodayModel(input: {
       swimSecPer100m: swimPace,
       lastMain: muscles.lastMain,
       knownExercises: [...known],
+      starting: input.starting,
     });
-    return g ? { ...s, guide: guideView(g, s.sportId, { lastKg, historyFailed: input.gymHistoryFailed === true }) } : s;
+    return g ? { ...s, guide: guideView(g, s.sportId, { lastKg, historyFailed: input.gymHistoryFailed === true, starting: input.starting }) } : s;
   };
   const todaySessions = visible.filter((s) => s.date === today).map(view).map(withGuide);
   const sessionsByDay = Object.fromEntries(datesOfWeek(weekStart).map((d) => [d, visible.filter((s) => s.date === d).map(view)]));
@@ -409,6 +416,10 @@ export function buildTodayModel(input: {
   const startedOn = input.startedOn ?? null;
   const firstTarget = startedOn && weekStartOf(startedOn) === weekStart ? firstWeekTargetDays(targetDays, startedOn) : targetDays;
   const firstWeek = firstTarget !== targetDays && weekTargetDays === firstTarget ? { from: targetDays, to: firstTarget } : null;
+  const startsOn =
+    startedOn && weekStartOf(startedOn) === weekStart && sessions.length === 0 && logs.length === 0 && weekTargetDays === firstTarget
+      ? addDays(weekStart, 7)
+      : null;
   const isLastDay = today === addDays(weekStart, 6);
 
   const recapWeek = input.gymHistoryFailed ? null : recapWeekStart(today, todaySessions.some((s) => s.status === "pending"));
@@ -442,10 +453,12 @@ export function buildTodayModel(input: {
     days,
     futurePending,
     hasPlan: sessions.length > 0,
+    starting: input.starting ?? false,
     todaySessions,
     next,
     slides,
     firstWeek,
+    startsOn,
     consistency,
     isLastDay,
     recap,
@@ -481,6 +494,7 @@ const days = (k: number) => (k === 1 ? "1 día" : `${k} días`);
  * `withCount: false`: donde los días ya están a la vista (el aro de Inicio, ADR 0041), solo lo que falta.
  */
 export function honestText(m: TodayModel, withCount = true): string {
+  if (m.startsOn) return "¿Quieres partir antes? Toca un día desde hoy y agrega una sesión.";
   const text = weekText(m, withCount);
   if (!m.firstWeek) return text;
   return `${text} Partiste con la semana ya empezada, así que por esta semana tu meta es de ${days(m.firstWeek.to)}, no de ${m.firstWeek.from}.`;

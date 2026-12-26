@@ -1,6 +1,6 @@
 "use client";
 
-import { validateSetup, type DayPart, type SetupInput } from "@coach/core";
+import { startingDuration, validateSetup, type DayPart, type Experience, type SetupInput } from "@coach/core";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import { draftKey, restoreDraft, sameSetup, serializeDraft, type SetupValues } from "@/lib/setup-draft";
 import { setupMessage } from "@/lib/setup-messages";
@@ -14,6 +14,8 @@ type Props = {
   catalog: CatalogSport[];
   initial: SetupInput;
   canSave: boolean;
+  /** La base ya puede guardar cómo partes (migración 0026). */
+  asksExperience: boolean;
   /** De quién es el borrador de este teléfono; sin cuenta (vista previa) no se guarda borrador. */
   userId: string | null;
   /** Si la barra inferior está visible, la barra de guardar va encima de ella. */
@@ -25,6 +27,11 @@ const PARTS: { id: DayPart; label: string; hint: string }[] = [
   { id: "morning", label: "Mañana", hint: "7 a 12" },
   { id: "afternoon", label: "Tarde", hint: "12 a 18" },
   { id: "evening", label: "Noche", hint: "18 a 22" },
+];
+
+const LEVELS: { id: Experience; label: string; hint: string }[] = [
+  { id: "beginner", label: "Recién empiezo", hint: "O vuelvo después de meses sin hacer deporte" },
+  { id: "regular", label: "Ya entreno", hint: "Hago deporte todas o casi todas las semanas" },
 ];
 
 const clamp = (n: number) => Math.min(240, Math.max(10, Math.round(n)));
@@ -42,7 +49,7 @@ function requirementText(reqs: string[]): string {
   return `Necesita ${list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]}`;
 }
 
-export function SetupForm({ catalog, initial, canSave, userId, withNav = false }: Props) {
+export function SetupForm({ catalog, initial, canSave, asksExperience, userId, withNav = false }: Props) {
   const [durations, setDurations] = useState<Record<string, number | null>>(() =>
     Object.fromEntries(
       catalog.map((s) => [s.id, initial.sports.find((x) => x.sportId === s.id)?.typicalDurationMin ?? null]),
@@ -50,6 +57,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
   );
   // Mientras el usuario escribe, se guarda el texto tal cual (puede quedar vacío un momento).
   const [durationText, setDurationText] = useState<Record<string, string>>({});
+  const [experience, setExperience] = useState<Experience | null>(initial.experience ?? null);
   const [targetDays, setTargetDays] = useState(initial.targetDaysPerWeek);
   const [focus, setFocus] = useState<string | null>(initial.focusSportId);
   const [slots, setSlots] = useState<Set<string>>(
@@ -59,6 +67,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
   // Lo guardado, en la misma forma que el formulario: sirve para saber si hay cambios sin guardar.
   const saved = useMemo<SetupValues>(
     () => ({
+      experience: initial.experience ?? null,
       targetDays: initial.targetDaysPerWeek,
       focus: initial.focusSportId,
       durations: Object.fromEntries(initial.sports.map((s) => [s.sportId, s.typicalDurationMin])),
@@ -71,8 +80,8 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
     const typed = Object.entries(durationText)
       .filter(([id, t]) => durations[id] != null && t.trim() !== "" && clamp(Number(t)) === Number(t))
       .map(([id, t]) => [id, Number(t)]);
-    return { targetDays, focus, durations: { ...durations, ...Object.fromEntries(typed) }, slots: [...slots] };
-  }, [targetDays, focus, durations, durationText, slots]);
+    return { experience, targetDays, focus, durations: { ...durations, ...Object.fromEntries(typed) }, slots: [...slots] };
+  }, [experience, targetDays, focus, durations, durationText, slots]);
   const dirty = !sameSetup(values, saved);
   // Lo que hay ahora, también si cambias algo mientras se guarda.
   const latest = useRef({ values, saved });
@@ -80,9 +89,12 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
     latest.current = { values, saved };
   }, [values, saved]);
   const sending = useRef(false);
+  /** Lo que se envió la última vez: si ya lo cambiaste, sus errores no se siguen mostrando. */
+  const [sent, setSent] = useState<SetupValues | null>(null);
   const [discarded, setDiscarded] = useState(false);
   const submitButton = useRef<HTMLButtonElement>(null);
   const show = (v: SetupValues) => {
+    setExperience(v.experience);
     setTargetDays(v.targetDays);
     setFocus(v.focus);
     setDurations(Object.fromEntries(catalog.map((s) => [s.id, v.durations[s.id] ?? null])));
@@ -118,6 +130,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
       if (userId) writeDraft(userId, sameSetup(now.values, now.saved) ? null : serializeDraft(now.saved, now.values, submitted));
     };
     sending.current = true;
+    setSent(latest.current.values);
     mark(true);
     try {
       const result = await saveSetup(prev, fd);
@@ -136,6 +149,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
   // La misma validación que corre en el servidor, en vivo: el usuario ve la verdad antes de guardar.
   const live = useMemo(() => {
     const input: SetupInput = {
+      ...(asksExperience ? { experience } : {}),
       targetDaysPerWeek: targetDays,
       focusSportId: focus,
       sports: Object.entries(durations)
@@ -147,19 +161,41 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
       })),
     };
     return validateSetup(input);
-  }, [targetDays, focus, durations, slots]);
+  }, [asksExperience, experience, targetDays, focus, durations, slots]);
 
   const chosen = catalog.filter((s) => durations[s.id] != null);
   const freqError = live.errors.find((e) => e.field === "frequency");
   const focusError = live.errors.find((e) => e.field === "focus");
   const availableDays = new Set([...slots].map((k) => k.split("_")[0])).size;
 
+  /** Deportes marcados en esta visita cuya duración nadie ha tocado. */
+  const [proposed, setProposed] = useState<Set<string>>(new Set());
+  const markProposed = (id: string, on: boolean) =>
+    setProposed((cur) => {
+      const next = new Set(cur);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const toggleSport = (sport: CatalogSport) => {
     const turningOff = durations[sport.id] != null;
+    markProposed(sport.id, !turningOff);
     dropText(sport.id);
-    setDurations((d) => ({ ...d, [sport.id]: d[sport.id] === null ? sport.defaultDuration : null }));
+    setDurations((d) => ({ ...d, [sport.id]: d[sport.id] === null ? startingDuration(sport.id, sport.defaultDuration, experience) : null }));
     // Si desmarcas el deporte foco, deja de ser foco.
     if (turningOff && focus === sport.id) setFocus(null);
+  };
+  // Cambia solo las duraciones que propusimos en esta visita; las guardadas y las que ajustaste quedan igual.
+  const chooseLevel = (level: Experience) => {
+    setExperience(level);
+    setDurations((d) =>
+      Object.fromEntries(
+        catalog.map((s) => {
+          const now = d[s.id] ?? null;
+          return [s.id, now !== null && proposed.has(s.id) ? startingDuration(s.id, s.defaultDuration, level) : now];
+        }),
+      ),
+    );
   };
   const dropText = (id: string) =>
     setDurationText((t) => {
@@ -168,12 +204,14 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
       return next;
     });
   const stepDuration = (id: string, delta: number) => {
+    markProposed(id, false);
     dropText(id);
     setDurations((d) => ({ ...d, [id]: clamp((d[id] ?? 0) + delta) }));
   };
   const commitDuration = (id: string) => {
     const text = durationText[id];
     if (text === undefined) return;
+    markProposed(id, false);
     const n = Number(text);
     setDurations((d) => ({ ...d, [id]: Number.isFinite(n) && text.trim() !== "" ? clamp(n) : (d[id] ?? 45) }));
     dropText(id);
@@ -191,7 +229,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
   const messages = [
     ...new Set(
       live.ok
-        ? [...state.errors.map(setupMessage), state.saveError].filter((m): m is string => Boolean(m))
+        ? [...(sent && sameSetup(sent, values) ? state.errors.map(setupMessage) : []), state.saveError].filter((m): m is string => Boolean(m))
         : live.errors.map(setupMessage),
     ),
   ];
@@ -201,12 +239,52 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
       action={formAction}
       onSubmit={submitKeeping(formAction, saving)}
       className={withNav ? "pb-72" : "pb-52"}>
+      {/* 0. Cómo partes (ADR 0045) */}
+      {asksExperience && (
+        <section className="px-6 pt-8" aria-labelledby="level-title">
+          <input type="hidden" name="asksExperience" value="1" />
+          <h2 id="level-title" className="font-display text-[26px] font-extrabold leading-none">
+            ¿Cómo partes?
+          </h2>
+          <div role="radiogroup" aria-labelledby="level-title" className="mt-4 flex flex-col gap-2">
+            {LEVELS.map((l) => (
+              <label
+                key={l.id}
+                className="flex min-h-[60px] cursor-pointer items-center gap-3 rounded-xl border-[1.5px] border-line bg-white px-4 py-2.5 has-[:checked]:border-ink has-[:checked]:bg-day-active has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942]"
+              >
+                <input
+                  type="radio"
+                  name="experience"
+                  value={l.id}
+                  checked={experience === l.id}
+                  onChange={() => chooseLevel(l.id)}
+                  className="size-5 accent-[var(--ink)]"
+                />
+                <span>
+                  <span className="block text-base font-semibold">{l.label}</span>
+                  <span className="block text-[13px] text-muted">{l.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          <div aria-live="polite">
+            {experience === "beginner" && (
+              <p className="mt-3 text-[14px] leading-[1.45] text-muted">
+                Partimos con sesiones cortas y suaves, y te explicamos los ejercicios. Si tienes una enfermedad del corazón, de los
+                riñones o diabetes, o si al moverte sientes dolor en el pecho, mareos o te falta el aire más de lo normal, habla
+                con un médico antes de empezar.
+              </p>
+            )}
+          </div>
+        </section>
+      )}
+
       {/* 1. Deportes */}
       <section className="px-6 pt-8" aria-labelledby="sports-title">
         <h2 id="sports-title" className="font-display text-[26px] font-extrabold leading-none">
           Tus deportes
         </h2>
-        <p className="mt-1.5 text-sm text-muted">Marca los que practicas y cuánto dura una sesión normal.</p>
+        <p className="mt-1.5 text-sm text-muted">{experience === "beginner" ? "Marca los que quieres hacer y cuánto tiempo puedes darle a cada sesión." : "Marca los que practicas y cuánto dura una sesión normal."}</p>
         <ul className="mt-4 flex flex-col gap-2.5">
           {catalog.map((sport) => {
             const duration = durations[sport.id] ?? null;
@@ -246,6 +324,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
                     <input
                       name={`duration_${sport.id}`}
                       type="number"
+                      required
                       inputMode="numeric"
                       min={10}
                       max={240}

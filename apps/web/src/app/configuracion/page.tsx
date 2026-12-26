@@ -1,4 +1,4 @@
-import { fromAvailabilitySlots, type SetupInput } from "@coach/core";
+import { fromAvailabilitySlots, type Experience, type SetupInput } from "@coach/core";
 import Link from "next/link";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
@@ -30,21 +30,28 @@ export default async function SetupPage() {
   let loadError = false;
   let canSave = isSupabaseConfigured();
   let userId: string | null = null;
+  /** Sin la migración 0026 la pregunta no aparece (ADR 0045). */
+  let asksExperience = !canSave;
 
   if (canSave) {
     const supabase = await createClient();
     // RLS: todas estas consultas solo pueden devolver filas del usuario actual (o el catálogo público).
-    const [sportsRes, profileRes, userSportsRes, availabilityRes] = await Promise.all([
+    const [sportsRes, profileRes, userSportsRes, availabilityRes, experienceRes] = await Promise.all([
       supabase.from("sports").select("id, name, requirements, default_duration_min").order("name"),
       supabase.from("profiles").select("id, target_days_per_week, focus_sport_id, setup_completed_at").single(),
       supabase.from("user_sports").select("sport_id, typical_duration_min"),
       supabase.from("availability").select("weekday, start_time"),
+      supabase.from("profiles").select("experience").single(),
     ]);
 
     // Si algo falla al cargar, NO se ofrece guardar: un formulario vacío pisaría la configuración real.
-    loadError = Boolean(sportsRes.error || profileRes.error || userSportsRes.error || availabilityRes.error);
+    // Solo la columna inexistente (falta la migración 0026) esconde la pregunta; otro error es un error.
+    const noExperience = experienceRes.error?.code === "42703";
+    asksExperience = !experienceRes.error;
+    const experienceError = noExperience ? null : experienceRes.error;
+    loadError = Boolean(sportsRes.error || profileRes.error || userSportsRes.error || availabilityRes.error || experienceError);
     if (loadError) {
-      console.error("[setup] error al cargar", sportsRes.error ?? profileRes.error ?? userSportsRes.error ?? availabilityRes.error);
+      console.error("[setup] error al cargar", sportsRes.error ?? profileRes.error ?? userSportsRes.error ?? availabilityRes.error ?? experienceError);
       canSave = false;
     }
 
@@ -59,6 +66,8 @@ export default async function SetupPage() {
     userId = (profileRes.data?.id as string | undefined) ?? null;
     firstTime = !profileRes.data?.setup_completed_at;
     initial = {
+      // Quien ya usaba la app antes de esta pregunta sigue igual: "ya entreno".
+      experience: (experienceRes.data?.experience as Experience | null | undefined) ?? (firstTime ? null : "regular"),
       targetDaysPerWeek: profileRes.data?.target_days_per_week ?? 3,
       // Un foco que ya no está entre tus deportes se muestra como "Ninguno en particular".
       focusSportId: (userSportsRes.data ?? []).some((u) => u.sport_id === profileRes.data?.focus_sport_id)
@@ -138,7 +147,7 @@ export default async function SetupPage() {
             </p>
           </div>
         ) : (
-          <SetupForm key={userId ?? "preview"} catalog={catalog} initial={initial} canSave={canSave} userId={userId} withNav={!firstTime} />
+          <SetupForm key={userId ?? "preview"} catalog={catalog} initial={initial} canSave={canSave} asksExperience={asksExperience} userId={userId} withNav={!firstTime} />
         )}
 
       </main>

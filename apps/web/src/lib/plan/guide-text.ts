@@ -1,11 +1,14 @@
 // Textos de "Qué hacer" (ADR 0039). Solo formato: las partes, series y ejercicios los decide core (sessionGuide).
 import { GYM_EXERCISES, type GuideExerciseId, type GuidePart, type GuideStep, type Intensity, type SessionGuide } from "@coach/core";
+import { EXERCISE_HOW } from "./exercise-how";
 import { listEs, musclesText } from "./muscle-text";
 
 export type GuideView = {
   parts: { title: string; time: string; lines: string[] }[];
   /** Por qué esos ejercicios y qué tener en cuenta. */
   notes: string[];
+  /** Cómo se hace cada ejercicio (solo fuerza). `open`: se muestra sin tocar nada, para quien recién empieza. */
+  how?: { open: boolean; items: { name: string; text: string }[] };
   sources: string;
 };
 
@@ -83,7 +86,7 @@ const TITLES: Record<GuidePart["kind"], string> = { warmup: "Calentamiento", mai
 export function guideView(
   g: SessionGuide,
   sportId: string,
-  opts: { lastKg?: Partial<Record<GuideExerciseId, number>>; /** No se pudieron leer tus ejercicios anteriores. */ historyFailed?: boolean } = {},
+  opts: { lastKg?: Partial<Record<GuideExerciseId, number>>; /** No se pudieron leer tus ejercicios anteriores. */ historyFailed?: boolean; /** Recién empieza (ADR 0045). */ starting?: boolean } = {},
 ): GuideView {
   const strength = sportId === "gym" || sportId === "bodyweight";
   const notes: string[] = [];
@@ -91,8 +94,14 @@ export function guideView(
   else if (g.focus.length > 0) notes.push(`Incluye ${musclesText(g.focus)}: no aparecen como foco en lo que registraste estos 7 días.`);
   if (g.avoided.length > 0) notes.push(`Dejamos fuera lo que más carga ${musclesText(g.avoided)}, porque ya tuvo trabajo ayer u hoy.`);
   if (strength) notes.push("Que cueste, pero no hace falta llegar al fallo. Si no puedes hacer alguno, cámbialo o sáltatelo.");
+  if (strength && opts.starting) {
+    notes.push(sportId === "gym" ? "Parte con poco peso: las últimas repeticiones tienen que costar, sin perder la forma. La primera vez, pide a alguien del gimnasio que te muestre las máquinas." : "Hazlos lento y para si algo te duele.");
+  }
   if (sportId === "tennis") notes.push("Si tienes clase o partido, sigue ese formato: esto es solo una idea.");
   if (sportId === "swimming") notes.push("Si te falta el aire, alarga las pausas.");
+  const items = g.parts.flatMap((p) =>
+    p.steps.flatMap((s) => (s.code === "exercise" || s.code === "hold" ? [{ name: exerciseName(s.exercise), text: EXERCISE_HOW[s.exercise] }] : [])),
+  );
   return {
     parts: g.parts.map((p) => ({
       title: TITLES[p.kind],
@@ -100,6 +109,7 @@ export function guideView(
       lines: p.steps.map((s) => stepText(s, sportId, opts.lastKg ?? {})),
     })),
     notes,
+    ...(items.length > 0 ? { how: { open: opts.starting === true, items } } : {}),
     sources: `Fuentes: ${listEs(g.sources)} (en la investigación del proyecto). El reparto de los minutos es un criterio práctico.`,
   };
 }

@@ -60,6 +60,8 @@ export interface SessionGuideInput {
   lastMain?: Partial<Record<MuscleGroup, ISODate>>;
   /** Ejercicios que ya anotaste alguna vez: habilita los que piden más técnica o fuerza. */
   knownExercises?: GymExerciseId[];
+  /** Recién empieza (ADR 0045): menos ejercicios y series, y máquinas antes que barra. */
+  starting?: boolean;
 }
 
 const MATCH_SPORTS: readonly SportId[] = ["tennis", "football"];
@@ -72,16 +74,23 @@ const loadOf = (id: GuideExerciseId): MuscleLoad => (id in HOME_MUSCLES ? HOME_M
 const HOME_LIST: GuideExerciseId[] = ["push_up", "lunge", "plank", "step_up", "crunch"];
 /** Solo se proponen si ya los anotaste: piden más técnica o fuerza (criterio práctico). */
 const NEEDS_EXPERIENCE: readonly GuideExerciseId[] = ["deadlift", "pull_up", "dip"];
+/** Quien recién empieza (ADR 0045): tampoco los de barra, salvo que ya los haya anotado. */
+const NOT_WHEN_STARTING: readonly GuideExerciseId[] = ["squat", "bench_press", "hip_thrust", "overhead_press"];
 const MAX_EXERCISES = 6;
+const STARTING_EXERCISES = 4;
+const STARTING_SETS = 2;
 const MIN_PER_SET = 2.5;
 const REPS: [number, number] = [8, 12];
 /** Bajo esto no hay espacio para partes: solo la principal, partiendo suave. */
 const MIN_FOR_PARTS = 15;
 
 /** Ejercicios que la guía puede proponer en ese deporte de fuerza. */
-function exercisesFor(sportId: SportId, known: ReadonlySet<GuideExerciseId>): GuideExerciseId[] {
-  const list = sportId === "gym" ? (Object.keys(EXERCISE_MUSCLES) as GuideExerciseId[]) : sportId === "bodyweight" ? HOME_LIST : [];
-  return list.filter((id) => !NEEDS_EXPERIENCE.includes(id) || known.has(id));
+function exercisesFor(sportId: SportId, known: ReadonlySet<GuideExerciseId>, starting = false): GuideExerciseId[] {
+  const gym = Object.keys(EXERCISE_MUSCLES) as GuideExerciseId[];
+  // Sin press de banca, el pecho se trabaja con flexiones.
+  const list = sportId === "gym" ? (starting ? [...gym, "push_up" as const] : gym) : sportId === "bodyweight" ? HOME_LIST : [];
+  const excluded = starting ? [...NEEDS_EXPERIENCE, ...NOT_WHEN_STARTING] : NEEDS_EXPERIENCE;
+  return list.filter((id) => !excluded.includes(id) || known.has(id));
 }
 
 /** Grupos que la guía de fuerza puede tomar como foco con tus deportes (no hay ejercicios para todos). */
@@ -198,13 +207,13 @@ function strengthSteps(main: number, input: SessionGuideInput): { steps: GuideSt
   const yesterday = addDays(input.date, -1);
   const tired = (g: MuscleGroup) => last[g] !== undefined && last[g]! >= yesterday;
   const known = new Set<GuideExerciseId>(input.knownExercises ?? []);
-  const all = exercisesFor(input.sportId, known);
+  const all = exercisesFor(input.sportId, known, input.starting);
   const fresh = all.filter((id) => !loadOf(id).main.some(tired));
   const pool = fresh.length > 0 ? fresh : all;
   const avoided = fresh.length > 0 ? MUSCLE_GROUPS.filter((g) => tired(g) && all.some((id) => !fresh.includes(id) && loadOf(id).main.includes(g))) : [];
 
-  const sets = Math.min(input.intensity === "easy" ? 2 : 3, Math.max(1, Math.floor(main / MIN_PER_SET)));
-  const count = Math.min(pool.length, MAX_EXERCISES, Math.max(1, Math.floor(main / (sets * MIN_PER_SET))));
+  const sets = Math.min(input.starting ? STARTING_SETS : input.intensity === "easy" ? 2 : 3, Math.max(1, Math.floor(main / MIN_PER_SET)));
+  const count = Math.min(pool.length, input.starting ? STARTING_EXERCISES : MAX_EXERCISES, Math.max(1, Math.floor(main / (sets * MIN_PER_SET))));
   const picked: GuideExerciseId[] = [];
   const covered = new Set<MuscleGroup>();
   while (picked.length < count) {

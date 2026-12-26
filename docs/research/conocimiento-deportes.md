@@ -357,6 +357,15 @@ tu sesión. En el saque del tenis, después de 3 horas de partido, bajó la acti
 - **Criterio práctico (sin estudio):** cuántas repeticiones caben en tus minutos, el reparto de la clase de tenis y qué
   ejercicios se eligen (los de los grupos que menos trabajaste en 7 días).
 
+### 8.5b Quien recién empieza (ADR 0045)
+- **Máquinas o peso libre:** en 36 hombres novatos, 10 semanas con máquinas o con peso libre mejoraron la fuerza sin
+  diferencias claras entre grupos. [F76] Los autores señalan que las máquinas piden menos técnica. No se midieron lesiones ni
+  se incluyó a mujeres: partir con máquinas es un criterio práctico, no una prueba de que sea más seguro.
+- **Progresar de a poco** en minutos, días e intensidad. [F21] Para saber quién debería consultar antes, la ACSM mira tres
+  cosas: si ya hace ejercicio, si tiene síntomas o una enfermedad cardiovascular, metabólica o renal, y la intensidad. [F77]
+- **Criterio práctico (sin estudio):** 30 min para partir, 4 ejercicios de 2 series, y 8 sesiones en 30 días para salir de
+  esta etapa.
+
 ### 8.6 Lo que el cierre de semana no dirá
 - Que un músculo "creció", que "recuperaste" algo ni cuánto trabajó: solo qué grupos carga lo que registraste.
 - Qué músculos fueron si no anotaste ejercicios. En ese caso tampoco dice qué grupos te faltaron.
@@ -441,3 +450,5 @@ tu sesión. En el saque del tenis, después de 3 horas de partido, bajó la acti
 - **[F73]** MacIntosh BR et al. *What Is Moderate to Vigorous Exercise Intensity?* Front Physiol 2021;12:682233. https://pmc.ncbi.nlm.nih.gov/articles/PMC8493117/
 - **[F74]** California State Parks. Consejos para caminar en senderos. https://parks.ca.gov/?page_id=24050
 - **[F75]** *Acute arm and leg muscle glycogen and metabolite responses to small-sided football games in healthy young men.* https://research.regionh.dk/en/publications/acute-arm-and-leg-muscle-glycogen-and-metabolite-responses-to-sma/
+- **[F76]** Aerenhouts D, D'Hondt E. *Using Machines or Free Weights for Resistance Training in Novice Males? A Randomized Parallel Trial.* IJERPH 2020;17(21):7848. https://pmc.ncbi.nlm.nih.gov/articles/PMC7662789
+- **[F77]** Riebe D et al. *Updating ACSM's Recommendations for Exercise Preparticipation Health Screening.* Med Sci Sports Exerc 2015;47(11):2473–2479 (resumen). https://digitalcommons.uri.edu/kinesiology_facpubs/180

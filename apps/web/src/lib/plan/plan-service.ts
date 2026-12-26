@@ -9,6 +9,7 @@ import {
   datesOfWeek,
   effectiveTargetDays,
   firstWeekTargetDays,
+  isStarting,
   releaseBlockedEdits,
   unacceptedWarnings,
   buildPlanContextV2,
@@ -24,6 +25,7 @@ import {
   type Intensity,
   type PlannedSession,
   type Purpose,
+  type Experience,
   type AdaptReason,
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
@@ -229,7 +231,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
   const calFrom = zonedToInstant(weekStart, 0, tz).toISOString();
   const calTo = zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString();
 
-  const [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes, gymRes] = await Promise.all([
+  const [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes, gymRes, experienceRes] = await Promise.all([
     admin.from("user_sports").select("sport_id, typical_duration_min, preference").eq("user_id", userId),
     admin.from("availability").select("weekday, start_time, end_time").eq("user_id", userId),
     admin
@@ -278,9 +280,12 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
       .gte("session_logs.date", addDays(today, -MUSCLE_DAYS))
       .lte("session_logs.date", today)
       .limit(500),
+    // Cómo partió (ADR 0045), aparte: no es crítico y sin la migración 0026 la columna no existe.
+    admin.from("profiles").select("experience").eq("id", userId).maybeSingle(),
   ]);
   for (const r of [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
   if (gymRes.error) console.error("[plan] ejercicios; se rota por preferencia", gymRes.error);
+  if (experienceRes.error) console.error("[plan] experiencia; se planifica como siempre", experienceRes.error.code);
   const gym = gymRes.error ? null : gymByLog(gymRes.data ?? []);
   // Última vez de cada deporte tuyo, sin límite de fecha (retomar desde 14 días, ADR 0021): una consulta por deporte,
   // exacta y liviana (índice por usuario y fecha). No es crítico: si falla, el motor no propone retomar ese deporte.
@@ -386,6 +391,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
     sportNames: Object.fromEntries((catalogRes.data ?? []).map((s) => [s.id as string, s.name as string])),
     context,
     trainedDates,
+    starting: isStarting((experienceRes.data?.experience as Experience | null | undefined) ?? null, logs, today, profileTarget),
     // Para volver a armar el contexto si una edición cambia los registros (edit-flow).
     calendar,
     logs,
@@ -407,6 +413,7 @@ export function regenerate(w: WeekState, kept: PlannedSession[], targetDays: num
     context: w.context,
     existingSessions: kept,
     trainedDates: w.trainedDates,
+    starting: w.starting,
   });
   return { fresh, shortBy };
 }

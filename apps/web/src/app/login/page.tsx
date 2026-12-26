@@ -50,8 +50,7 @@ export default async function LoginPage({ searchParams }: Props) {
             </p>
           )}
           <p className="mt-4 text-sm text-muted">
-            Usamos tu correo (y, si entras con Google, tu nombre) solo para identificarte. El código sirve para cuentas
-            que ya existen: la primera vez, entra con Google.{" "}
+            Usamos tu correo (y, si entras con Google, tu nombre) solo para identificarte.{" "}
             <Link href="/privacidad" className="underline underline-offset-4">
               Qué datos guardamos
             </Link>

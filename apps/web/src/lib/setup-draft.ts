@@ -1,7 +1,11 @@
 // Borrador de "Arma tu semana": lo que cambiaste y aún no guardas, en este teléfono, para que no se pierda al salir
 // de Ajustes o si iPhone cierra la app (UX-2). Puro: el formulario lee y escribe localStorage.
 
+import type { Experience } from "@coach/core";
+
 export type SetupValues = {
+  /** Cómo parte (ADR 0045); null: sin responder. */
+  experience: Experience | null;
   targetDays: number;
   focus: string | null;
   /** Minutos por deporte; null (o ausente) si no está marcado. */
@@ -20,6 +24,7 @@ export function sameSetup(a: SetupValues, b: SetupValues): boolean {
   const sports = new Set([...Object.keys(a.durations), ...Object.keys(b.durations)]);
   const slots = new Set([...a.slots, ...b.slots]);
   return (
+    a.experience === b.experience &&
     a.targetDays === b.targetDays &&
     a.focus === b.focus &&
     [...sports].every((id) => (a.durations[id] ?? null) === (b.durations[id] ?? null)) &&
@@ -59,6 +64,7 @@ export function restoreDraft(raw: string | null, saved: SetupValues, sportIds: s
   }
   const focus = values.focus !== base.focus ? values.focus : saved.focus;
   const merged: SetupValues = {
+    experience: values.experience !== base.experience ? values.experience : saved.experience,
     targetDays: values.targetDays !== base.targetDays ? values.targetDays : saved.targetDays,
     focus: focus !== null && durations[focus] != null ? focus : null,
     durations,
@@ -83,11 +89,12 @@ function parse(raw: string | null, sportIds: string[]): { base: SetupValues; val
 
 function readValues(x: unknown, sportIds: string[]): SetupValues | null {
   if (!x || typeof x !== "object") return null;
-  const { targetDays, focus, durations, slots } = x as Record<string, unknown>;
+  const { experience, targetDays, focus, durations, slots } = x as Record<string, unknown>;
   if (!Number.isInteger(targetDays) || (targetDays as number) < 0 || (targetDays as number) > 7) return null;
   if (!durations || typeof durations !== "object" || !Array.isArray(slots)) return null;
   const minutes = durations as Record<string, unknown>;
   return {
+    experience: experience === "beginner" || experience === "regular" ? experience : null,
     targetDays: targetDays as number,
     focus: typeof focus === "string" && sportIds.includes(focus) ? focus : null,
     durations: Object.fromEntries(

@@ -30,7 +30,7 @@ export default function PrivacyPage() {
         <Section title="Qué guardamos">
           <Item name="Tu cuenta">Tu correo y, si entras con Google, los datos básicos de tu perfil, como tu nombre.</Item>
           <Item name="Tu deporte">
-            Tus deportes, horarios y metas, tus planes, y lo que registras: minutos, distancia, intensidad, ejercicios y
+            Si recién empiezas o ya entrenas, tus deportes, horarios y metas, tus planes, y lo que registras: minutos, distancia, intensidad, ejercicios y
             rutas.
           </Item>
           <Item name="Tu cuerpo">Tu peso y estatura, solo si los escribes. Son opcionales.</Item>

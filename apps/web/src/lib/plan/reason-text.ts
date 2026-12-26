@@ -2,7 +2,7 @@ import { FIXED_DURATION_SPORTS, LOW_IMPACT_SPORTS, MUSCLE_GROUPS, roundedSpikeCa
 import { musclesText } from "./muscle-text";
 
 const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety", "no_time"]);
-const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone", "exam_week"]);
+const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone", "exam_week", "starting"]);
 const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 600;
 
 /** Lee las razones guardadas (jsonb): descarta lo que no reconoce en vez de mostrar algo inventado. */
@@ -77,6 +77,8 @@ export function reasonText(r: PlanReason, name: (sportId: string) => string, can
       return "Suave porque viene justo después de una sesión exigente.";
     case "moderate":
       return "Moderada: la mayoría de las sesiones van a esta intensidad.";
+    case "starting":
+      return "Suave porque recién empiezas: primero la costumbre, después la intensidad. Cuando lleves unas semanas seguidas cumpliendo, el plan empieza a subir solo.";
     case "long":
       return `Tu sesión larga de la semana: ${r.durationMin} min en vez de tus ${r.typicalMin} habituales, para progresar de a poco.`;
     case "capped":
