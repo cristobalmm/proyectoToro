@@ -1,6 +1,6 @@
 import ICAL from "ical.js";
 import { describe, expect, it } from "vitest";
-import { parseIcs } from "./ics";
+import { calendarName, parseIcs } from "./ics";
 import { toDayEvent } from "./local";
 
 const TZ = "America/Santiago";
@@ -228,5 +228,17 @@ describe("parseIcs — rendimiento", () => {
       DTSTART:20261209T${h}0000Z
       DTEND:20261209T${h}3000Z`)), FROM, TO, TZ)[0]!.key;
     expect(at("12")).toBe(at("15"));
+  });
+});
+
+describe("calendarName", () => {
+  const head = (line: string) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\n${line}\r\nBEGIN:VEVENT\r\nSUMMARY:x\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+  it("lee el nombre, con escapes y líneas partidas", () => {
+    expect(calendarName(head("X-WR-CALNAME:Pruebas\\, y m\r\n ás"))).toBe("Pruebas, y más");
+    expect(calendarName(head("X-WR-CALNAME;VALUE=TEXT:Examen"))).toBe("Examen");
+  });
+  it("sin nombre devuelve vacío y no mira dentro de los eventos", () => {
+    expect(calendarName(head("X-OTRO:1"))).toBe("");
+    expect(calendarName("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nX-WR-CALNAME:no\r\nEND:VEVENT")).toBe("");
   });
 });

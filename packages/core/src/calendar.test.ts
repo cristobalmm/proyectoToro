@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getConstraints } from "./rules";
-import { applyCalendar, applyOverrides, classifyEvent, dayContexts, hasExamWeek, normalizeTitle, placeBoundSportsOf } from "./calendar";
+import { applyCalendar, applyOverrides, classifyEvent, suggestKind, dayContexts, hasExamWeek, normalizeTitle, placeBoundSportsOf } from "./calendar";
 import type { BusyBlock, CalendarRule, DayContext, DayEvent, DayOverride, EventCategory, RawEvent } from "./calendar";
 import { RULES } from "./rules";
 import type { AvailabilitySlot, Constraints } from "./types";
@@ -1070,4 +1070,19 @@ describe("applyCalendar — v2: ajustes del usuario y deportes (fase 2c)", () =>
       expect(a.noHardDates).toEqual(b.noHardDates);
     });
   });
+});
+
+describe("suggestKind", () => {
+  it.each([
+    ["Examen", "exam"],
+    ["Exámenes 2026-2", "exam"],
+    ["Interrogaciones", "quiz"],
+    ["Mis pruebas", "quiz"],
+    ["Pruebas de la U", "quiz"],
+    ["Clases y pruebas", "mixed"],
+    ["Exámenes y pruebas", "mixed"],
+    ["prueba@gmail.com", "mixed"],
+    ["Casa", "mixed"],
+    ["", "mixed"],
+  ])("%s → %s", (name, kind) => expect(suggestKind(name)).toBe(kind));
 });

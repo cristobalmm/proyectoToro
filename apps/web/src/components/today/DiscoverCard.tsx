@@ -12,7 +12,7 @@ import { savedInstallPrompt } from "@/lib/pwa/install-prompt";
 const LINKS = {
   calendar: {
     title: "Conecta tu calendario",
-    text: "El plan evita tus horarios ocupados y baja la carga cuando tienes un examen. No guardamos el título de tus eventos.",
+    text: "Sirve el del iPhone, Google u Outlook: solo pegas un link. El plan evita tus horarios ocupados y baja la carga cuando tienes un examen. No guardamos el título de tus eventos.",
     href: "/configuracion/calendarios",
     action: "Conectar",
   },

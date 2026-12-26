@@ -13,6 +13,13 @@ export interface IcsOccurrence {
   updatedAt: string | null;
 }
 
+/** Nombre que el calendario trae en su encabezado (X-WR-CALNAME); "" si no trae. No lee eventos. */
+export function calendarName(text: string): string {
+  const head = text.split(/^BEGIN:VEVENT/m, 1)[0]!.replace(/\r?\n[ \t]/g, "");
+  const raw = /^X-WR-CALNAME(?:;[^:\r\n]*)?:(.*)$/im.exec(head)?.[1] ?? "";
+  return raw.replace(/\\n/gi, " ").replace(/\\([\\;,])/g, "$1").trim();
+}
+
 /** Ocurrencias que se aceptan por evento DENTRO del rango (protege de repeticiones absurdas). */
 const MAX_IN_RANGE_PER_EVENT = 400;
 /** Tope de pasos del iterador por evento (una repetición diaria desde 1970 son ~21.000). */
