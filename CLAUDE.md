@@ -20,6 +20,8 @@ replanifica según cumplimiento. Lee `docs/ARCHITECTURE.md` antes de cambios gra
 - Toda lógica numérica (carga, progresión, métricas) va en `packages/core` con tests.
 - El agente nunca recibe la secret key de Supabase ni escribe a DB directamente: usa handlers.
 - Textos de UI y respuestas del agente: español de Chile.
+- Todo cambio que se note en la app agrega su novedad (qué cambió y dónde está) al inicio de `apps/web/src/lib/news.ts`,
+  en el mismo PR (ADR 0048).
 - Código, nombres de variables y commits: inglés.
 
 ## Comandos
