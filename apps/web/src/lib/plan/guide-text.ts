@@ -1,7 +1,8 @@
 // Textos de "Qué hacer" (ADR 0039). Solo formato: las partes, series y ejercicios los decide core (sessionGuide).
 import { GYM_EXERCISES, type GuideExerciseId, type GuidePart, type GuideStep, type Intensity, type SessionGuide } from "@coach/core";
 import { EXERCISE_HOW } from "./exercise-how";
-import { listEs, musclesText } from "./muscle-text";
+import { musclesText } from "./muscle-text";
+import { sourceLinks, type SourceLink } from "./sources";
 
 export type GuideView = {
   parts: { title: string; time: string; lines: string[] }[];
@@ -9,7 +10,7 @@ export type GuideView = {
   notes: string[];
   /** Cómo se hace cada ejercicio (solo fuerza). `open`: se muestra sin tocar nada, para quien recién empieza. */
   how?: { open: boolean; items: { name: string; text: string }[] };
-  sources: string;
+  sources: SourceLink[];
 };
 
 const EASY_START: Record<string, string> = {
@@ -99,6 +100,7 @@ export function guideView(
   }
   if (sportId === "tennis") notes.push("Si tienes clase o partido, sigue ese formato: esto es solo una idea.");
   if (sportId === "swimming") notes.push("Si te falta el aire, alarga las pausas.");
+  notes.push("El reparto de los minutos es un criterio práctico.");
   const items = g.parts.flatMap((p) =>
     p.steps.flatMap((s) => (s.code === "exercise" || s.code === "hold" ? [{ name: exerciseName(s.exercise), text: EXERCISE_HOW[s.exercise] }] : [])),
   );
@@ -110,6 +112,6 @@ export function guideView(
     })),
     notes,
     ...(items.length > 0 ? { how: { open: opts.starting === true, items } } : {}),
-    sources: `Fuentes: ${listEs(g.sources)} (en la investigación del proyecto). El reparto de los minutos es un criterio práctico.`,
+    sources: sourceLinks(g.sources),
   };
 }
