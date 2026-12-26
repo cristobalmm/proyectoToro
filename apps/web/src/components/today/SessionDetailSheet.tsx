@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { SourceList } from "@/components/today/SourceList";
 import { intensityInfo } from "@/lib/plan/intensity";
 import type { SessionView } from "@/lib/plan/today-model";
 
@@ -94,7 +95,7 @@ export function SessionDetailSheet({ session: s, statusText, onEdit, onClose }: 
                 {line}
               </p>
             ))}
-            <p className="mt-3 text-[13px] leading-[1.4] text-muted">{s.guide.sources}</p>
+            <SourceList links={s.guide.sources} />
           </section>
         )}
 

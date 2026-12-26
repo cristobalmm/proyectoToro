@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { GymSessionFact } from "@coach/core";
 import { gymCardView } from "./gym-card-text";
+import { sourceLinks } from "./sources";
 
 const fact = (over: Partial<GymSessionFact>): GymSessionFact => ({
   volume: 0, bodyweightRows: 0, previous: null, newBests: [], firstWithWeight: [], worked: [], ...over,
@@ -58,7 +59,7 @@ describe("gymCardView", () => {
       title: "Qué trabajaste",
       groups: [{ label: "Press de banca", muscles: ["pectoral mayor", "tríceps"] }],
       caveat: "Solo los ejercicios que tienen estudios; de los demás no decimos qué trabajan.",
-      sources: "Fuente: F39 (en la investigación del proyecto).",
+      sources: sourceLinks(["F39"]),
     });
     expect(gymCardView(fact({ worked: [] }), 2).worked).toBeNull();
   });

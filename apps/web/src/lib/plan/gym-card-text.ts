@@ -1,6 +1,7 @@
 // Textos de la tarjeta del gimnasio (ADR 0019, paso 5b). Solo formato: los números salen de core (gymSessionFact).
 import type { GymSessionFact } from "@coach/core";
 import { longDateEs } from "./dates";
+import { sourceLinks, type SourceLink } from "./sources";
 
 export type GymCardView = {
   /** Volumen y comparación; null si la sesión no tiene ejercicios con kg. */
@@ -8,7 +9,7 @@ export type GymCardView = {
   /** Nuevos mejores pesos y primeras veces con peso. */
   bests: string[];
   /** Qué trabajaste, solo de los ejercicios con fuente. */
-  worked: { title: string; groups: { label: string; muscles: string[] }[]; caveat: string | null; sources: string } | null;
+  worked: { title: string; groups: { label: string; muscles: string[] }[]; caveat: string | null; sources: SourceLink[] } | null;
 };
 
 const nf = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 1 });
@@ -50,7 +51,6 @@ export function gymCardView(f: GymSessionFact, exerciseCount: number): GymCardVi
       : [`Primera vez con peso anotado: ${f.firstWithWeight.join(", ")}. Desde la próxima podrás compararte.`]),
   ];
 
-  const sources = [...new Set(f.worked.map((w) => w.source))];
   const worked: GymCardView["worked"] =
     f.worked.length === 0
       ? null
@@ -61,7 +61,7 @@ export function gymCardView(f: GymSessionFact, exerciseCount: number): GymCardVi
             f.worked.length < exerciseCount
               ? "Solo los ejercicios que tienen estudios; de los demás no decimos qué trabajan."
               : null,
-          sources: `${sources.length === 1 ? "Fuente" : "Fuentes"}: ${sources.join(", ")} (en la investigación del proyecto).`,
+          sources: sourceLinks(f.worked.map((w) => w.source)),
         };
 
   return { volume, bests, worked };

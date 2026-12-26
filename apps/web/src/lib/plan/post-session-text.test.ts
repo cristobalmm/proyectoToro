@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PostSessionCard } from "@coach/core";
 import { cardView, formatDuration, formatPace } from "./post-session-text";
+import { sourceLinks } from "./sources";
 
 const card = (extra: Partial<PostSessionCard> = {}): PostSessionCard => ({
   sportId: "swimming",
@@ -80,7 +81,7 @@ describe("cardView", () => {
     const v = cardView(card(), "Natación");
     expect(v.worked?.groups[0]).toEqual({ label: "Tren superior", muscles: ["dorsal ancho", "tríceps"] });
     expect(v.worked?.caveat).toBe("Ojo: falta estudiar más.");
-    expect(v.worked?.sources).toBe("Fuente: F3 (en la investigación del proyecto).");
+    expect(v.worked?.sources).toEqual(sourceLinks(["F3"]));
     expect(v.worked?.title).toBe("Qué trabaja la natación");
     expect(cardView(card({ worked: null }), "Fútbol").worked).toBeNull();
   });

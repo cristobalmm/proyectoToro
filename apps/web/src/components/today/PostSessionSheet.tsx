@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AchievementBull } from "@/components/brand/AchievementBull";
 import { WeekRing } from "@/components/brand/WeekRing";
+import { SourceList } from "@/components/today/SourceList";
 import type { CardAchievements } from "@/lib/achievements-text";
 import type { CardView } from "@/lib/plan/post-session-text";
 import { weekStepTitle } from "@/lib/plan/week-step-text";
@@ -174,7 +175,7 @@ export function PostSessionSheet({ card, weekText, week, weekHeading = "Tu seman
               ))}
             </dl>
             {card.worked.caveat && <p className="mt-2 text-[13px] text-muted">{card.worked.caveat}</p>}
-            <p className="mt-1 text-[12px] text-muted">{card.worked.sources}</p>
+            <SourceList links={card.worked.sources} />
           </section>
         )}
 

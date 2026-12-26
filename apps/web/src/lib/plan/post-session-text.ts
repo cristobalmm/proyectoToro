@@ -1,5 +1,6 @@
 import type { CardAchievements } from "../achievements-text";
 import type { GymCardView } from "./gym-card-text";
+import { sourceLinks, type SourceLink } from "./sources";
 // Textos de la tarjeta después de cada sesión (fase 3a-6). El core decide los datos (postSessionCard);
 // aquí solo se dicen en español de Chile, sin inventar nada que no esté en la tarjeta.
 import type { PostSessionCard, WeekStep } from "@coach/core";
@@ -11,7 +12,7 @@ export type CardView = {
   /** `addWeight`: falta tu peso (la hoja ofrece registrarlo). */
   energy: { text: string; note: string; addWeight: boolean } | null;
   /** Lo que trabaja el deporte según los estudios (no lo que midió tu sesión). */
-  worked: { title: string; groups: { label: string; muscles: string[] }[]; caveat: string | null; sources: string } | null;
+  worked: { title: string; groups: { label: string; muscles: string[] }[]; caveat: string | null; sources: SourceLink[] } | null;
   progress: string[];
   /** Trekking con nombre: tu tiempo en ese cerro vs. tus salidas anteriores parecidas (ADR 0020). */
   route: { title: string; text: string; note: string | null } | null;
@@ -126,7 +127,7 @@ export function cardView(card: PostSessionCard, sportName: string): CardView {
           title: ARTICLE[card.sportId] ? `Qué trabaja ${ARTICLE[card.sportId]} ${sport}` : "Qué trabaja este deporte",
           groups: card.worked.groups,
           caveat: card.worked.caveat,
-          sources: `${card.worked.sources.length === 1 ? "Fuente" : "Fuentes"}: ${card.worked.sources.join(", ")} (en la investigación del proyecto).`,
+          sources: sourceLinks(card.worked.sources),
         }
       : null,
     progress,
