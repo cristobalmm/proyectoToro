@@ -136,6 +136,8 @@ Reglas iniciales (configurables en `core/src/rules.ts`):
 - `GROQ_API_KEY` y `SUPABASE_SECRET_KEY` solo en el servidor (variables de Vercel).
 - Endpoints de cron protegidos con `CRON_SECRET`.
 - Límite de mensajes de chat por usuario/día para no agotar el plan gratuito del proveedor (ADR 0015).
+- Límite de intentos por correo al entrar y por cuenta al probar links de calendario (`take_rate_limit`, ADR 0042).
+- `/privacidad` (pública) dice qué se guarda y quién lo recibe: si cambia eso en el código, cambia la página.
 
 ## 7. Observabilidad
 - Cada ejecución del agente guarda en `agent_runs`: tokens de entrada/salida, tools llamadas,

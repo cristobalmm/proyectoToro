@@ -11,6 +11,7 @@ import { errorCode } from "@/lib/calendar/sync-logic";
 import { isSupabaseConfigured } from "@/lib/env";
 import { todayIn } from "@/lib/plan/dates";
 import { replanWeek } from "@/lib/plan/plan-service";
+import { allowAttempt } from "@/lib/rate-limit";
 import { createAdminClient, hasSecretKey } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -27,6 +28,7 @@ export type AddCalendarState = {
 export type RowState = { error?: string; notice?: string; at?: number };
 
 const PATH = "/configuracion/calendarios";
+const LIMIT_ERROR = "Probaste muchos links en poco tiempo. Espera hasta una hora y vuelve a intentarlo.";
 
 async function currentUser() {
   const supabase = await createClient();
@@ -84,6 +86,9 @@ export async function addCalendar(_prev: AddCalendarState, formData: FormData): 
     return { errors: { label: "Ya tienes un calendario con ese nombre." }, at };
   }
 
+  // Cada prueba sale a internet desde el servidor: se limita por cuenta (ADR 0042).
+  if (!(await allowAttempt("calendar_link", user.id))) return { formError: LIMIT_ERROR, at };
+
   // Prueba del link: descargar y leer una semana.
   try {
     const text = await fetchIcs(input.value.url);
@@ -134,6 +139,11 @@ export async function changeKind(_prev: RowState, formData: FormData): Promise<R
   const current = await supabase.from("calendar_connections").select("kind").eq("id", id).maybeSingle();
   if (current.error || !current.data) return { error: "No se pudo cambiar el tipo.", at };
   if (current.data.kind === kind) return { at };
+
+  // Cambiar el tipo vuelve a descargar el calendario: cuenta en el mismo límite.
+  if (!(await allowAttempt("calendar_link", user.id))) {
+    return { error: "Hiciste muchos cambios en poco tiempo. Espera hasta una hora y vuelve a intentarlo.", at };
+  }
 
   const { data, error } = await supabase.from("calendar_connections").update({ kind }).eq("id", id).select("id");
   if (error || !data?.length) return { error: "No se pudo cambiar el tipo.", at };

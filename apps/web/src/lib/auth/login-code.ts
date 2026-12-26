@@ -19,20 +19,18 @@ export function normalizeCode(raw: unknown): string | null {
 }
 
 /**
- * Límite de envío alcanzado. Solo le pasa a correos CON cuenta (a los demás Supabase no les manda nada), así que se
- * responde como si se hubiera enviado: si no, pedir dos veces revelaría qué correos tienen cuenta.
+ * Límite de envío de Supabase. Solo le pasa a correos CON cuenta (a los demás no les manda nada), así que se responde
+ * EXACTAMENTE igual que siempre, sin aviso: si no, pedir dos veces revelaría qué correos tienen cuenta.
  */
 export function isSendRateLimited(code: string | undefined): boolean {
   return code === "over_email_send_rate_limit" || code === "over_request_rate_limit";
 }
 
-export const RATE_LIMITED_HINT =
-  "Si ese correo tiene cuenta, ya le enviamos un código hace poco: usa ese. Para pedir otro hay que esperar (puede tardar hasta una hora).";
+/** Nuestro límite por correo (ADR 0042): cuenta igual con y sin cuenta, así que avisar no revela nada. */
+export const SEND_LIMIT_HINT =
+  "Se pidieron varios códigos para ese correo. Si tiene cuenta, usa el último que llegó. Para pedir otro, espera hasta una hora o entra con Google.";
 
-/** Mensaje en español para un error de Supabase al pedir el código (que no sea límite ni cuenta inexistente). */
-export function sendCodeError(): string {
-  return "No se pudo enviar el código. Inténtalo de nuevo en un momento.";
-}
+export const VERIFY_LIMIT_ERROR = "Demasiados intentos con ese correo. Espera 15 minutos o entra con Google.";
 
 /** Mensaje en español para un error de Supabase al verificar el código. */
 export function verifyCodeError(code: string | undefined): string {

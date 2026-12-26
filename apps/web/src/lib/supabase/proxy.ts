@@ -8,7 +8,7 @@ import { isSupabaseConfigured, publicEnv } from "@/lib/env";
  * (sesión, o CRON_SECRET en los cron). Así un cron nunca recibe un redirect a /login.
  */
 function isPublicPath(pathname: string): boolean {
-  return pathname === "/login" || pathname.startsWith("/auth/") || pathname.startsWith("/api/");
+  return pathname === "/login" || pathname === "/privacidad" || pathname.startsWith("/auth/") || pathname.startsWith("/api/");
 }
 
 /**
