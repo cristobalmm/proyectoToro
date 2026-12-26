@@ -28,6 +28,22 @@ describe("texto honesto de constancia", () => {
     expect(at("2026-12-02", 3)).not.toContain("Partiste");
   });
 
+  it("primera semana sin nada que planificar: dice cuándo parte el plan y no manda a revisar horarios (ADR 0044)", () => {
+    const at = (startedOn: string, extra: { sessions?: PlanSessionRow[]; history?: SessionLog[] } = {}) =>
+      buildTodayModel({
+        weekStart: WEEK, today: "2026-12-12", sessions: extra.sessions ?? [], logs: extra.history ?? [], history: extra.history ?? [],
+        sportNames: {}, targetDays: 3, startedOn, weekTargets: { [WEEK]: 1 },
+      });
+    expect(at("2026-12-12").startsOn).toBe("2026-12-14");
+    expect(honestText(at("2026-12-12"))).toBe("¿Quieres partir antes? Toca un día desde hoy y agrega una sesión.");
+    // Con una sesión, con algo registrado o si partiste otra semana, la frase es la de siempre.
+    expect(at("2026-12-12", { sessions: [row("s", "2026-12-13", "pending")] }).startsOn).toBeNull();
+    expect(at("2026-12-12", { history: [log("2026-12-12")] }).startsOn).toBeNull();
+    expect(at("2026-12-02").startsOn).toBeNull();
+    // Si quitaste días tú, la semana vacía es tu decisión.
+    expect(buildTodayModel({ weekStart: WEEK, today: "2026-12-12", sessions: [], logs: [], history: [], sportNames: {}, targetDays: 3, startedOn: "2026-12-12", weekTargets: { [WEEK]: 0 } }).startsOn).toBeNull();
+  });
+
   it("alcanzable: dice cuántos días faltan y si hay margen", () => {
     const m = model([row("a", "2026-12-07", "done"), row("t", TODAY, "pending"), row("f", "2026-12-11", "pending"), row("g", "2026-12-12", "pending")], [log("2026-12-07")]);
     expect(honestText(m)).toBe("Llevas 1 de 3 días. Te faltan 2 y quedan 3 días con sesión: basta con cumplir 2 días.");

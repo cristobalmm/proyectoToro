@@ -80,6 +80,8 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
     latest.current = { values, saved };
   }, [values, saved]);
   const sending = useRef(false);
+  /** Lo que se envió la última vez: si ya lo cambiaste, sus errores no se siguen mostrando. */
+  const [sent, setSent] = useState<SetupValues | null>(null);
   const [discarded, setDiscarded] = useState(false);
   const submitButton = useRef<HTMLButtonElement>(null);
   const show = (v: SetupValues) => {
@@ -118,6 +120,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
       if (userId) writeDraft(userId, sameSetup(now.values, now.saved) ? null : serializeDraft(now.saved, now.values, submitted));
     };
     sending.current = true;
+    setSent(latest.current.values);
     mark(true);
     try {
       const result = await saveSetup(prev, fd);
@@ -191,7 +194,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
   const messages = [
     ...new Set(
       live.ok
-        ? [...state.errors.map(setupMessage), state.saveError].filter((m): m is string => Boolean(m))
+        ? [...(sent && sameSetup(sent, values) ? state.errors.map(setupMessage) : []), state.saveError].filter((m): m is string => Boolean(m))
         : live.errors.map(setupMessage),
     ),
   ];
@@ -246,6 +249,7 @@ export function SetupForm({ catalog, initial, canSave, userId, withNav = false }
                     <input
                       name={`duration_${sport.id}`}
                       type="number"
+                      required
                       inputMode="numeric"
                       min={10}
                       max={240}

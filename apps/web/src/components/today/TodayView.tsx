@@ -255,9 +255,11 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
             opcionales. Así el "Lo hice" de la primera sesión se ve al abrir, sin bajar (UX-2). */}
         {m.todaySessions.length === 0 ? (
           <section className="mx-6 mt-4 rounded-[22px] bg-card p-[18px] text-white transition-colors duration-[400ms]">
-            <h2 className="font-display text-[26px] font-bold">Hoy descansas</h2>
+            <h2 className="font-display text-[26px] font-bold">{m.startsOn ? "Tu semana está lista" : "Hoy descansas"}</h2>
             <p className="mt-1 text-sm text-card-text">
-              {m.next ? `Tu próxima sesión: ${m.next.when}, ${m.next.title.toLowerCase()}.` : "No quedan sesiones planificadas esta semana."}
+              {m.startsOn
+                ? `Esta semana ya no quedan sesiones. Tu plan parte la semana del ${longDateEs(m.startsOn).toLocaleLowerCase("es-CL")}: ese día verás aquí tus sesiones.`
+                : m.next ? `Tu próxima sesión: ${m.next.when}, ${m.next.title.toLowerCase()}.` : "No quedan sesiones planificadas esta semana."}
             </p>
           </section>
         ) : (
