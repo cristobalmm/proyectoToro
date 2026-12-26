@@ -13,7 +13,7 @@ import {
   releaseBlockedEdits,
   unacceptedWarnings,
   buildPlanContextV2,
-  generatePlanV2,
+  generateWeek,
   getConstraints,
   MUSCLE_DAYS,
   plannedWeekLoad,
@@ -30,11 +30,12 @@ import {
 } from "@coach/core";
 import { toDayEvent, zonedToInstant } from "@/lib/calendar/local";
 import { adaptNote, easeNote } from "@/lib/plan/adapt-note";
-import { keptOnReplan, releasedNote, type GymLog, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
+import { enginePendingDates, keptOnReplan, releasedNote, type GymLog, type StoredLog, type StoredSession } from "@/lib/plan/edit-flow";
 import { dateIn, startedOnOf } from "@/lib/plan/dates";
 import { toEngineOverrides, type StoredRow } from "@/lib/plan/day-adjust";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { parseReasons } from "./reason-text";
+import { routineOf, weekdaysOf } from "./routine";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 /**
@@ -231,7 +232,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
   const calFrom = zonedToInstant(weekStart, 0, tz).toISOString();
   const calTo = zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString();
 
-  const [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes, gymRes, experienceRes] = await Promise.all([
+  const [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes, gymRes, experienceRes, routineRes] = await Promise.all([
     admin.from("user_sports").select("sport_id, typical_duration_min, preference").eq("user_id", userId),
     admin.from("availability").select("weekday, start_time, end_time").eq("user_id", userId),
     admin
@@ -282,10 +283,15 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
       .limit(500),
     // Cómo partió (ADR 0045), aparte: no es crítico y sin la migración 0026 la columna no existe.
     admin.from("profiles").select("experience").eq("id", userId).maybeSingle(),
+    // Tu plan fijo (ADR 0047).
+    admin.from("routine_sessions").select("weekday, sport_id, part").eq("user_id", userId),
   ]);
   for (const r of [sportsRes, slotsRes, logsRes, currentRes, prevRes, catalogRes, eventsRes, overridesRes]) if (r.error) throw r.error;
   if (gymRes.error) console.error("[plan] ejercicios; se rota por preferencia", gymRes.error);
   if (experienceRes.error) console.error("[plan] experiencia; se planifica como siempre", experienceRes.error.code);
+  // Sin poder leerlo no se planifica: se reemplazaría tu plan fijo por uno de la app. Sin la migración 0027, no hay.
+  const routine = routineOf(routineRes);
+  if (routine === "error") throw routineRes.error;
   const gym = gymRes.error ? null : gymByLog(gymRes.data ?? []);
   // Última vez de cada deporte tuyo, sin límite de fecha (retomar desde 14 días, ADR 0021): una consulta por deporte,
   // exacta y liviana (índice por usuario y fecha). No es crítico: si falla, el motor no propone retomar ese deporte.
@@ -310,7 +316,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
   const startedOn = startedOnOf(profileRes.data!);
   // Si partiste a mitad de esta semana, su meta es proporcional a los días que quedaban (ADR 0029).
   const isFirstWeek = startedOn !== null && weekStartOf(startedOn) === weekStart;
-  const baseTargetDays = isFirstWeek ? firstWeekTargetDays(profileTarget, startedOn) : profileTarget;
+  const baseTargetDays = isFirstWeek ? firstWeekTargetDays(profileTarget, startedOn, weekdaysOf(routine)) : profileTarget;
   // Ajuste de esta semana (quitar "un día menos" / agregar extra, ADR 0018 §4). La meta del perfil no cambia.
   const targetDaysAdjust: number = (currentRes.data?.target_days_adjust as number | null) ?? 0;
   const focusSportId = (profileRes.data!.focus_sport_id as string | null) ?? null;
@@ -383,6 +389,7 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
     // Igual que nextTargetAdjust: el ajuste es relativo a la meta del perfil ya acotada.
     targetDays: effectiveTargetDays(effectiveTargetDays(baseTargetDays, 0), targetDaysAdjust),
     focusSportId,
+    routine,
     sports,
     // Deportes que necesitan compañero: no sirven de plan B del fútbol (ADR 0021).
     partnerSports: catalog.filter((c) => c.requirements.includes("partner")).map((c) => c.sportId),
@@ -403,8 +410,8 @@ export async function loadWeek(admin: Admin, userId: string, today: string, week
 }
 
 /** Completa la semana con el motor alrededor de lo conservado. */
-export function regenerate(w: WeekState, kept: PlannedSession[], targetDays: number) {
-  const { sessions: fresh, shortBy } = generatePlanV2({
+export function regenerate(w: WeekState, kept: PlannedSession[], targetDays: number, plannedDates?: string[]) {
+  const { sessions: fresh, shortBy } = generateWeek({
     targetDays,
     sports: w.sports,
     partnerSports: w.partnerSports,
@@ -414,6 +421,8 @@ export function regenerate(w: WeekState, kept: PlannedSession[], targetDays: num
     existingSessions: kept,
     trainedDates: w.trainedDates,
     starting: w.starting,
+    routine: w.routine,
+    plannedDates,
   });
   return { fresh, shortBy };
 }
@@ -450,7 +459,14 @@ async function createPlanVersion(
   // Si un cambio (calendario, ajustes) dejó con un bloqueo una sesión tuya, vuelve al motor (ADR 0018 §3):
   // si no, el plan nunca se podría guardar y la semana dejaría de adaptarse.
   const { kept, released } = releaseBlockedEdits(w.currentSessions.filter((s) => keptOnReplan(s, today)), w.context);
-  const { fresh, shortBy } = regenerate(w, kept, w.targetDays);
+  const { fresh, shortBy } = regenerate(
+    w,
+    kept,
+    w.targetDays,
+    // Si cambiaste tus ajustes, manda tu plan fijo nuevo; si no, se respeta lo que ya se movió.
+    trigger === "setup_changed" || !w.plan ? undefined : enginePendingDates(w.currentSessions, today),
+  );
+  const fixedDays = w.routine?.length ?? 0;
 
   const sessions: PlannedSession[] = [...kept, ...fresh];
   // ¿Cambió algo desde hoy? (para que la nota no diga "reacomodé" si el plan quedó igual)
@@ -468,7 +484,7 @@ async function createPlanVersion(
     p_week_start: w.weekStart,
     p_target_minutes: w.legacyMinutesGoal,
     p_target_load: plannedWeekLoad(sessions, today),
-    p_rationale: rationaleOf(effectiveTrigger, w.targetDays, shortBy, reasons, unchanged, released.length, opts.note),
+    p_rationale: rationaleOf(effectiveTrigger, w.targetDays, shortBy, reasons, unchanged, released.length, opts.note, fixedDays),
     p_sessions: sessions,
     p_trigger: effectiveTrigger,
     p_expected_plan: w.plan?.id ?? null,
@@ -487,6 +503,7 @@ function rationaleOf(
   unchanged = false,
   released = 0,
   custom?: string,
+  fixedDays = 0,
 ): string {
   // Que una sesión tuya se reemplace es lo primero que hay que saber (es la oración que muestra Hoy).
   const note = releasedNote(released) ?? custom ?? (trigger === "daily_adapt" ? adaptNote(reasons, unchanged) : null);
@@ -503,7 +520,9 @@ function rationaleOf(
   const base =
     targetDays === 0
       ? `${why}: esta semana bajaste tu meta a 0 días, así que no agrego sesiones.`
-      : `${why}: ${days(targetDays)} a la semana en tus horarios, separados para recuperarte, con como máximo 1 sesión exigente cada 3.`;
+      : fixedDays > 0
+        ? `${why}: tu plan fijo de ${days(fixedDays)}${targetDays > fixedDays ? ` y ${days(targetDays - fixedDays)} más en tus horarios` : ""}. Si una sesión no se puede hacer en su día, busca otro de tus horarios.`
+        : `${why}: ${days(targetDays)} a la semana en tus horarios, separados para recuperarte, con como máximo 1 sesión exigente cada 3.`;
   // Con meta 7, el plan deja igual 1 día de descanso: eso no es falta de horarios.
   const restDay = targetDays === 7 ? 1 : 0;
   const lacking = shortBy - restDay;

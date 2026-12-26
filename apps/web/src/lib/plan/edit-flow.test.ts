@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { addDays, datesOfWeek } from "@coach/core";
-import { GOAL_COVERED, keptOnReplan, NO_OTHER_DAY, pendingDaysNotice, planEdit, pruneNeighborReasons, REARRANGED_ON_EDIT, releasedNote, showsPlanNote, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
+import { enginePendingDates, GOAL_COVERED, keptOnReplan, NO_OTHER_DAY, pendingDaysNotice, planEdit, pruneNeighborReasons, REARRANGED_ON_EDIT, releasedNote, showsPlanNote, STALE, type EditFlowState, type StoredSession } from "./edit-flow";
 
 // Semana: lunes 7 … domingo 13 de diciembre de 2026. Hoy: miércoles 9.
 const MON = "2026-12-07";
@@ -451,5 +451,41 @@ describe("registrar hoy con un plan que ya no cabe en el horario (ADR 0038)", ()
     });
     const r = save(planEdit(w, { kind: "add", session: { date: TODAY, sportId: "swimming", durationMin: 30, intensity: "easy" }, done: true }, [], PLAN));
     expect(r.rpc.sessions.filter((x) => x.date === TODAY)).toMatchObject([{ sportId: "swimming", status: "done" }]);
+  });
+});
+
+describe("planEdit con plan fijo (ADR 0047)", () => {
+  // Fijo: natación lunes, miércoles y viernes. El lunes quedó hecho; hoy es miércoles.
+  const fixed = (weekday: number) => ({ weekday, sportId: "swimming", part: "morning" as const });
+  const own = (extra: Partial<EditFlowState> = {}) =>
+    state({
+      currentSessions: [s(1, D(0), { status: "done" }), s(2, TODAY), s(3, D(4))],
+      sports: [{ sportId: "swimming", typicalDurationMin: 45 }],
+      routine: [fixed(0), fixed(2), fixed(4)],
+      ...extra,
+    });
+  const pendingOf = (r: ReturnType<typeof planEdit>) => save(r).rpc.sessions.filter((x) => x.status === "pending").map((x) => x.date).sort();
+
+  it("Ponla otro día: la de hoy va al fin de semana y la del viernes no se toca", () => {
+    const r = save(planEdit(own(), { kind: "remove", sessionId: id(2), mode: "relocate" }, [], PLAN));
+    expect(pendingOf(r)).toEqual([D(4), D(6)]);
+    expect(r.rpc.sessions.find((x) => x.date === D(6))?.reasons?.[0]).toEqual({ code: "routine_moved", sportId: "swimming", weekday: 2 });
+  });
+
+  it("sin otro día con horario no cambia nada y lo dice", () => {
+    const r = planEdit(own({ calendar: { availableDates: [D(0), TODAY, D(4)] } }), { kind: "remove", sessionId: id(2), mode: "relocate" }, [], PLAN);
+    expect(r).toEqual({ kind: "error", message: NO_OTHER_DAY });
+  });
+
+  it("si la mueves tú a mañana, al rearmar no vuelve a hoy ni desaparece la del viernes", () => {
+    const w = own();
+    const moved = w.currentSessions.map((x) => (x.sourceId === id(2) ? { ...x, date: D(3), editedByUser: true } : x));
+    // Corregir el lunes obliga a rearmar lo que queda.
+    const r = planEdit({ ...w, currentSessions: moved }, { kind: "update", sessionId: id(1), changes: { durationMin: 40 } }, [], PLAN);
+    expect(pendingOf(r)).toEqual([D(3), D(4)]);
+  });
+
+  it("los días pendientes del motor no incluyen lo tuyo, lo hecho ni lo pasado", () => {
+    expect(enginePendingDates([s(1, D(0)), s(2, TODAY), s(3, D(3), { editedByUser: true }), s(4, D(4), { status: "skipped" }), s(5, D(5))], TODAY)).toEqual([TODAY, D(5)]);
   });
 });

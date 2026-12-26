@@ -6,7 +6,7 @@ import {
   applyPlanEdit,
   buildPlanContextV2,
   effectiveTargetDays,
-  generatePlanV2,
+  generateWeek,
   nextTargetAdjust,
   planBFor,
   plannedWeekLoad,
@@ -15,6 +15,7 @@ import {
   type PlanCheck,
   type PlanEdit,
   type PlanReason,
+  type RoutineSession,
   type PlannedSession,
   type SessionChanges,
   type SessionLog,
@@ -53,6 +54,8 @@ export type EditFlowState = {
   gym?: GymLog[] | null;
   /** Recién empieza: lo que rearme el motor va suave (ADR 0045). */
   starting?: boolean;
+  /** Tu plan fijo; vacío o null si la app arma la semana (ADR 0047). */
+  routine?: RoutineSession[] | null;
   /** Nombres de los deportes, para decir qué cambió. */
   sportNames?: Record<string, string>;
 };
@@ -114,6 +117,11 @@ const NOT_YOURS =
 /** ¿Se conserva al rehacer la semana? Lo pasado, lo ya resuelto y lo que editaste tú (ADR 0018 §6). */
 export function keptOnReplan(s: PlannedSession, today: string): boolean {
   return s.date < today || s.status !== "pending" || s.editedByUser === true;
+}
+
+/** Días con una sesión pendiente del motor: rehacer la semana respeta lo que ya se movió del plan fijo (ADR 0047). */
+export function enginePendingDates(sessions: PlannedSession[], today: string): string[] {
+  return sessions.filter((s) => s.date >= today && !keptOnReplan(s, today)).map((s) => s.date);
 }
 
 const involvedOf = (c: PlanCheck) => c.sessionIndexes ?? (c.sessionIndex !== undefined ? [c.sessionIndex] : []);
@@ -223,7 +231,7 @@ export function planEdit(
         if (doneToday && pendingToday(s)) return !dropToday;
         return keptOnReplan(s, w.today);
       });
-      const r = generatePlanV2({
+      const r = generateWeek({
         targetDays,
         sports: w.sports,
         partnerSports: w.partnerSports,
@@ -233,6 +241,9 @@ export function planEdit(
         existingSessions: kept,
         trainedDates,
         starting: w.starting,
+        routine: w.routine,
+        // Después de tu edición: la que moviste o quitaste ya no ocupa su día.
+        plannedDates: enginePendingDates(applied.sessions, w.today),
       });
       sessions = [...kept, ...r.sessions];
       shortBy = r.shortBy;

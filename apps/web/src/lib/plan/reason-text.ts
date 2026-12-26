@@ -1,7 +1,8 @@
 import { FIXED_DURATION_SPORTS, LOW_IMPACT_SPORTS, MUSCLE_GROUPS, roundedSpikeCap, spikeCap, type MuscleGroup, type PlanReason } from "@coach/core";
 import { musclesText } from "./muscle-text";
 
-const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety", "no_time"]);
+const WEEKDAYS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"];
+const SPORT_CODES = new Set(["focus", "rotation", "only_sport", "place", "place_shift", "plan_b", "no_plan_b", "strength", "variety", "no_time", "routine"]);
 const PLAIN_CODES = new Set(["spread", "available", "hard", "recovery", "moderate", "zone", "exam_week", "starting"]);
 const isPosInt = (x: unknown): x is number => typeof x === "number" && Number.isInteger(x) && x > 0 && x <= 600;
 
@@ -18,7 +19,9 @@ export function parseReasons(raw: unknown): PlanReason[] | null {
     else if (x.code === "muscles" && typeof x.sportId === "string" && x.sportId && Array.isArray(x.groups)) {
       const groups = MUSCLE_GROUPS.filter((g): g is MuscleGroup => (x.groups as unknown[]).includes(g));
       if (groups.length) out.push({ code: "muscles", sportId: x.sportId, groups });
-    } else if (x.code === "resume" && typeof x.sportId === "string" && x.sportId && Number.isInteger(x.days) && (x.days as number) >= 14 && (x.days as number) <= 3650)
+    } else if (x.code === "routine_moved" && typeof x.sportId === "string" && x.sportId && Number.isInteger(x.weekday) && (x.weekday as number) >= 0 && (x.weekday as number) <= 6)
+      out.push({ code: "routine_moved", sportId: x.sportId, weekday: x.weekday as number });
+    else if (x.code === "resume" && typeof x.sportId === "string" && x.sportId && Number.isInteger(x.days) && (x.days as number) >= 14 && (x.days as number) <= 3650)
       out.push({ code: "resume", sportId: x.sportId, days: x.days as number });
     else if (x.code === "long" && isPosInt(x.typicalMin) && isPosInt(x.durationMin)) out.push({ code: "long", typicalMin: x.typicalMin, durationMin: x.durationMin });
     else if (x.code === "capped" && isPosInt(x.recentMaxMin) && isPosInt(x.durationMin))
@@ -37,6 +40,10 @@ export function parseReasons(raw: unknown): PlanReason[] | null {
  */
 export function reasonText(r: PlanReason, name: (sportId: string) => string, canStretch = true, sportId?: string): string {
   switch (r.code) {
+    case "routine":
+      return `${name(r.sportId)} es lo que tienes este día en tu plan fijo.`;
+    case "routine_moved":
+      return `Es la sesión de ${name(r.sportId).toLocaleLowerCase("es-CL")} de tu plan fijo que va los ${WEEKDAYS[r.weekday]}: esta semana no quedó en su día, así que buscamos otro de tus horarios.`;
     case "spread":
       return "Se eligió entre tus horarios disponibles sin pegarlo a otra sesión de la semana.";
     case "available":

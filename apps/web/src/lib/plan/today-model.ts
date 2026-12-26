@@ -225,6 +225,8 @@ export function buildTodayModel(input: {
   weekTargets?: Partial<Record<string, number>>;
   /** Día en que armaste tu semana por primera vez (ADR 0029). */
   startedOn?: string | null;
+  /** Días de tu plan fijo (0 = lunes): cuentan en la meta de la primera semana (ADR 0047). */
+  fixedWeekdays?: number[];
   /** Último peso registrado (kg), para la energía estimada de las tarjetas. Nunca sale del servidor. */
   weightKg?: number | null;
   /** Tus trekkings con nombre, para comparar el mismo cerro y sugerir nombres. */
@@ -414,7 +416,7 @@ export function buildTodayModel(input: {
     todayOutsidePlan: input.todayOutsidePlan ?? false,
   };
   const startedOn = input.startedOn ?? null;
-  const firstTarget = startedOn && weekStartOf(startedOn) === weekStart ? firstWeekTargetDays(targetDays, startedOn) : targetDays;
+  const firstTarget = startedOn && weekStartOf(startedOn) === weekStart ? firstWeekTargetDays(targetDays, startedOn, input.fixedWeekdays) : targetDays;
   const firstWeek = firstTarget !== targetDays && weekTargetDays === firstTarget ? { from: targetDays, to: firstTarget } : null;
   const startsOn =
     startedOn && weekStartOf(startedOn) === weekStart && sessions.length === 0 && logs.length === 0 && weekTargetDays === firstTarget

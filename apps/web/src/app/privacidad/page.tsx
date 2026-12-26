@@ -30,7 +30,7 @@ export default function PrivacyPage() {
         <Section title="Qué guardamos">
           <Item name="Tu cuenta">Tu correo y, si entras con Google, los datos básicos de tu perfil, como tu nombre.</Item>
           <Item name="Tu deporte">
-            Si recién empiezas o ya entrenas, tus deportes, horarios y metas, tus planes, y lo que registras: minutos, distancia, intensidad, ejercicios y
+            Si recién empiezas o ya entrenas, tus deportes, horarios y metas, tu plan fijo si lo registras, tus planes, y lo que registras: minutos, distancia, intensidad, ejercicios y
             rutas.
           </Item>
           <Item name="Tu cuerpo">Tu peso y estatura, solo si los escribes. Son opcionales.</Item>
@@ -81,7 +81,7 @@ export default function PrivacyPage() {
 
         <Section title="Corregir o borrar">
           <p>
-            En Ajustes puedes cambiar tus deportes, horarios, metas y estatura, quitar un calendario con sus eventos, borrar un peso o
+            En Ajustes puedes cambiar tus deportes, horarios, plan fijo, metas y estatura, quitar un calendario con sus eventos, borrar un peso o
             apagar los avisos.
           </p>
           <p>

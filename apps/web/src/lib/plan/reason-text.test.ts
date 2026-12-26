@@ -147,3 +147,13 @@ describe("duraciones, exámenes y horarios (ADR 0037 y 0038)", () => {
     expect(reasonText({ code: "capped", recentMaxMin: 40, durationMin: 40 }, name, true, "tennis")).not.toContain("puedes llegar");
   });
 });
+
+describe("plan fijo (ADR 0047)", () => {
+  it("lee sus razones y dice de qué día era la que se movió", () => {
+    const raw = [{ code: "routine", sportId: "swimming" }, { code: "routine_moved", sportId: "swimming", weekday: 5 }, { code: "routine_moved", sportId: "swimming", weekday: 7 }];
+    const reasons = parseReasons(raw)!;
+    expect(reasons).toEqual(raw.slice(0, 2));
+    expect(reasonText(reasons[0]!, name)).toBe("Natación es lo que tienes este día en tu plan fijo.");
+    expect(reasonText(reasons[1]!, name)).toContain("natación de tu plan fijo que va los sábados");
+  });
+});

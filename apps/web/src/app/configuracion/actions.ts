@@ -1,6 +1,6 @@
 "use server";
 
-import { toAvailabilitySlots, validateSetup, type DayPart, type Experience, type SetupInput, type SetupIssue } from "@coach/core";
+import { toAvailabilitySlots, validateSetup, withRoutineSlots, type DayPart, type Experience, type SetupInput, type SetupIssue } from "@coach/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -26,7 +26,18 @@ function parseForm(formData: FormData): SetupInput {
   const focus = formData.get("focus");
   // El formulario solo manda "asksExperience" si la base ya tiene la columna (migración 0026).
   const asks = formData.get("asksExperience") === "1";
+  // Igual con el plan fijo (migración 0027). Un día sin deporte es descanso.
+  const asksRoutine = formData.get("asksRoutine") === "1";
+  const routine =
+    formData.get("planMode") !== "own"
+      ? null
+      : Array.from({ length: 7 }, (_, weekday) => ({
+          weekday,
+          sportId: String(formData.get(`routine_${weekday}_sport`) ?? ""),
+          part: String(formData.get(`routine_${weekday}_part`) ?? "") as DayPart,
+        })).filter((r) => r.sportId !== "");
   return {
+    ...(asksRoutine ? { routine } : {}),
     ...(asks ? { experience: (formData.get("experience") ?? null) as Experience | null } : {}),
     targetDaysPerWeek: Number(formData.get("targetDays")),
     focusSportId: typeof focus === "string" && focus !== "" ? focus : null,
@@ -64,7 +75,7 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
     p_target_days: input.targetDaysPerWeek,
     p_focus: input.focusSportId,
     p_sports: input.sports,
-    p_slots: toAvailabilitySlots(input.availability),
+    p_slots: toAvailabilitySlots(withRoutineSlots(input.availability, input.routine ?? [])),
   });
 
   if (error) {
@@ -78,6 +89,14 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
     const saved = await supabase.from("profiles").update({ experience: input.experience }).eq("id", user.id);
     if (saved.error) console.error("[setup] experiencia", saved.error);
     experienceError = Boolean(saved.error);
+  }
+
+  // El plan fijo también va aparte y antes de rehacer el plan (ADR 0047).
+  let routineError = false;
+  if (input.routine !== undefined) {
+    const saved = await supabase.rpc("save_routine", { p_sessions: input.routine ?? [] });
+    if (saved.error) console.error("[setup] plan fijo", saved.error);
+    routineError = Boolean(saved.error);
   }
 
   // Ya se guardó: las páginas que el navegador tenía en caché (30 s, next.config) muestran datos viejos.
@@ -98,6 +117,9 @@ export async function saveSetup(_prev: SetupState, formData: FormData): Promise<
     }
   }
 
+  if (routineError) {
+    return { errors: [], saveError: "Se guardó todo menos tu plan fijo. Vuelve a tocar Guardar." };
+  }
   if (experienceError) {
     return { errors: [], saveError: "Se guardó todo menos cómo partes. Vuelve a tocar Guardar." };
   }

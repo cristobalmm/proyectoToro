@@ -42,7 +42,7 @@ function validContext(ctx: PlanContextV2): boolean {
 }
 
 /** Solo cuenta la exigente del domingo anterior: es la única que puede quedar pegada al lunes. */
-function prevHardOf(ctx: PlanContextV2): ISODate | null {
+export function prevHardOf(ctx: PlanContextV2): ISODate | null {
   return ctx.prevHardDate && ctx.prevHardDate === addDays(ctx.weekStart, -1) ? ctx.prevHardDate : null;
 }
 
@@ -173,12 +173,12 @@ export function roomOn(ctx: Pick<PlanContextV2, "freeMinutes">, date: ISODate): 
 }
 
 /** ¿Hay tiempo ese día? Un partido va entero o no va; lo demás se puede acortar (ADR 0038). */
-function hasTimeOn(ctx: DayLimits, sportId: SportId, typical: number, date: ISODate): boolean {
+export function hasTimeOn(ctx: DayLimits, sportId: SportId, typical: number, date: ISODate): boolean {
   return !FIXED_DURATION_SPORTS.includes(sportId) || plannedDuration(typical, ctx.recentMaxMin?.[sportId], sportId) <= roomOn(ctx, date);
 }
 
 /** Lo que dura una sesión normal ese día: tu típica bajo el tope, más corta antes de un examen y dentro del hueco (ADR 0038). */
-function durationOn(ctx: DayLimits, sportId: SportId, typical: number, date: ISODate): number {
+export function durationOn(ctx: DayLimits, sportId: SportId, typical: number, date: ISODate): number {
   const planned = plannedDuration(typical, ctx.recentMaxMin?.[sportId], sportId);
   if (FIXED_DURATION_SPORTS.includes(sportId)) return planned;
   // El épsilon evita que 0.7 × n quede un pelo bajo el entero y el redondeo quite 5 min de más.
@@ -218,7 +218,7 @@ export function loggedHardDates(ctx: PlanContextV2): ISODate[] {
  * ¿La sesión cuenta como entrenamiento? Hechas siempre; pendientes solo desde hoy.
  * Una pendiente de un día que ya pasó es una sesión que faltaste: no ocurrió (así el plan se adapta).
  */
-function counts(s: PlannedSession, fromDate: ISODate): boolean {
+export function counts(s: PlannedSession, fromDate: ISODate): boolean {
   return s.status === "done" || (s.status === "pending" && s.date >= fromDate);
 }
 

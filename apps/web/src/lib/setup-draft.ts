@@ -1,7 +1,7 @@
 // Borrador de "Arma tu semana": lo que cambiaste y aún no guardas, en este teléfono, para que no se pierda al salir
 // de Ajustes o si iPhone cierra la app (UX-2). Puro: el formulario lee y escribe localStorage.
 
-import type { Experience } from "@coach/core";
+import type { DayPart, Experience, RoutineSession } from "@coach/core";
 
 export type SetupValues = {
   /** Cómo parte (ADR 0045); null: sin responder. */
@@ -12,10 +12,23 @@ export type SetupValues = {
   durations: Record<string, number | null>;
   /** "día_franja", p. ej. "0_morning". */
   slots: string[];
+  /** Tu plan fijo, "día_franja_deporte" (ADR 0047); null: la app arma la semana. */
+  routine: string[] | null;
 };
 
 const VERSION = 1;
 const SLOT = /^[0-6]_(morning|afternoon|evening)$/;
+
+const ROUTINE = /^([0-6])_(morning|afternoon|evening)_(.+)$/;
+export const routineKey = (r: RoutineSession) => `${r.weekday}_${r.part}_${r.sportId}`;
+export function routineFromKeys(keys: string[]): RoutineSession[] {
+  return keys.flatMap((k) => {
+    const m = ROUTINE.exec(k);
+    return m ? [{ weekday: Number(m[1]), part: m[2] as DayPart, sportId: m[3]! }] : [];
+  });
+}
+const sameRoutine = (a: string[] | null, b: string[] | null) =>
+  a === null || b === null ? a === b : [...a].sort().join() === [...b].sort().join();
 
 /** Una clave por cuenta: si otra persona entra en este teléfono, la app no le muestra tu borrador. */
 export const draftKey = (userId: string) => `ajustes-sin-guardar-${userId}`;
@@ -27,6 +40,7 @@ export function sameSetup(a: SetupValues, b: SetupValues): boolean {
     a.experience === b.experience &&
     a.targetDays === b.targetDays &&
     a.focus === b.focus &&
+    sameRoutine(a.routine, b.routine) &&
     [...sports].every((id) => (a.durations[id] ?? null) === (b.durations[id] ?? null)) &&
     slots.size === new Set(a.slots).size &&
     slots.size === new Set(b.slots).size
@@ -62,6 +76,7 @@ export function restoreDraft(raw: string | null, saved: SetupValues, sportIds: s
     if (mine.has(key)) now.add(key);
     else now.delete(key);
   }
+  const routine = sameRoutine(values.routine, base.routine) ? saved.routine : values.routine;
   const focus = values.focus !== base.focus ? values.focus : saved.focus;
   const merged: SetupValues = {
     experience: values.experience !== base.experience ? values.experience : saved.experience,
@@ -69,6 +84,8 @@ export function restoreDraft(raw: string | null, saved: SetupValues, sportIds: s
     focus: focus !== null && durations[focus] != null ? focus : null,
     durations,
     slots: [...now],
+    // Solo deportes marcados: uno que ya no está no puede quedar en tu plan.
+    routine: routine && routine.filter((k) => routineFromKeys([k]).some((r) => durations[r.sportId] != null)),
   };
   return sameSetup(merged, saved) ? null : merged;
 }
@@ -89,7 +106,7 @@ function parse(raw: string | null, sportIds: string[]): { base: SetupValues; val
 
 function readValues(x: unknown, sportIds: string[]): SetupValues | null {
   if (!x || typeof x !== "object") return null;
-  const { experience, targetDays, focus, durations, slots } = x as Record<string, unknown>;
+  const { experience, targetDays, focus, durations, slots, routine } = x as Record<string, unknown>;
   if (!Number.isInteger(targetDays) || (targetDays as number) < 0 || (targetDays as number) > 7) return null;
   if (!durations || typeof durations !== "object" || !Array.isArray(slots)) return null;
   const minutes = durations as Record<string, unknown>;
@@ -104,5 +121,6 @@ function readValues(x: unknown, sportIds: string[]): SetupValues | null {
       }),
     ),
     slots: slots.filter((s): s is string => typeof s === "string" && SLOT.test(s)),
+    routine: Array.isArray(routine) ? routine.filter((k): k is string => typeof k === "string" && ROUTINE.test(k)) : null,
   };
 }

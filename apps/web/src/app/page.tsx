@@ -7,6 +7,7 @@ import {
   weekTargetsOf,
   isStarting,
   isValidLog,
+  preferPart,
   progressionSuggestion,
   recentMaxBySport,
   weekStartOf,
@@ -51,6 +52,7 @@ import { gymWeekBySession } from "@/lib/plan/gym-input";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { parseLastProgression, progressionView } from "@/lib/plan/progression-text";
 import { parseReasons } from "@/lib/plan/reason-text";
+import { routineOf, weekdaysOf } from "@/lib/plan/routine";
 import { buildPreviousWeek } from "@/lib/plan/previous-week";
 import { buildTodayModel, weekWithinReach, type PlanSessionRow } from "@/lib/plan/today-model";
 import { hasSecretKey } from "@/lib/supabase/admin";
@@ -131,7 +133,7 @@ export default async function Home({ searchParams }: Props) {
 
   const tz = profile.timezone || "America/Santiago";
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes, prevPlanRes, slotsRes, eventsRes, experienceRes, calendarsRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes, prevPlanRes, slotsRes, eventsRes, experienceRes, calendarsRes, routineRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select(`id, created_at, ${SESSION_COLUMNS}`)
@@ -243,6 +245,8 @@ export default async function Home({ searchParams }: Props) {
     // Cómo partió y si conectó un calendario (ADR 0045). Tampoco son críticos.
     supabase.from("profiles").select("experience").eq("id", user.id).maybeSingle(),
     supabase.from("calendar_connections").select("id").limit(1),
+    // Tu plan fijo (ADR 0047), para decir primero tu franja habitual. No es crítico aquí.
+    supabase.from("routine_sessions").select("weekday, sport_id, part"),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -379,7 +383,10 @@ export default async function Home({ searchParams }: Props) {
   const baseTarget = effectiveTargetDays(profile.target_days_per_week ?? 3, 0);
   const weekAdjusts = (weekAdjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number }));
   const startedOn = startedOnOf(profile);
-  const weekTargets = weekTargetsOf(baseTarget, startedOn, weekAdjusts);
+  const routine = routineOf(routineRes);
+  if (routine === "error") console.error("[home] plan fijo", routineRes.error);
+  const fixedWeekdays = weekdaysOf(routine);
+  const weekTargets = weekTargetsOf(baseTarget, startedOn, weekAdjusts, fixedWeekdays);
   // Logros de cada sesión de esta semana y la anterior (ADR 0022, 3a-2) y la próxima pieza del toro (ADR 0030). Con historial fallido
   // o incompleto no se dice nada (sería afirmar algo falso).
   if (allLogsRes.error) console.error("[home] historial para logros", allLogsRes.error);
@@ -402,16 +409,19 @@ export default async function Home({ searchParams }: Props) {
   const lastStep = parseLastProgression(progressionRes.data?.last_progression);
   const lastWeekTarget =
     lastStep?.change === "days" && lastStep.at >= weekStart
-      ? (weekTargetsOf(lastStep.from, startedOn, weekAdjusts)[prevStart] ?? lastStep.from)
+      ? (weekTargetsOf(lastStep.from, startedOn, weekAdjusts, fixedWeekdays)[prevStart] ?? lastStep.from)
       : undefined;
   // Sin horarios o sin calendario no se afirma ninguna hora.
   if (slotsRes.error || eventsRes.error) console.error("[home] horarios", slotsRes.error ?? eventsRes.error);
   const week = datesOfWeek(weekStart);
+  const usualPart = new Map(routine === "error" ? [] : (routine ?? []).map((r) => [week[r.weekday], r.part]));
+  const usualFirst = (windows: ReturnType<typeof freeWindows>) =>
+    Object.fromEntries(Object.entries(windows).map(([d, list]) => [d, usualPart.has(d) ? preferPart(list, usualPart.get(d)!) : list]));
   const freeTime =
     slotsRes.error || eventsRes.error
       ? null
       : {
-          windows: freeWindows(
+          windows: usualFirst(freeWindows(
             dayContexts(
               (eventsRes.data ?? []).map((e) =>
                 toDayEvent({ allDay: e.all_day, startsAt: e.starts_at, endsAt: e.ends_at, category: e.category as EventCategory }, tz),
@@ -420,11 +430,11 @@ export default async function Home({ searchParams }: Props) {
             ),
             (slotsRes.data ?? []).map((a) => ({ weekday: a.weekday, startTime: a.start_time, endTime: a.end_time })),
             week,
-          ),
+          )),
           nowMin: localParts(new Date(), tz).min,
         };
   const shared = {
-    today, sportNames, loggedBySession, gymNames, gymHistory, gymHistoryComplete, logAchievements, history, weekTargets, startedOn, routeLogs,
+    today, sportNames, loggedBySession, gymNames, gymHistory, gymHistoryComplete, logAchievements, history, weekTargets, startedOn, fixedWeekdays, routeLogs,
     gymHistoryFailed: Boolean(gymRes.error) && gymWeek.state !== "off",
     gymEnabled: gymWeek.state !== "off",
     targetDays: baseTarget,
