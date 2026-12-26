@@ -13,11 +13,11 @@ export const metadata = { title: "Calendarios — proyectoToro" };
 const PREVIEW: CalendarRowData[] = [
   { id: 1, label: "Examen", kind: "exam", status: { tone: "ok", text: "Leído hace 12 min." } },
   { id: 2, label: "Pega", kind: "busy", status: { tone: "ok", text: "Leído hace 12 min." } },
-  { id: 3, label: "Casa", kind: "mixed", status: { tone: "error", text: "El link ya no funciona. Puede que se haya desactivado el calendario público: genera uno nuevo y vuelve a pegarlo." } },
+  { id: 3, label: "Casa", kind: "mixed", status: { tone: "error", text: "El link ya no funciona. Puede que lo hayas desactivado o cambiado en tu calendario: copia el link actual y vuelve a conectarlo." } },
 ];
 
 /**
- * Ajustes → Calendarios (ADR 0012, 0013): conectar los calendarios publicados de iCloud y Outlook
+ * Ajustes → Calendarios (ADR 0012, 0013): conectar los calendarios publicados de iCloud, Google y Outlook
  * y decir qué significa cada uno. El link nunca vuelve al navegador: solo nombre, tipo y estado.
  */
 export default async function CalendarsPage() {
@@ -85,40 +85,10 @@ export default async function CalendarsPage() {
           <h2 id="add-title" className="font-display text-[26px] font-extrabold leading-none">
             Agregar un calendario
           </h2>
-          <HowTo />
           <AddCalendarForm disabled={preview} />
         </section>
       </main>
       <BottomNav />
-    </div>
-  );
-}
-
-function HowTo() {
-  return (
-    <div className="mt-3 flex flex-col gap-2 text-[15px] leading-[1.45]">
-      <details className="rounded-[18px] bg-white p-4 ring-[1.5px] ring-line">
-        <summary className="cursor-pointer font-semibold">Cómo sacar el link en el iPhone (iCloud)</summary>
-        <ol className="mt-2 list-decimal pl-5 text-muted">
-          <li>Abre la app Calendario y toca Calendarios, abajo.</li>
-          <li>Toca la (i) junto al calendario.</li>
-          <li>Activa Calendario público y toca Compartir enlace → Copiar.</li>
-          <li>Vuelve aquí y pégalo. Repite con cada calendario.</li>
-        </ol>
-      </details>
-      <details className="rounded-[18px] bg-white p-4 ring-[1.5px] ring-line">
-        <summary className="cursor-pointer font-semibold">Cómo sacar el link de Outlook</summary>
-        <ol className="mt-2 list-decimal pl-5 text-muted">
-          <li>En outlook.office.com, abre Configuración → Calendario → Calendarios compartidos.</li>
-          <li>En Publicar un calendario, elige tu calendario y el permiso Puede ver cuándo estoy ocupado.</li>
-          <li>Toca Publicar y copia el link ICS.</li>
-        </ol>
-        <p className="mt-2 text-muted">Con ese permiso Outlook no comparte los títulos: elige el tipo Ocupado.</p>
-      </details>
-      <p className="text-sm text-muted">
-        El link funciona como una llave: no lo compartas. Si se filtra, desactiva y vuelve a activar el calendario público
-        para generar uno nuevo.
-      </p>
     </div>
   );
 }

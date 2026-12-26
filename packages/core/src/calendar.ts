@@ -134,6 +134,28 @@ export function classifyEvent(event: RawEvent, kind: CalendarKind, rules: Calend
   return event.allDay ? "ignore" : "busy";
 }
 
+const KIND_WORDS: { words: string[]; kind: CalendarKind }[] = [
+  { words: ["examen", "examenes"], kind: "exam" },
+  { words: ["interrogacion", "interrogaciones", "prueba", "pruebas", "evaluacion", "evaluaciones"], kind: "quiz" },
+];
+
+/** Palabras que no cambian de qué es el calendario ("Mis pruebas 2026"). */
+const NEUTRAL_WORDS = new Set(["mi", "mis", "de", "del", "la", "las", "los", "el", "y", "u", "uc", "puc", "universidad", "semestre", "ramos"]);
+
+/**
+ * Tipo que se propone según el nombre del calendario (ADR 0046). Solo si el nombre habla únicamente de eso: en
+ * "Clases y pruebas", cada clase contaría como evaluación. Ante la duda, `mixed`, que decide evento por evento.
+ */
+export function suggestKind(calendarName: string): CalendarKind {
+  if (calendarName.includes("@")) return "mixed";
+  const words = normalizeTitle(calendarName)
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w && !/^\d+$/.test(w) && !NEUTRAL_WORDS.has(w));
+  const kinds = words.map((w) => KIND_WORDS.find((k) => k.words.includes(w))?.kind);
+  const first = kinds[0];
+  return first && kinds.every((k) => k === first) ? first : "mixed";
+}
+
 /** Fechas de `start` a `end` inclusive, recortadas a [lo, hi] (no recorre más de lo necesario). */
 function datesBetween(start: ISODate, end: ISODate, lo: ISODate, hi: ISODate): ISODate[] {
   const out: ISODate[] = [];

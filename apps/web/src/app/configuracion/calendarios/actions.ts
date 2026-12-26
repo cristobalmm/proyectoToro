@@ -1,11 +1,12 @@
 "use server";
 
+import { suggestKind, type CalendarKind } from "@coach/core";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { encryptSecret, hasCalendarKey } from "@/lib/calendar/crypto";
+import { decryptSecret, encryptSecret, hasCalendarKey } from "@/lib/calendar/crypto";
 import { fetchIcs } from "@/lib/calendar/fetch-ics";
-import { parseIcs } from "@/lib/calendar/ics";
-import { MAX_CALENDARS, icsErrorMessage, isCalendarKind, parseCalendarInput, type CalendarField } from "@/lib/calendar/input";
+import { calendarName, parseIcs } from "@/lib/calendar/ics";
+import { MAX_CALENDARS, icsErrorMessage, isCalendarKind, parseCalendarInput, pickLabel, type CalendarField } from "@/lib/calendar/input";
 import { syncCalendars } from "@/lib/calendar/sync";
 import { errorCode } from "@/lib/calendar/sync-logic";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -20,6 +21,8 @@ export type AddCalendarState = {
   ok?: boolean;
   /** El calendario quedó leído y el plan rehecho; si es false, se completará solo más tarde. */
   applied?: boolean;
+  /** Con qué nombre y tipo quedó. */
+  added?: { label: string; kind: CalendarKind };
   errors?: Partial<Record<CalendarField, string>>;
   formError?: string;
   /** Cambia en cada respuesta, para que el formulario sepa que llegó una nueva. */
@@ -79,35 +82,42 @@ export async function addCalendar(_prev: AddCalendarState, formData: FormData): 
   const { user, tz, today } = await currentUser();
   const admin = createAdminClient();
 
-  const existing = await admin.from("calendar_connections").select("label").eq("user_id", user.id);
+  const existing = await admin.from("calendar_connections").select("label, encrypted_secret").eq("user_id", user.id);
   if (existing.error) return { formError: "No se pudo guardar. Inténtalo de nuevo.", at };
   if ((existing.data ?? []).length >= MAX_CALENDARS) return { formError: `Puedes conectar hasta ${MAX_CALENDARS} calendarios.`, at };
-  if ((existing.data ?? []).some((c) => (c.label as string).toLowerCase() === input.value.label.toLowerCase())) {
+  const same = (existing.data ?? []).find((c) => opensTo(c.encrypted_secret as string, user.id, input.value.url));
+  if (same) return { errors: { url: `Ese calendario ya está conectado: “${same.label}”.` }, at };
+  const taken = (existing.data ?? []).map((c) => c.label as string);
+  if (input.value.label && taken.some((t) => t.toLowerCase() === input.value.label!.toLowerCase())) {
     return { errors: { label: "Ya tienes un calendario con ese nombre." }, at };
   }
 
   // Cada prueba sale a internet desde el servidor: se limita por cuenta (ADR 0042).
   if (!(await allowAttempt("calendar_link", user.id))) return { formError: LIMIT_ERROR, at };
 
-  // Prueba del link: descargar y leer una semana.
+  // Prueba del link: descargar y leer una semana. De paso, el nombre que trae el calendario.
+  let ownName = "";
   try {
     const text = await fetchIcs(input.value.url);
     try {
       parseIcs(text, new Date(), new Date(Date.now() + 7 * 864e5), tz);
+      ownName = calendarName(text);
     } catch {
       throw new Error("ics_parse_error");
     }
   } catch (e) {
     return { errors: { url: icsErrorMessage(errorCode(e)) }, at };
   }
+  const label = input.value.label ?? pickLabel(ownName, input.value.provider, taken);
+  const kind = input.value.kind ?? suggestKind(input.value.label ?? ownName);
 
   const { data, error } = await admin
     .from("calendar_connections")
     .insert({
       user_id: user.id,
       provider: "ics",
-      label: input.value.label,
-      kind: input.value.kind,
+      label,
+      kind,
       encrypted_secret: encryptSecret(input.value.url, user.id),
     })
     .select("id")
@@ -119,7 +129,16 @@ export async function addCalendar(_prev: AddCalendarState, formData: FormData): 
   }
 
   const applied = await applyChange(user.id, today, tz, data.id as number);
-  return { ok: true, applied, at };
+  return { ok: true, applied, added: { label, kind }, at };
+}
+
+/** ¿El link guardado es este mismo? Uno ilegible cuenta como distinto. */
+function opensTo(secret: string, userId: string, url: string): boolean {
+  try {
+    return decryptSecret(secret, userId) === url;
+  } catch {
+    return false;
+  }
 }
 
 function parseId(v: FormDataEntryValue | null): number | null {

@@ -37,7 +37,7 @@ flowchart LR
 
     LLM[[LLM gratuito (Groq) tras adaptador · ADR 0015]]
     PUSH[[Web Push]]
-    GCAL[[iCloud + Outlook UC<br/>enlaces .ics · fase 2]]
+    GCAL[[iCloud, Google, Outlook<br/>enlaces .ics · fase 2]]
 
     UI --> API
     API --> CORE

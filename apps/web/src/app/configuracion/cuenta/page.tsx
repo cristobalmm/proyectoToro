@@ -33,7 +33,7 @@ export default async function AccountPage() {
           )}
           <p>
             Se borran tus planes, todo lo que registraste, tus logros, tu peso y tus calendarios conectados. Tus calendarios
-            de iCloud u Outlook no cambian.
+            de iCloud, Google u Outlook no cambian.
           </p>
           <p>
             <strong>No se puede deshacer ni recuperar.</strong> Si vuelves a entrar con Google, empiezas de cero.

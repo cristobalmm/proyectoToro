@@ -35,7 +35,7 @@ export default function PrivacyPage() {
           </Item>
           <Item name="Tu cuerpo">Tu peso y estatura, solo si los escribes. Son opcionales.</Item>
           <Item name="Tus calendarios">
-            Solo si los conectas: el nombre que les pones, y de cada evento, cuándo empieza y termina, de qué tipo es (por
+            Solo si los conectas: su nombre, y de cada evento, cuándo empieza y termina, de qué tipo es (por
             ejemplo, examen u ocupado) y el identificador que le da tu calendario. El título se lee para saber el tipo, pero no
             se guarda; queda un código que no permite leerlo. El link se guarda cifrado.
           </Item>
