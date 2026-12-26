@@ -61,6 +61,18 @@ const bellHalf = (y: number) => BELL_W + ((y - BELL_TOP) * 5) / (BELL_BOTTOM - B
 const BELL = `M${50 - BELL_W} ${BELL_TOP} H${50 + BELL_W} L${50 + bellHalf(BELL_BOTTOM)} ${BELL_BOTTOM} H${50 - bellHalf(BELL_BOTTOM)} Z`;
 const BAND_X = [38.6, 61.4] as const;
 
+/** Pelota de tenis: 6 gajos que se pintan, clavada en la punta del cuerno izquierdo. */
+const BALL_R = 8;
+const ballCenter = (hornLevel: number): Pt => lerp(hornTip(hornLevel), [19, 42.5], 0.16);
+const onCircle = ([x, y]: Pt, r: number, deg: number): Pt => [x + r * Math.cos((deg * Math.PI) / 180), y + r * Math.sin((deg * Math.PI) / 180)];
+/** Bufanda: el cuello siempre completo y dos puntas con 3 franjas cada una. */
+const SCARF_X = [31, 60] as const;
+const SCARF_TOP = 88;
+const SCARF_STEP = 7;
+/** Barra: un par de discos por nivel, del centro hacia afuera; los de adentro son los más grandes. */
+const BAR_Y = 83;
+const PLATES = Array.from({ length: 6 }, (_, i) => ({ x: 70 + i * 3.6, h: 23 - i * 2.4 }));
+
 /** Encuadre de cada pieza, para mostrarla sola. */
 const CROP: Record<BullPart, string> = {
   horns: "0 0 100 60",
@@ -68,6 +80,9 @@ const CROP: Record<BullPart, string> = {
   goggles: "16 47 68 24",
   headband: "30 38 48 20",
   bell: "34 88 32 27",
+  ball: "", // sigue a la punta del cuerno: se calcula al dibujar
+  scarf: "24 70 52 43",
+  barbell: "2 68 96 30",
 };
 
 /**
@@ -85,11 +100,54 @@ export function AchievementBull({ levels, only, pop, className }: { levels: Bull
   } as CSSProperties;
   // El encuadre parte en la punta de los cuernos: así el toro ocupa todo el alto en cualquier nivel.
   const top = Math.min(hornTip(levels.horns)[1] - 3, 26);
-  const bottom = levels.bell > 0 ? 114 : 91;
+  const bottom = Math.max(levels.bell > 0 ? 114 : 91, levels.scarf > 0 ? 113 : 0, levels.barbell > 0 ? 97 : 0);
+  const ball = ballCenter(levels.horns);
+  const ballBox = `${ball[0] - BALL_R - 2} ${ball[1] - BALL_R - 2} ${2 * BALL_R + 4} ${2 * BALL_R + 4}`;
+  // La pelota sobresale del cuerno: el encuadre crece parejo a ambos lados para que el toro siga centrado.
+  const side = levels.ball > 0 ? Math.max(0, BALL_R + 1 - ball[0]) : 0;
+  const up = levels.ball > 0 ? Math.min(top, ball[1] - BALL_R - 1) : top;
   const water = 63 - (8 * levels.goggles) / 6;
   const bandW = (BAND_X[1] - BAND_X[0]) / 6;
   return (
-    <svg viewBox={only ? CROP[only] : `0 ${top} 100 ${bottom - top}`} className={className} style={style} aria-hidden="true">
+    <svg viewBox={only === "ball" ? ballBox : only ? CROP[only] : `${-side} ${up} ${100 + 2 * side} ${bottom - up}`} className={className} style={style} aria-hidden="true">
+      {/* La barra va detrás de la cabeza. */}
+      {show("barbell") && (
+        <g className={pieceClass("barbell")}>
+          <rect x={4} y={BAR_Y - 1.3} width={92} height={2.6} rx={1.3} fill="#8b98a3" />
+          {[false, true].map((r) => (
+            <g key={String(r)} transform={r ? "translate(100 0) scale(-1 1)" : undefined}>
+              {PLATES.map((d, i) => (
+                <rect
+                  key={d.x}
+                  x={d.x}
+                  y={BAR_Y - d.h / 2}
+                  width={3}
+                  height={d.h}
+                  rx={1}
+                  fill={i < levels.barbell ? (i % 2 ? GOLD : "#3f4f5c") : "white"}
+                  stroke={i < levels.barbell ? (i % 2 ? GOLD_EDGE : "#2b3842") : "#a9b4bd"}
+                  strokeWidth={0.5}
+                />
+              ))}
+            </g>
+          ))}
+        </g>
+      )}
+      {show("scarf") && (
+        <g className={pieceClass("scarf")}>
+          <path d="M33 74 Q50 104 67 74" fill="none" stroke="#1f7a4d" strokeWidth={8} />
+          {SCARF_X.map((x, side) =>
+            Array.from({ length: 3 }, (_, i) => {
+              // De arriba hacia abajo, una franja a cada lado por turno.
+              const on = i * 2 + side < levels.scarf;
+              return <rect key={`${x}-${i}`} x={x} y={SCARF_TOP + i * SCARF_STEP} width={9} height={SCARF_STEP} fill={on ? (i % 2 ? "#8fd0ab" : "#1f7a4d") : "white"} stroke={on ? "#14593a" : "#9db8aa"} strokeWidth={0.6} />;
+            }),
+          )}
+          {SCARF_X.map((x) => (
+            <path key={x} d={`M${x + 1.5} 109 v2.6 M${x + 4.5} 109 v2.6 M${x + 7.5} 109 v2.6`} stroke="#14593a" strokeWidth={1} strokeLinecap="round" />
+          ))}
+        </g>
+      )}
       {show("horns") && (
         <g className={pieceClass("horns")}>
           <Horn level={levels.horns} />
@@ -117,6 +175,24 @@ export function AchievementBull({ levels, only, pop, className }: { levels: Bull
               <path d="M61.5 57 L54 59.5 L60 61 Z" fill={levels.head >= 5 ? "white" : "var(--ghost-edge)"} />
             </>
           )}
+        </g>
+      )}
+      {show("ball") && (
+        <g className={pieceClass("ball")}>
+          <circle cx={ball[0]} cy={ball[1]} r={BALL_R} fill="white" />
+          {Array.from({ length: 6 }, (_, i) => {
+            if (i >= levels.ball) return null;
+            const a = onCircle(ball, BALL_R, i * 60 - 90);
+            const b = onCircle(ball, BALL_R, i * 60 - 30);
+            return <path key={i} d={`M${ball[0]} ${ball[1]} L${a[0]} ${a[1]} A${BALL_R} ${BALL_R} 0 0 1 ${b[0]} ${b[1]} Z`} fill="#cfe04a" stroke="#cfe04a" strokeWidth={0.3} />;
+          })}
+          {/* Las dos costuras de la pelota */}
+          {[-1, 1].map((s) => {
+            const a = onCircle(ball, BALL_R, 90 - s * 38);
+            const b = onCircle(ball, BALL_R, -90 + s * 38);
+            return <path key={s} d={`M${a[0]} ${a[1]} Q${ball[0] - s * 0.5} ${ball[1]} ${b[0]} ${b[1]}`} fill="none" stroke={levels.ball > 0 ? "#fff" : "#a8b53a"} strokeWidth={1.3} />;
+          })}
+          <circle cx={ball[0]} cy={ball[1]} r={BALL_R} fill="none" stroke="#8a9a1f" strokeWidth={0.9} />
         </g>
       )}
       {show("goggles") && (

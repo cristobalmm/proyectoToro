@@ -12,16 +12,23 @@ export const ACHIEVEMENTS = {
   SWIM_KM: [5, 10, 25, 50, 100, 250],
   RUN_KM: [10, 50, 100, 250, 500, 1000],
   HIKE_ELEVATION_M: [1000, 5000, 10000, 25000, 50000],
+  /** Tenis, fútbol y fuerza no tienen una medida común (distancia, desnivel): cuentan sesiones (ADR 0041). */
+  SPORT_SESSIONS: [5, 10, 25, 50, 100, 200],
   /** Récord de ritmo solo entre sesiones de al menos esta distancia (comparables). */
   SWIM_RECORD_MIN_M: 1000,
   RUN_RECORD_MIN_M: 3000,
 } as const;
 
+export type SessionSport = "tennis" | "football" | "strength";
+const SESSION_SPORTS: Record<SessionSport, readonly string[]> = { tennis: ["tennis"], football: ["football"], strength: ["gym", "bodyweight"] };
+
 export type Milestone =
   | { kind: "streak"; weeks: number }
   | { kind: "hours"; hours: number }
   | { kind: "distance"; sportId: "swimming" | "running"; km: number }
-  | { kind: "elevation"; meters: number };
+  | { kind: "elevation"; meters: number }
+  /** "strength": gimnasio o peso corporal. */
+  | { kind: "sessions"; sport: SessionSport; count: number };
 
 export interface EarnedMilestone {
   milestone: Milestone;
@@ -46,9 +53,21 @@ export interface Achievements {
   currentStreak: number;
 }
 
-const KIND_ORDER = (m: Milestone) =>
-  m.kind === "streak" ? 0 : m.kind === "hours" ? 1 : m.kind === "distance" ? (m.sportId === "swimming" ? 2 : 3) : 4;
-const VALUE = (m: Milestone) => (m.kind === "streak" ? m.weeks : m.kind === "hours" ? m.hours : m.kind === "distance" ? m.km : m.meters);
+/** Orden de las familias de hitos y valor dentro de cada una. */
+function rankOf(m: Milestone): { family: number; value: number } {
+  switch (m.kind) {
+    case "streak":
+      return { family: 0, value: m.weeks };
+    case "hours":
+      return { family: 1, value: m.hours };
+    case "distance":
+      return { family: m.sportId === "swimming" ? 2 : 3, value: m.km };
+    case "elevation":
+      return { family: 4, value: m.meters };
+    case "sessions":
+      return { family: 5 + Object.keys(SESSION_SPORTS).indexOf(m.sport), value: m.count };
+  }
+}
 // Con un pequeño margen: 0,1 × 30 = 3,0000000000000004 no debe convertirse en 3,1.
 const floor1 = (x: number) => Math.floor(x * 10 + 1e-9) / 10;
 const ceil1 = (x: number) => Math.ceil(x * 10 - 1e-9) / 10;
@@ -145,9 +164,12 @@ export function achievements(input: {
     cumulative((l) => (l.sportId === "swimming" ? validDistance(l) : 0), ACHIEVEMENTS.SWIM_KM, (km) => ({ kind: "distance", sportId: "swimming", km }), 1000, "km", false);
     cumulative((l) => (l.sportId === "running" ? validDistance(l) : 0), ACHIEVEMENTS.RUN_KM, (km) => ({ kind: "distance", sportId: "running", km }), 1000, "km", false);
     cumulative((l) => elevationOf(l) ?? 0, ACHIEVEMENTS.HIKE_ELEVATION_M, (m) => ({ kind: "elevation", meters: m }), 1, "m", false);
+    for (const [sport, ids] of Object.entries(SESSION_SPORTS) as [SessionSport, readonly string[]][]) {
+      cumulative((l) => (ids.includes(l.sportId) ? 1 : 0), ACHIEVEMENTS.SPORT_SESSIONS, (count) => ({ kind: "sessions", sport, count }), 1, "m", false);
+    }
   }
   earned.sort((a, b) =>
-    a.date < b.date ? -1 : a.date > b.date ? 1 : KIND_ORDER(a.milestone) - KIND_ORDER(b.milestone) || VALUE(a.milestone) - VALUE(b.milestone),
+    a.date < b.date ? -1 : a.date > b.date ? 1 : rankOf(a.milestone).family - rankOf(b.milestone).family || rankOf(a.milestone).value - rankOf(b.milestone).value,
   );
 
   // ── Récords personales.

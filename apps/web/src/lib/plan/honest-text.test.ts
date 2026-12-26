@@ -31,6 +31,8 @@ describe("texto honesto de constancia", () => {
   it("alcanzable: dice cuántos días faltan y si hay margen", () => {
     const m = model([row("a", "2026-12-07", "done"), row("t", TODAY, "pending"), row("f", "2026-12-11", "pending"), row("g", "2026-12-12", "pending")], [log("2026-12-07")]);
     expect(honestText(m)).toBe("Llevas 1 de 3 días. Te faltan 2 y quedan 3 días con sesión: basta con cumplir 2 días.");
+    // Inicio ya muestra "1/3" en el aro (ADR 0041).
+    expect(honestText(m, false)).toBe("Te faltan 2 y quedan 3 días con sesión: basta con cumplir 2 días.");
   });
 
   it("al registrar hoy (optimista), el texto y la constancia cambian juntos", () => {
@@ -64,6 +66,7 @@ describe("texto honesto de constancia", () => {
   it("cumplida y extra", () => {
     const m = model([row("a", "2026-12-07", "done"), row("b", "2026-12-08", "done"), row("t", TODAY, "done")], [log("2026-12-07"), log("2026-12-08"), log(TODAY)]);
     expect(honestText(m)).toBe("Cumpliste tu semana: 3 de 3 días. Lo que sumes desde ahora es extra.");
+    expect(honestText(m, false)).toBe("Cumpliste tu semana. Lo que sumes desde ahora es extra.");
   });
 
   it("racha: la semana en curso suma al cumplirse", () => {
@@ -78,6 +81,7 @@ describe("texto honesto — revisión", () => {
   it("a mitad de semana sin días planificados no habla en pasado", () => {
     const m = model([row("a", "2026-12-07", "done")], [log("2026-12-07")]);
     expect(honestText(m)).toBe("Llevas 1 de 3 días y no te quedan días planificados: te faltan 2. Puedes sumar un día fuera del plan.");
+    expect(honestText(m, false)).toBe("No te quedan días planificados: te faltan 2. Puedes sumar un día fuera del plan.");
   });
 
   it("el domingo sí habla en pasado", () => {
@@ -86,11 +90,13 @@ describe("texto honesto — revisión", () => {
       sessions: [row("a", "2026-12-07", "done")], logs: [log("2026-12-07")], history: [log("2026-12-07")],
     });
     expect(honestText(m)).toBe("Terminaste la semana con 1 de 3 días: te faltaron 2 días.");
+    expect(honestText(m, false)).toBe("Terminó la semana y te faltaron 2 días.");
   });
 
   it("sin plan pero con días hechos, no dice 'no quedan sesiones'", () => {
     const m = model([], [log("2026-12-07")]);
     expect(honestText(m)).toBe("Llevas 1 de 3 días. Esta semana no hay sesiones planificadas: revisa tus horarios en Ajustes.");
+    expect(honestText(m, false)).toBe("Esta semana no hay sesiones planificadas: revisa tus horarios en Ajustes.");
   });
 
   it("un registro de hoy fuera del plan cuenta el día de hoy", () => {

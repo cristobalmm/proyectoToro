@@ -5,9 +5,12 @@ import { milestoneTitle, progressText, ratioOf, shortDate } from "./achievements
 const PARTS: Record<BullPart, { name: string; rule: string; start: string }> = {
   horns: { name: "Cuernos", rule: "Crecen con tu racha de semanas cumpliendo la meta. Si la racha se corta, no se achican; si cambias tu meta, se recalculan.", start: "" },
   head: { name: "Cabeza", rule: "Se arma con tus horas entrenando, en cualquier deporte.", start: "" },
-  goggles: { name: "Antiparras", rule: "Se llenan con los km que nadas.", start: "antiparras (natación)" },
-  headband: { name: "Cintillo", rule: "Se pinta con los km que trotas.", start: "cintillo (trote)" },
-  bell: { name: "Cencerro", rule: "Se llena con el desnivel que subes en trekking.", start: "cencerro (trekking)" },
+  goggles: { name: "Antiparras", rule: "Se llenan con los km que nadas.", start: "antiparras (natación con distancia)" },
+  headband: { name: "Cintillo", rule: "Se pinta con los km que trotas.", start: "cintillo (trote con distancia)" },
+  bell: { name: "Cencerro", rule: "Se llena con el desnivel que subes en trekking.", start: "cencerro (trekking con desnivel)" },
+  ball: { name: "Pelota", rule: "Se pinta con tus sesiones de tenis.", start: "pelota en el cuerno (tenis)" },
+  scarf: { name: "Bufanda", rule: "Se teje con tus sesiones de fútbol.", start: "bufanda (fútbol)" },
+  barbell: { name: "Barra", rule: "Suma discos con tus sesiones de gimnasio o de peso corporal.", start: "barra (gimnasio o peso corporal)" },
 };
 
 export type BullPartView = {
@@ -31,7 +34,7 @@ export type BullView = {
   closest: BullPart | null;
   /** Falso si aún no avanzas hacia ningún hito: ahí no hay nada "más cerca". */
   closestStarted: boolean;
-  /** Cómo aparecen las demás piezas. Puedes practicar el deporte y no verla: hace falta anotar la distancia o el desnivel. */
+  /** Cómo aparecen las demás piezas. En natación, trote y trekking hace falta anotar la distancia o el desnivel. */
   locked: string | null;
 };
 
@@ -62,7 +65,7 @@ export function bullView(a: Achievements, partial: boolean): BullView | null {
     })),
     closest: closest?.part ?? null,
     closestStarted: (closest?.next?.current ?? 0) > 0,
-    locked: locked.length ? `Otras piezas aparecen al anotar distancia o desnivel: ${list.format(locked)}.` : null,
+    locked: locked.length ? `Otras piezas aparecen al registrar su deporte: ${list.format(locked)}.` : null,
   };
 }
 

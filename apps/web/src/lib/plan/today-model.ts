@@ -478,35 +478,37 @@ const days = (k: number) => (k === 1 ? "1 día" : `${k} días`);
 /**
  * Texto honesto de la semana (constancia, ADR 0016), calculado desde el MISMO estado que se muestra
  * (así coincide con el carrusel incluso durante la actualización optimista).
+ * `withCount: false`: donde los días ya están a la vista (el aro de Inicio, ADR 0041), solo lo que falta.
  */
-export function honestText(m: TodayModel): string {
-  const text = weekText(m);
+export function honestText(m: TodayModel, withCount = true): string {
+  const text = weekText(m, withCount);
   if (!m.firstWeek) return text;
   return `${text} Partiste con la semana ya empezada, así que por esta semana tu meta es de ${days(m.firstWeek.to)}, no de ${m.firstWeek.from}.`;
 }
 
-function weekText(m: TodayModel): string {
+function weekText(m: TodayModel, withCount: boolean): string {
   const now = consistencyNow(m);
   const o = consistencyOutlook(now.activeDays, now.targetDays, now.remainingDays);
   const { activeDays: a, targetDays: t } = now;
   if (!validTargetDays(t)) return `Llevas ${days(a)} con entrenamiento esta semana.`;
-  if (o.met) return `Cumpliste tu semana: ${a} de ${t} días. Lo que sumes desde ahora es extra.`;
+  const count = withCount ? `Llevas ${a} de ${t} días. ` : "";
+  if (o.met) return `Cumpliste tu semana${withCount ? `: ${a} de ${t} días` : ""}. Lo que sumes desde ahora es extra.`;
   if (!m.hasPlan) {
     return a === 0
       ? "Esta semana no hay sesiones planificadas en tus horarios. Revisa tus horarios en Ajustes."
-      : `Llevas ${a} de ${t} días. Esta semana no hay sesiones planificadas: revisa tus horarios en Ajustes.`;
+      : `${count}Esta semana no hay sesiones planificadas: revisa tus horarios en Ajustes.`;
   }
   if (now.remainingDays === 0) {
     return m.isLastDay
-      ? `Terminaste la semana con ${a} de ${t} días: te ${o.needed === 1 ? "faltó 1 día" : `faltaron ${o.needed} días`}.`
-      : `Llevas ${a} de ${t} días y no te quedan días planificados: te ${o.needed === 1 ? "falta 1" : `faltan ${o.needed}`}. Puedes sumar un día fuera del plan.`;
+      ? `${withCount ? `Terminaste la semana con ${a} de ${t} días: te` : "Terminó la semana y te"} ${o.needed === 1 ? "faltó 1 día" : `faltaron ${o.needed} días`}.`
+      : `${withCount ? `Llevas ${a} de ${t} días y no` : "No"} te quedan días planificados: te ${o.needed === 1 ? "falta 1" : `faltan ${o.needed}`}. Puedes sumar un día fuera del plan.`;
   }
   if (o.reachable) {
     const plan = now.remainingDays === 1 ? "queda 1 día con sesión" : `quedan ${now.remainingDays} días con sesión`;
     const need = o.needed === now.remainingDays ? (o.needed === 1 ? "tienes que cumplirlo" : "tienes que cumplirlos todos") : `basta con cumplir ${days(o.needed)}`;
-    return `Llevas ${a} de ${t} días. Te ${o.needed === 1 ? "falta 1" : `faltan ${o.needed}`} y ${plan}: ${need}.`;
+    return `${count}Te ${o.needed === 1 ? "falta 1" : `faltan ${o.needed}`} y ${plan}: ${need}.`;
   }
-  return `Llevas ${a} de ${t} días. Aunque cumplas todo lo planificado, llegas a ${days(o.maxDays)}: esta semana te ${t - o.maxDays === 1 ? "faltaría 1 día" : `faltarían ${t - o.maxDays} días`}.`;
+  return `${count}Aunque cumplas todo lo planificado, llegas a ${days(o.maxDays)}: esta semana te ${t - o.maxDays === 1 ? "faltaría 1 día" : `faltarían ${t - o.maxDays} días`}.`;
 }
 
 const MAX_ROUTE_SUGGESTIONS = 20;

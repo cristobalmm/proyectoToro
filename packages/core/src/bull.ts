@@ -1,9 +1,12 @@
 // El toro que se arma con tus logros (UX-3, ADR 0030): cada familia de hitos es una pieza y cada hito ganado, un nivel.
 // Sale siempre de achievements() (ADR 0022): no se guarda nada. Puro.
-import { ACHIEVEMENTS, type Achievements, type EarnedMilestone, type Milestone, type NextMilestone } from "./achievements";
+import { ACHIEVEMENTS, type Achievements, type EarnedMilestone, type Milestone, type NextMilestone, type SessionSport } from "./achievements";
 
-/** Cuernos (racha), cabeza (horas), antiparras (km nadados), cintillo (km trotados) y cencerro (desnivel). */
-export type BullPart = "horns" | "head" | "goggles" | "headband" | "bell";
+/**
+ * Cuernos (racha), cabeza (horas), antiparras (km nadados), cintillo (km trotados), cencerro (desnivel) y, por sesiones
+ * (ADR 0041), pelota (tenis), bufanda (fútbol) y barra (gimnasio o peso corporal).
+ */
+export type BullPart = "horns" | "head" | "goggles" | "headband" | "bell" | "ball" | "scarf" | "barbell";
 
 export interface BullPartState {
   part: BullPart;
@@ -22,8 +25,12 @@ export const BULL_MAX_LEVEL: Record<BullPart, number> = {
   goggles: ACHIEVEMENTS.SWIM_KM.length,
   headband: ACHIEVEMENTS.RUN_KM.length,
   bell: ACHIEVEMENTS.HIKE_ELEVATION_M.length,
+  ball: ACHIEVEMENTS.SPORT_SESSIONS.length,
+  scarf: ACHIEVEMENTS.SPORT_SESSIONS.length,
+  barbell: ACHIEVEMENTS.SPORT_SESSIONS.length,
 };
-const ORDER: readonly BullPart[] = ["horns", "head", "goggles", "headband", "bell"];
+const ORDER: readonly BullPart[] = ["horns", "head", "goggles", "headband", "bell", "ball", "scarf", "barbell"];
+const SESSION_PART: Record<SessionSport, BullPart> = { tennis: "ball", football: "scarf", strength: "barbell" };
 
 /** Pieza a la que pertenece un hito y su umbral, para ordenar los de una misma pieza. */
 function placeOf(m: Milestone): { part: BullPart; threshold: number } {
@@ -36,6 +43,8 @@ function placeOf(m: Milestone): { part: BullPart; threshold: number } {
       return { part: m.sportId === "swimming" ? "goggles" : "headband", threshold: m.km };
     case "elevation":
       return { part: "bell", threshold: m.meters };
+    case "sessions":
+      return { part: SESSION_PART[m.sport], threshold: m.count };
   }
 }
 
@@ -72,7 +81,7 @@ export function closestPart(parts: BullPartState[]): BullPartState | null {
 export type BullLevels = Record<BullPart, number>;
 
 export function bullLevels(parts: BullPartState[]): BullLevels {
-  const levels: BullLevels = { horns: 0, head: 0, goggles: 0, headband: 0, bell: 0 };
+  const levels: BullLevels = { horns: 0, head: 0, goggles: 0, headband: 0, bell: 0, ball: 0, scarf: 0, barbell: 0 };
   for (const p of parts) levels[p.part] = p.level;
   return levels;
 }

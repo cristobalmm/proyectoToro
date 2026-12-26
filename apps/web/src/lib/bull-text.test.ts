@@ -15,7 +15,7 @@ describe("bullView", () => {
     expect(v.summary).toBe("Todavía es una silueta. Se arma con lo que registras.");
     expect(v.parts.map((p) => p.part)).toEqual(["horns", "head"]);
     expect(v.closest).toBe("horns");
-    expect(v.locked).toBe("Otras piezas aparecen al anotar distancia o desnivel: antiparras (natación), cintillo (trote) y cencerro (trekking).");
+    expect(v.locked).toBe("Otras piezas aparecen al registrar su deporte: antiparras (natación con distancia), cintillo (trote con distancia), cencerro (trekking con desnivel), pelota en el cuerno (tenis), bufanda (fútbol) y barra (gimnasio o peso corporal).");
   });
   it("niveles, próximo hito y ganados del más nuevo al más antiguo", () => {
     const v = bullView(
@@ -29,7 +29,7 @@ describe("bullView", () => {
       },
       false,
     )!;
-    expect(v.levels).toEqual({ horns: 0, head: 0, goggles: 2, headband: 0, bell: 0 });
+    expect(v.levels).toEqual({ horns: 0, head: 0, goggles: 2, headband: 0, bell: 0, ball: 0, scarf: 0, barbell: 0 });
     expect(v.summary).toBe("Llevas 2 logros. Cada uno le suma algo a tu toro.");
     const g = v.parts.find((p) => p.part === "goggles")!;
     expect(g.next).toEqual({ title: "25 km nadados", progress: "Llevas 20 km; te faltan 5 km.", ratio: 0.8 });
@@ -61,7 +61,7 @@ describe("nextPieceView (Inicio)", () => {
 
 describe("stepLines", () => {
   it("una línea por pieza que subió, con su nivel", () => {
-    const none = { horns: 0, head: 0, goggles: 0, headband: 0, bell: 0 };
+    const none = { horns: 0, head: 0, goggles: 0, headband: 0, bell: 0, ball: 0, scarf: 0, barbell: 0 };
     expect(stepLines({ before: none, after: { ...none, horns: 1, bell: 2 }, parts: ["horns", "bell"] })).toEqual(["Cuernos: nivel 1 de 6.", "Cencerro: nivel 2 de 5."]);
   });
 });

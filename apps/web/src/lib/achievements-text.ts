@@ -1,5 +1,5 @@
 // Textos de los logros (fase 3a, ADR 0022). Solo formato: qué se ganó y cuánto falta lo decide core (achievements).
-import { ACHIEVEMENTS, type Achievements, type BullSteps, type Milestone, type NextMilestone, type PersonalRecord } from "@coach/core";
+import { ACHIEVEMENTS, type Achievements, type BullSteps, type Milestone, type NextMilestone, type PersonalRecord, type SessionSport } from "@coach/core";
 import { formatPace } from "./plan/log-input";
 import { formatDuration } from "./plan/post-session-text";
 
@@ -23,6 +23,8 @@ const plural = (x: number, one: string, many: string) => `${n(x)} ${x === 1 ? on
 /** "Tu otra sesión no" / "Ninguna de tus otras 3 sesiones" (+ "… la superó"). */
 const others = (k: number, one: string, many: string) => (k === 1 ? `Tu otra ${one}` : `Ninguna de tus otras ${n(k)} ${many}`);
 
+const SESSIONS_OF: Record<SessionSport, string> = { tennis: "de tenis", football: "de fútbol", strength: "de fuerza" };
+
 export function milestoneTitle(m: Milestone): string {
   switch (m.kind) {
     case "streak":
@@ -33,15 +35,33 @@ export function milestoneTitle(m: Milestone): string {
       return `${n(m.km)} km ${m.sportId === "swimming" ? "nadados" : "trotados"}`;
     case "elevation":
       return `${n(m.meters)} m de desnivel subidos`;
+    case "sessions":
+      return `${plural(m.count, "sesión", "sesiones")} ${SESSIONS_OF[m.sport]}`;
   }
 }
 
-const key = (m: Milestone) => `${m.kind}-${"sportId" in m ? m.sportId : ""}-${m.kind === "streak" ? m.weeks : m.kind === "hours" ? m.hours : m.kind === "distance" ? m.km : m.meters}`;
+function key(m: Milestone): string {
+  switch (m.kind) {
+    case "streak":
+      return `streak--${m.weeks}`;
+    case "hours":
+      return `hours--${m.hours}`;
+    case "distance":
+      return `distance-${m.sportId}-${m.km}`;
+    case "elevation":
+      return `elevation--${m.meters}`;
+    case "sessions":
+      return `sessions-${m.sport}-${m.count}`;
+  }
+}
 
 export function progressText(x: NextMilestone): string {
   const m = x.milestone;
   if (m.kind === "streak") {
     return `Llevas ${plural(x.current, "semana", "semanas")}; te ${x.remaining === 1 ? "falta 1 semana" : `faltan ${n(x.remaining)} semanas`}.`;
+  }
+  if (m.kind === "sessions") {
+    return `Llevas ${plural(x.current, "sesión", "sesiones")}; te ${x.remaining === 1 ? "falta 1" : `faltan ${n(x.remaining)}`}.`;
   }
   // Menos de una hora: en minutos ("te faltan 6 min" se entiende mejor que "0,1 h").
   if (m.kind === "hours" && x.remaining < 1) {
@@ -138,6 +158,8 @@ export function cardAchievementsView(x: { milestones: Milestone[]; records: Pers
           return `Ya sumas ${n(m.km)} km ${m.sportId === "swimming" ? "nadados" : "trotados"} en total.`;
         case "elevation":
           return `Ya sumas ${n(m.meters)} m de desnivel subidos en total.`;
+        case "sessions":
+          return `Ya sumas ${plural(m.count, "sesión", "sesiones")} ${SESSIONS_OF[m.sport]} en total.`;
       }
     }),
     ...x.records.flatMap((r) => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Achievements } from "@coach/core";
-import { achievementsView, cardAchievementsView, milestoneTitle, shortDate } from "./achievements-text";
+import { achievementsView, cardAchievementsView, milestoneTitle, progressText, shortDate } from "./achievements-text";
 
 const empty: Achievements = { earned: [], next: [], records: [], currentStreak: 0 };
 
@@ -135,5 +135,15 @@ describe("cardAchievementsView (destacado en la tarjeta)", () => {
         records: [{ kind: "run_pace", secPerKm: 300, distanceM: 5000, date: "2026-12-03", previousSecPerKm: null, count: 1 }],
       }),
     ).toEqual({ title: "¡Un logro!", lines: ["Ya sumas 50 km trotados en total."] });
+  });
+});
+
+describe("hitos por sesiones (ADR 0041)", () => {
+  it("dice las sesiones de cada deporte y cuántas faltan", () => {
+    expect(milestoneTitle({ kind: "sessions", sport: "tennis", count: 5 })).toBe("5 sesiones de tenis");
+    expect(milestoneTitle({ kind: "sessions", sport: "strength", count: 25 })).toBe("25 sesiones de fuerza");
+    const next = (current: number, remaining: number) => progressText({ milestone: { kind: "sessions", sport: "football", count: 5 }, current, target: 5, remaining });
+    expect(next(1, 4)).toBe("Llevas 1 sesión; te faltan 4.");
+    expect(next(4, 1)).toBe("Llevas 4 sesiones; te falta 1.");
   });
 });

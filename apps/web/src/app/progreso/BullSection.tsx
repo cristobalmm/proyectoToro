@@ -16,7 +16,7 @@ export function BullSection({ bull }: { bull: BullView }) {
 
       {part && (
         <>
-          <div className="mt-3 grid auto-cols-fr grid-flow-col gap-1.5" role="group" aria-label="Piezas de tu toro">
+          <div className={`mt-3 grid gap-1.5 ${bull.parts.length > 5 ? "grid-cols-4" : "auto-cols-fr grid-flow-col"}`} role="group" aria-label="Piezas de tu toro">
             {bull.parts.map((p) => (
               <button
                 key={p.part}

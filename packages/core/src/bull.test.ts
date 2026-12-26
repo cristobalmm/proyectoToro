@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ACHIEVEMENTS, achievements, type Achievements, type EarnedMilestone, type Milestone, type NextMilestone } from "./achievements";
-import { bullLevels, bullParts, bullSteps, closestPart, type BullLevels, type BullPart, type BullPartState } from "./bull";
+import { BULL_MAX_LEVEL, bullLevels, bullParts, bullSteps, closestPart, type BullLevels, type BullPart, type BullPartState } from "./bull";
 import { addDays } from "./dates";
 import type { ISODate, SessionLog } from "./types";
 
@@ -17,13 +17,16 @@ const log = (date: ISODate, sportId: string, durationMin: number, extra: Partial
 });
 const calc = (logs: SessionLog[]) => achievements({ logs, today: TODAY, targetDays: 1 });
 
-const ORDER: BullPart[] = ["horns", "head", "goggles", "headband", "bell"];
+const ORDER: BullPart[] = ["horns", "head", "goggles", "headband", "bell", "ball", "scarf", "barbell"];
 const FAMILIES: Record<BullPart, { thresholds: readonly number[]; make: (v: number) => Milestone }> = {
   horns: { thresholds: ACHIEVEMENTS.STREAK_WEEKS, make: (weeks) => ({ kind: "streak", weeks }) },
   head: { thresholds: ACHIEVEMENTS.TOTAL_HOURS, make: (hours) => ({ kind: "hours", hours }) },
   goggles: { thresholds: ACHIEVEMENTS.SWIM_KM, make: (km) => ({ kind: "distance", sportId: "swimming", km }) },
   headband: { thresholds: ACHIEVEMENTS.RUN_KM, make: (km) => ({ kind: "distance", sportId: "running", km }) },
   bell: { thresholds: ACHIEVEMENTS.HIKE_ELEVATION_M, make: (meters) => ({ kind: "elevation", meters }) },
+  ball: { thresholds: ACHIEVEMENTS.SPORT_SESSIONS, make: (count) => ({ kind: "sessions", sport: "tennis", count }) },
+  scarf: { thresholds: ACHIEVEMENTS.SPORT_SESSIONS, make: (count) => ({ kind: "sessions", sport: "football", count }) },
+  barbell: { thresholds: ACHIEVEMENTS.SPORT_SESSIONS, make: (count) => ({ kind: "sessions", sport: "strength", count }) },
 };
 
 const earnedOf = (part: BullPart, value: number): EarnedMilestone => ({ milestone: FAMILIES[part].make(value), date: "2026-12-01" });
@@ -44,17 +47,18 @@ const state = (part: BullPart, next: NextMilestone | null): BullPartState => ({
 });
 
 describe("bullParts", () => {
-  it("devuelve siempre las 5 piezas en orden, con el máximo de cada familia", () => {
+  it("devuelve siempre las 8 piezas en orden, con el máximo de cada familia", () => {
     const parts = bullParts(made([]));
     expect(parts.map((p) => p.part)).toEqual(ORDER);
-    expect(parts.map((p) => p.max)).toEqual([6, 7, 6, 6, 5]);
+    expect(parts.map((p) => p.max)).toEqual([6, 7, 6, 6, 5, 6, 6, 6]);
+    expect(ORDER.map((p) => BULL_MAX_LEVEL[p])).toEqual(parts.map((p) => p.max));
     expect(parts.map((p) => p.max)).toEqual(ORDER.map((p) => FAMILIES[p].thresholds.length));
   });
 
   it("sin registros todo queda en nivel 0 y los deportes nunca practicados no ofrecen siguiente", () => {
     const parts = bullParts(calc([]));
     expect(parts.every((p) => p.level === 0 && p.earned.length === 0)).toBe(true);
-    expect(parts.map((p) => p.next?.target ?? null)).toEqual([2, 10, null, null, null]);
+    expect(parts.map((p) => p.next?.target ?? null)).toEqual([2, 10, null, null, null, null, null, null]);
   });
 
   it("asigna cada hito y cada siguiente a la pieza de su familia, sin mezclar natación con trote", () => {
@@ -80,8 +84,18 @@ describe("bullParts", () => {
       ]),
     );
     // 10 horas en total, 10 km nadados y 1.200 m de desnivel; sin trote ni racha de 2 semanas.
-    expect(parts.map((p) => p.level)).toEqual([0, 1, 2, 0, 1]);
-    expect(parts.map((p) => p.next?.target ?? null)).toEqual([2, 25, 25, null, 5000]);
+    expect(parts.map((p) => p.level)).toEqual([0, 1, 2, 0, 1, 0, 0, 0]);
+    expect(parts.map((p) => p.next?.target ?? null)).toEqual([2, 25, 25, null, 5000, null, null, null]);
+  });
+
+  it("tenis, fútbol y fuerza suben cada uno su propia pieza", () => {
+    const times = (n: number, sportId: string) => Array.from({ length: n }, () => log(monday(0), sportId, 10));
+    const a = calc([...times(10, "tennis"), ...times(5, "football"), ...times(3, "gym"), ...times(1, "bodyweight")]);
+    expect((["ball", "scarf", "barbell"] as const).map((p) => partOf(a, p))).toMatchObject([
+      { level: 2, next: { current: 10, target: 25 } },
+      { level: 1, next: { current: 5, target: 10 } },
+      { level: 0, next: { current: 4, target: 5 } },
+    ]);
   });
 
   it("una familia completa llega al máximo y no tiene siguiente", () => {
@@ -162,7 +176,7 @@ describe("closestPart", () => {
   });
 });
 
-const levels = (some: Partial<BullLevels> = {}): BullLevels => ({ horns: 0, head: 0, goggles: 0, headband: 0, bell: 0, ...some });
+const levels = (some: Partial<BullLevels> = {}): BullLevels => ({ horns: 0, head: 0, goggles: 0, headband: 0, bell: 0, ball: 0, scarf: 0, barbell: 0, ...some });
 const hit = (part: BullPart, value: number, date: ISODate, logId?: string): EarnedMilestone => ({
   milestone: FAMILIES[part].make(value),
   date,
@@ -192,6 +206,19 @@ describe("bullSteps", () => {
       hit("horns", 2, "2026-12-01", "x"),
     ]);
     expect(bullSteps(a, "x")).toEqual({ before: levels(), after: levels({ horns: 1, head: 2, bell: 1 }), parts: ["horns", "head", "bell"] });
+  });
+
+  it("un registro de fuerza que cruza su umbral sube la barra, y las piezas nuevas van después del cencerro", () => {
+    const a = made([
+      hit("barbell", 5, "2026-12-01", "x"),
+      hit("bell", 1000, "2026-12-01", "x"),
+      hit("ball", 5, "2026-11-30", "antes"),
+    ]);
+    expect(bullSteps(a, "x")).toEqual({
+      before: levels({ ball: 1 }),
+      after: levels({ bell: 1, ball: 1, barbell: 1 }),
+      parts: ["bell", "barbell"],
+    });
   });
 
   it("las demás piezas quedan iguales, con lo ganado hasta ese día inclusive y nada posterior", () => {
