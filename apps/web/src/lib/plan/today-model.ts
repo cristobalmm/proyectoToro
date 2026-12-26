@@ -142,6 +142,8 @@ export type TodayModel = {
   /** Sesiones pendientes de días posteriores a hoy (para la proyección honesta). */
   futurePending: { count: number; minutes: number };
   hasPlan: boolean;
+  /** Recién empieza (ADR 0045): una sesión que agrega parte en suave. */
+  starting: boolean;
   todaySessions: SessionView[];
   /** Las tres métricas del carrusel (ADR 0016). */
   slides: MetricSlide[];
@@ -207,6 +209,8 @@ export function buildTodayModel(input: {
   gymEnabled?: boolean;
   /** Historial de registros (hasta ~1 año) para la racha y las comparaciones. Sin él se usan los de la semana. */
   history?: SessionLog[];
+  /** Recién empieza (ADR 0045): guía con menos ejercicios y cómo se hacen. */
+  starting?: boolean;
   /** Días meta por semana (constancia). */
   targetDays?: number;
   /** Meta que regía la semana pasada, si la cambiaste después (progresión aceptada). Solo para su cierre. */
@@ -313,8 +317,9 @@ export function buildTodayModel(input: {
       swimSecPer100m: swimPace,
       lastMain: muscles.lastMain,
       knownExercises: [...known],
+      starting: input.starting,
     });
-    return g ? { ...s, guide: guideView(g, s.sportId, { lastKg, historyFailed: input.gymHistoryFailed === true }) } : s;
+    return g ? { ...s, guide: guideView(g, s.sportId, { lastKg, historyFailed: input.gymHistoryFailed === true, starting: input.starting }) } : s;
   };
   const todaySessions = visible.filter((s) => s.date === today).map(view).map(withGuide);
   const sessionsByDay = Object.fromEntries(datesOfWeek(weekStart).map((d) => [d, visible.filter((s) => s.date === d).map(view)]));
@@ -448,6 +453,7 @@ export function buildTodayModel(input: {
     days,
     futurePending,
     hasPlan: sessions.length > 0,
+    starting: input.starting ?? false,
     todaySessions,
     next,
     slides,

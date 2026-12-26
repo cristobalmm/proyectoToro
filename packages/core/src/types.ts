@@ -155,6 +155,8 @@ export type PlanReason =
   | { code: "hard" }
   | { code: "recovery" }
   | { code: "moderate" }
+  /** Suave porque recién empiezas (ADR 0045). */
+  | { code: "starting" }
   | { code: "long"; typicalMin: number; durationMin: number }
   /** Más corta que tu duración típica por el tope de +10% sobre tu sesión más larga de 30 días (F24), redondeado hacia abajo (ADR 0026). */
   | { code: "capped"; recentMaxMin: number; durationMin: number; /** El hueco del día, si es menor que el tope. */ roomMin?: number }

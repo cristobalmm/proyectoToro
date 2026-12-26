@@ -3,7 +3,7 @@ import { restoreDraft, sameSetup, serializeDraft, type SetupValues } from "./set
 
 const IDS = ["swimming", "gym", "tennis"];
 const v = (extra: Partial<SetupValues> = {}): SetupValues => ({
-  targetDays: 3, focus: null, durations: { swimming: 45, gym: null, tennis: null }, slots: ["0_morning", "2_evening"], ...extra,
+  experience: "regular", targetDays: 3, focus: null, durations: { swimming: 45, gym: null, tennis: null }, slots: ["0_morning", "2_evening"], ...extra,
 });
 const restore = (raw: string | null, saved: SetupValues) => restoreDraft(raw, saved, IDS);
 
@@ -28,6 +28,12 @@ describe("restoreDraft", () => {
     // Marcaste gimnasio sin guardar; después aceptaste subir la meta a 4 desde Inicio.
     const got = restore(serializeDraft(v(), v({ durations: { swimming: 45, gym: 60 } })), v({ targetDays: 4 }));
     expect(got).toMatchObject({ targetDays: 4, durations: { swimming: 45, gym: 60 } });
+  });
+
+  it("conserva la experiencia que elegiste, y un borrador de antes de esa pregunta no la borra (ADR 0045)", () => {
+    expect(restore(serializeDraft(v(), v({ experience: "beginner" })), v())).toMatchObject({ experience: "beginner" });
+    const old = JSON.stringify({ v: 1, base: { ...v(), experience: undefined }, values: { ...v({ targetDays: 4 }), experience: undefined } });
+    expect(restore(old, v({ experience: "beginner" }))).toMatchObject({ experience: "beginner", targetDays: 4 });
   });
 
   it("sin diferencias con lo guardado no hay nada que recuperar", () => {

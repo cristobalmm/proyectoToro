@@ -38,6 +38,18 @@ describe("qué hacer en la sesión", () => {
     expect(t).not.toContain("no aparecen como foco");
   });
 
+  it("explica cómo se hace cada ejercicio propuesto, abierto para quien recién empieza (ADR 0045)", () => {
+    const names = (v: ReturnType<typeof guide>) => v.how?.items.map((x) => x.name);
+    const first = guide({ sportId: "gym", starting: true }, { starting: true });
+    expect(first.how?.open).toBe(true);
+    expect(first.how?.items.every((x) => x.text.length > 20)).toBe(true);
+    expect(names(first)).toHaveLength(first.parts[1]!.lines.length);
+    expect(text(first)).toContain("Parte con poco peso");
+    expect(names(first)).not.toContain("Sentadilla");
+    expect(guide({ sportId: "gym" }).how?.open).toBe(false);
+    expect(guide({ sportId: "running" }).how).toBeUndefined();
+  });
+
   it("no promete que la vuelta a la calma evite dolor o lesiones", () => {
     for (const sportId of ["swimming", "running", "hiking", "tennis", "football", "gym", "bodyweight"]) {
       expect(text(guide({ sportId }))).not.toMatch(/dolor|lesion/i);

@@ -4,6 +4,8 @@ import type { SetupIssue } from "@coach/core";
 export function setupMessage(issue: SetupIssue): string {
   const p = issue.params ?? {};
   switch (issue.code) {
+    case "no_experience":
+      return "Cuéntanos cómo partes.";
     case "no_sports":
       return "Elige al menos un deporte.";
     case "duplicate_sport":

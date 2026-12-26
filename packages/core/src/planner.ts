@@ -107,6 +107,8 @@ export interface GeneratePlanV2Input {
   partnerSports?: SportId[];
   /** Última fecha con un registro de cada deporte (retomar, ADR 0021). */
   lastDoneBySport?: Partial<Record<SportId, ISODate>>;
+  /** Recién empieza (`isStarting`, ADR 0045): todo suave, sin exigentes ni sesión larga. */
+  starting?: boolean;
 }
 
 export interface GeneratePlanV2Result {
@@ -537,7 +539,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   const light = new Set(ctx.lightDates ?? []);
   const baseOf = new Map(sports.map((s) => [s.sportId, s.base]));
   const longDurOf = (() => {
-    if (!focus || FIXED_DURATION_SPORTS.includes(focus)) return null;
+    if (!focus || input.starting || FIXED_DURATION_SPORTS.includes(focus)) return null;
     const focusCap = spikeCap(ctx.recentMaxMin?.[focus], focus);
     if (!Number.isFinite(focusCap)) return null;
     const base = baseOf.get(focus)!;
@@ -551,10 +553,10 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     return long > baseOf.get(focus!)! ? long : 0;
   };
   const intensityPlan = (order: SportId[]) => {
-    let hardAllowed = Math.floor((keptActive.length + k) / PLAN_V2.HARD_EVERY) - keptActive.filter(isHard).length;
+    let hardAllowed = input.starting ? 0 : Math.floor((keptActive.length + k) / PLAN_V2.HARD_EVERY) - keptActive.filter(isHard).length;
     const hardSet = new Set([...keptActive.filter(isHard).map((s) => s.date), ...loggedHardDates(ctx)]);
     if (prevHard) hardSet.add(prevHard);
-    const intensity: Intensity[] = days.map(() => "moderate");
+    const intensity: Intensity[] = days.map(() => (input.starting ? "easy" : "moderate"));
     const purpose: Purpose[] = days.map(() => "base");
     let hard = 0;
     days.forEach((d, i) => {
@@ -664,7 +666,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
   // base del foco dice hasta dónde puedes llegar (ADR 0026).
   const stretch = (() => {
     const recent = focus ? ctx.recentMaxMin?.[focus] : undefined;
-    if (!focus || FIXED_DURATION_SPORTS.includes(focus) || longDurOf !== null || recent === undefined) return null;
+    if (!focus || input.starting || FIXED_DURATION_SPORTS.includes(focus) || longDurOf !== null || recent === undefined) return null;
     const base = baseOf.get(focus)!;
     const cap = spikeCap(recent, focus);
     const maxMin = Math.min(cap, RULES.maxDailyMinutes, Math.floor(base * PLAN_V2.LONG_MAX_FACTOR));
@@ -708,6 +710,7 @@ export function generatePlanV2(input: GeneratePlanV2Input): GeneratePlanV2Result
     if (moved[i]) out.push({ code: "zone" });
     if (purpose[i] === "quality") out.push({ code: "hard" });
     else if (purpose[i] === "recovery") out.push({ code: "recovery" });
+    else if (input.starting) out.push({ code: "starting" });
     else if (intensity[i] === "moderate") out.push({ code: "moderate" });
     if (light.has(d)) out.push({ code: "exam_week" });
     const typical = baseOf.get(sportId)!;

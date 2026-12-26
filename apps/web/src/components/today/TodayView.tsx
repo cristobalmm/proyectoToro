@@ -615,6 +615,7 @@ export function TodayView({ model, dateLabel, account, preview = false, notice, 
           sports={m.userSports}
           sessionsByDay={editingPart.sessionsByDay}
           weekTargetDays={editingPart.weekTargetDays}
+          starting={m.starting}
           preview={Boolean(preview)}
           onClose={closeEditing}
           onLog={(step) => {

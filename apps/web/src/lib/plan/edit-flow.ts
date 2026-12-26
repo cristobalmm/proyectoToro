@@ -51,6 +51,8 @@ export type EditFlowState = {
   prevWeekSessions: PlannedSession[];
   /** Ejercicios de los últimos 7 días; null si no se pudieron leer (ADR 0040). */
   gym?: GymLog[] | null;
+  /** Recién empieza: lo que rearme el motor va suave (ADR 0045). */
+  starting?: boolean;
   /** Nombres de los deportes, para decir qué cambió. */
   sportNames?: Record<string, string>;
 };
@@ -230,6 +232,7 @@ export function planEdit(
         context: genContext,
         existingSessions: kept,
         trainedDates,
+        starting: w.starting,
       });
       sessions = [...kept, ...r.sessions];
       shortBy = r.shortBy;

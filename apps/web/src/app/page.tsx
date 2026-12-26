@@ -5,12 +5,14 @@ import {
   effectiveTargetDays,
   freeWindows,
   weekTargetsOf,
+  isStarting,
   isValidLog,
   progressionSuggestion,
   recentMaxBySport,
   weekStartOf,
   weighReminder,
   type EventCategory,
+  type Experience,
   type GymRow,
   type ProgressionSuggestion,
   type SessionLog,
@@ -30,6 +32,7 @@ const GYM_WEEK_LIMIT = 1000;
 const ACHIEVEMENT_LOGS = 5000;
 import { redirect } from "next/navigation";
 import { AccountMenu } from "@/components/account/AccountMenu";
+import { DiscoverCard } from "@/components/today/DiscoverCard";
 import { ProgressionCard } from "@/components/today/ProgressionCard";
 import { TodayView } from "@/components/today/TodayView";
 import { WeighCard } from "@/components/today/WeighCard";
@@ -128,7 +131,7 @@ export default async function Home({ searchParams }: Props) {
 
   const tz = profile.timezone || "America/Santiago";
   // Lectura con la sesión del usuario: RLS garantiza que solo vea lo suyo.
-  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes, prevPlanRes, slotsRes, eventsRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, historyRes, weightRes, userSportsRes, weekAdjustRes, routeRes, progressionRes, gymWeekRes, gymRes, allLogsRes, prevPlanRes, slotsRes, eventsRes, experienceRes, calendarsRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select(`id, created_at, ${SESSION_COLUMNS}`)
@@ -237,6 +240,9 @@ export default async function Home({ searchParams }: Props) {
       .select("starts_at, ends_at, all_day, category")
       .lt("starts_at", zonedToInstant(addDays(weekStart, 8), 0, tz).toISOString())
       .gt("ends_at", zonedToInstant(weekStart, 0, tz).toISOString()),
+    // Cómo partió y si conectó un calendario (ADR 0045). Tampoco son críticos.
+    supabase.from("profiles").select("experience").eq("id", user.id).maybeSingle(),
+    supabase.from("calendar_connections").select("id").limit(1),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error || adjustRes.error || historyRes.error || userSportsRes.error || weekAdjustRes.error) {
     console.error(
@@ -428,6 +434,7 @@ export default async function Home({ searchParams }: Props) {
     ...shared,
     weekStart, sessions, logs, adjustments: byDay, derivedFrom, todayOutsidePlan, freeTime,
     lastWeekTarget,
+    starting: isStarting((experienceRes.data?.experience as Experience | null | undefined) ?? null, history, today, baseTarget),
     nextPiece: nextPieceView(earned, achievementsReady),
     planId: (planRes.data?.id as string | undefined) ?? null,
     userSports: (userSportsRes.data ?? []).map((u) => u.sport_id as string),
@@ -480,12 +487,12 @@ export default async function Home({ searchParams }: Props) {
     <TodayView
       model={model}
       notice={
-        progressionCard || reminder.due ? (
-          <>
-            {progressionCard}
+        <>
+          {progressionCard}
+          <DiscoverCard userId={user.id} hasCalendar={calendarsRes.error ? null : (calendarsRes.data ?? []).length > 0} hasLogs={history.length > 0}>
             {reminder.due ? <WeighCard reminder={reminder} /> : null}
-          </>
-        ) : undefined
+          </DiscoverCard>
+        </>
       }
       planNote={planNote}
       dateLabel={longDateEs(today)}

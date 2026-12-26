@@ -1,3 +1,4 @@
+import { EXPERIENCES, type Experience } from "./starting";
 import type { AvailabilitySlot, SportId } from "./types";
 
 /** Franjas del día que el usuario elige en la configuración. */
@@ -31,9 +32,12 @@ export interface SetupInput {
   sports: { sportId: SportId; typicalDurationMin: number }[];
   /** weekday: 0 = lunes … 6 = domingo */
   availability: { weekday: number; parts: DayPart[] }[];
+  /** Cómo parte (ADR 0045). null: aún no responde. Sin el campo, no se pregunta (base sin la migración 0026). */
+  experience?: Experience | null;
 }
 
 export type SetupIssueCode =
+  | "no_experience"
   | "no_sports"
   | "duplicate_sport"
   | "duration_out_of_range"
@@ -49,7 +53,7 @@ export type SetupIssueCode =
 
 export interface SetupIssue {
   code: SetupIssueCode;
-  field: "sports" | "frequency" | "focus" | "availability";
+  field: "experience" | "sports" | "frequency" | "focus" | "availability";
   params?: Record<string, number | string>;
 }
 
@@ -69,6 +73,10 @@ export function validateSetup(input: SetupInput, options: { knownSports?: SportI
   const errors: SetupIssue[] = [];
   const warnings: SetupIssue[] = [];
   const { targetDaysMin, targetDaysMax, acsmDaysMin, acsmDaysMax, durationMin, durationMax } = SETUP_LIMITS;
+
+  if (input.experience !== undefined && !EXPERIENCES.includes(input.experience as Experience)) {
+    errors.push({ code: "no_experience", field: "experience" });
+  }
 
   // Deportes
   if (input.sports.length === 0) errors.push({ code: "no_sports", field: "sports" });
