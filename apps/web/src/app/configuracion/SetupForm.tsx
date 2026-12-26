@@ -1,8 +1,8 @@
 "use client";
 
-import { startingDuration, validateSetup, type DayPart, type Experience, type SetupInput } from "@coach/core";
+import { startingDuration, validateSetup, type DayPart, type Experience, type RoutineSession, type SetupInput } from "@coach/core";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
-import { draftKey, restoreDraft, sameSetup, serializeDraft, type SetupValues } from "@/lib/setup-draft";
+import { draftKey, restoreDraft, routineFromKeys, routineKey, sameSetup, serializeDraft, type SetupValues } from "@/lib/setup-draft";
 import { setupMessage } from "@/lib/setup-messages";
 import { saveSetup, type SetupState } from "./actions";
 import { saveFailure } from "@/lib/save-failure";
@@ -16,6 +16,8 @@ type Props = {
   canSave: boolean;
   /** La base ya puede guardar cómo partes (migración 0026). */
   asksExperience: boolean;
+  /** La base ya puede guardar un plan fijo (migración 0027). */
+  asksRoutine: boolean;
   /** De quién es el borrador de este teléfono; sin cuenta (vista previa) no se guarda borrador. */
   userId: string | null;
   /** Si la barra inferior está visible, la barra de guardar va encima de ella. */
@@ -34,6 +36,11 @@ const LEVELS: { id: Experience; label: string; hint: string }[] = [
   { id: "regular", label: "Ya entreno", hint: "Hago deporte todas o casi todas las semanas" },
 ];
 
+const PLAN_MODES = [
+  { id: "auto", label: "Que la app arme mi semana", hint: "Elige los días y deportes según tus horarios y tu meta" },
+  { id: "own", label: "Ya tengo mi plan", hint: "Tú dices qué días entrenas; si fallas uno, la app busca otro" },
+] as const;
+
 const clamp = (n: number) => Math.min(240, Math.max(10, Math.round(n)));
 
 function requirementText(reqs: string[]): string {
@@ -49,7 +56,7 @@ function requirementText(reqs: string[]): string {
   return `Necesita ${list.length > 1 ? `${list.slice(0, -1).join(", ")} y ${list.at(-1)}` : list[0]}`;
 }
 
-export function SetupForm({ catalog, initial, canSave, asksExperience, userId, withNav = false }: Props) {
+export function SetupForm({ catalog, initial, canSave, asksExperience, asksRoutine, userId, withNav = false }: Props) {
   const [durations, setDurations] = useState<Record<string, number | null>>(() =>
     Object.fromEntries(
       catalog.map((s) => [s.id, initial.sports.find((x) => x.sportId === s.id)?.typicalDurationMin ?? null]),
@@ -64,6 +71,12 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
     () => new Set(initial.availability.flatMap((d) => d.parts.map((p) => `${d.weekday}_${p}`))),
   );
 
+  /** Tu plan fijo (ADR 0047). Si vuelves a "que la app arme", los días elegidos se recuerdan mientras no salgas. */
+  const [ownPlan, setOwnPlan] = useState(Boolean(initial.routine));
+  const [routine, setRoutine] = useState<RoutineSession[]>(initial.routine ?? []);
+  /** La meta del modo que no estás viendo, para no perderla si vuelves. */
+  const [otherTarget, setOtherTarget] = useState(initial.routine ? initial.targetDaysPerWeek : 1);
+
   // Lo guardado, en la misma forma que el formulario: sirve para saber si hay cambios sin guardar.
   const saved = useMemo<SetupValues>(
     () => ({
@@ -72,6 +85,7 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
       focus: initial.focusSportId,
       durations: Object.fromEntries(initial.sports.map((s) => [s.sportId, s.typicalDurationMin])),
       slots: initial.availability.flatMap((d) => d.parts.map((p) => `${d.weekday}_${p}`)),
+      routine: initial.routine?.map(routineKey) ?? null,
     }),
     [initial],
   );
@@ -80,8 +94,8 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
     const typed = Object.entries(durationText)
       .filter(([id, t]) => durations[id] != null && t.trim() !== "" && clamp(Number(t)) === Number(t))
       .map(([id, t]) => [id, Number(t)]);
-    return { experience, targetDays, focus, durations: { ...durations, ...Object.fromEntries(typed) }, slots: [...slots] };
-  }, [experience, targetDays, focus, durations, durationText, slots]);
+    return { experience, targetDays, focus, durations: { ...durations, ...Object.fromEntries(typed) }, slots: [...slots], routine: ownPlan ? routine.map(routineKey) : null };
+  }, [experience, targetDays, focus, durations, durationText, slots, ownPlan, routine]);
   const dirty = !sameSetup(values, saved);
   // Lo que hay ahora, también si cambias algo mientras se guarda.
   const latest = useRef({ values, saved });
@@ -99,6 +113,8 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
     setFocus(v.focus);
     setDurations(Object.fromEntries(catalog.map((s) => [s.id, v.durations[s.id] ?? null])));
     setSlots(new Set(v.slots));
+    setOwnPlan(v.routine !== null);
+    setRoutine(routineFromKeys(v.routine ?? []));
     setDurationText({});
   };
 
@@ -150,6 +166,7 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
   const live = useMemo(() => {
     const input: SetupInput = {
       ...(asksExperience ? { experience } : {}),
+      ...(asksRoutine ? { routine: ownPlan ? routine : null } : {}),
       targetDaysPerWeek: targetDays,
       focusSportId: focus,
       sports: Object.entries(durations)
@@ -161,12 +178,16 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
       })),
     };
     return validateSetup(input);
-  }, [asksExperience, experience, targetDays, focus, durations, slots]);
+  }, [asksExperience, asksRoutine, ownPlan, routine, experience, targetDays, focus, durations, slots]);
 
   const chosen = catalog.filter((s) => durations[s.id] != null);
   const freqError = live.errors.find((e) => e.field === "frequency");
   const focusError = live.errors.find((e) => e.field === "focus");
-  const availableDays = new Set([...slots].map((k) => k.split("_")[0])).size;
+  const routineError = live.errors.find((e) => e.field === "routine");
+  const fixed = ownPlan ? routine : [];
+  /** Las franjas de tu plan fijo ya son horarios tuyos: se ven marcadas y no se pueden quitar aquí. */
+  const fixedSlots = new Set(fixed.map((r) => `${r.weekday}_${r.part}`));
+  const availableDays = new Set([...slots, ...fixedSlots].map((k) => k.split("_")[0])).size;
 
   /** Deportes marcados en esta visita cuya duración nadie ha tocado. */
   const [proposed, setProposed] = useState<Set<string>>(new Set());
@@ -177,11 +198,34 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
       else next.delete(id);
       return next;
     });
+  // La meta sigue a los días de tu plan, salvo que hayas pedido más.
+  const changeRoutine = (next: RoutineSession[]) => {
+    setRoutine(next);
+    if (ownPlan) setTargetDays((t) => (t === routine.length || t < next.length ? Math.max(1, next.length) : t));
+  };
+  const setRoutineDay = (weekday: number, change: { sportId?: string; part?: DayPart }) => {
+    const now = routine.find((r) => r.weekday === weekday);
+    const sportId = change.sportId ?? now?.sportId ?? "";
+    const rest = routine.filter((r) => r.weekday !== weekday);
+    // Un día nuevo parte con la franja del último que elegiste: lo normal es entrenar siempre a la misma hora.
+    const part = change.part ?? now?.part ?? routine.at(-1)?.part ?? "morning";
+    changeRoutine(sportId === "" ? rest : [...rest, { weekday, sportId, part }]);
+  };
+  const choosePlanMode = (own: boolean) => {
+    if (own === ownPlan) return;
+    setOwnPlan(own);
+    setOtherTarget(targetDays);
+    setTargetDays(own ? Math.max(1, routine.length, otherTarget) : otherTarget);
+    // Las franjas de tu plan fijo siguen siendo horarios tuyos si la app arma la semana.
+    const keys = routine.map((r) => `${r.weekday}_${r.part}`);
+    setSlots((cur) => new Set(own ? [...cur].filter((k) => !keys.includes(k)) : [...cur, ...keys]));
+  };
   const toggleSport = (sport: CatalogSport) => {
     const turningOff = durations[sport.id] != null;
     markProposed(sport.id, !turningOff);
     dropText(sport.id);
     setDurations((d) => ({ ...d, [sport.id]: d[sport.id] === null ? startingDuration(sport.id, sport.defaultDuration, experience) : null }));
+    if (turningOff) changeRoutine(routine.filter((r) => r.sportId !== sport.id));
     // Si desmarcas el deporte foco, deja de ser foco.
     if (turningOff && focus === sport.id) setFocus(null);
   };
@@ -352,13 +396,94 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
         </ul>
       </section>
 
-      {/* 2. Horarios: opciones, no compromisos (ADR 0017) */}
+      {/* 2. Tu plan fijo (ADR 0047) */}
+      {asksRoutine && (
+        <section className="px-6 pt-9" aria-labelledby="plan-title">
+          <input type="hidden" name="asksRoutine" value="1" />
+          <h2 id="plan-title" className="font-display text-[26px] font-extrabold leading-none">
+            ¿Ya tienes un plan?
+          </h2>
+          <div role="radiogroup" aria-labelledby="plan-title" className="mt-4 flex flex-col gap-2">
+            {PLAN_MODES.map((m) => (
+              <label
+                key={m.id}
+                className="flex min-h-[60px] cursor-pointer items-center gap-3 rounded-xl border-[1.5px] border-line bg-white px-4 py-2.5 has-[:checked]:border-ink has-[:checked]:bg-day-active has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942]"
+              >
+                <input
+                  type="radio"
+                  name="planMode"
+                  value={m.id}
+                  checked={ownPlan === (m.id === "own")}
+                  onChange={() => choosePlanMode(m.id === "own")}
+                  className="size-5 accent-[var(--ink)]"
+                />
+                <span>
+                  <span className="block text-base font-semibold">{m.label}</span>
+                  <span className="block text-[13px] text-muted">{m.hint}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+          {ownPlan && chosen.length === 0 && <p className="mt-3 text-sm text-muted">Primero marca al menos un deporte.</p>}
+          {ownPlan && chosen.length > 0 && (
+            <div className="mt-4 flex flex-col gap-2">
+              {DAYS.map((day, weekday) => {
+                const now = routine.find((r) => r.weekday === weekday);
+                const box = "h-12 w-full min-w-0 rounded-xl border-[1.5px] px-2.5 text-base";
+                return (
+                  <fieldset key={day} className="grid grid-cols-[88px_minmax(0,1.35fr)_minmax(0,1fr)] items-center gap-2">
+                    <legend className="sr-only">{`${day} en tu plan`}</legend>
+                    <span className="text-sm font-semibold" aria-hidden="true">
+                      {day}
+                    </span>
+                    <select
+                      name={`routine_${weekday}_sport`}
+                      aria-label={`Deporte del ${day.toLocaleLowerCase("es-CL")}`}
+                      value={now?.sportId ?? ""}
+                      onChange={(e) => setRoutineDay(weekday, { sportId: e.target.value })}
+                      className={`${box} ${now ? "border-ink bg-day-active font-semibold" : "col-span-2 border-line bg-white text-muted"}`}
+                    >
+                      <option value="">Descanso</option>
+                      {chosen.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                    {now && (
+                      <select
+                        name={`routine_${weekday}_part`}
+                        aria-label={`Horario del ${day.toLocaleLowerCase("es-CL")}`}
+                        value={now.part}
+                        onChange={(e) => setRoutineDay(weekday, { part: e.target.value as DayPart })}
+                        className={`${box} border-ink bg-day-active`}
+                      >
+                        {PARTS.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </fieldset>
+                );
+              })}
+              <p className="mt-1 text-sm text-muted">Cada sesión dura lo que pusiste en ese deporte.</p>
+            </div>
+          )}
+          {routineError && chosen.length > 0 && <p className="mt-2 text-sm text-buoy">{setupMessage(routineError)}</p>}
+        </section>
+      )}
+
+      {/* 3. Horarios: opciones, no compromisos (ADR 0017) */}
       <section className="px-6 pt-9" aria-labelledby="slots-title">
         <h2 id="slots-title" className="font-display text-[26px] font-extrabold leading-none">
-          ¿Cuándo podrías entrenar?
+          {ownPlan ? "¿Cuándo podrías recuperar una sesión?" : "¿Cuándo podrías entrenar?"}
         </h2>
         <p className="mt-1.5 text-sm text-muted">
-          Marca todas las franjas en que normalmente tienes tiempo. Son opciones: el plan elige las mejores.
+          {ownPlan
+            ? "Los horarios de tu plan ya están marcados. Suma otros en que podrías entrenar: si fallas un día, la app busca ahí."
+            : "Marca todas las franjas en que normalmente tienes tiempo. Son opciones: el plan elige las mejores."}
         </p>
         <div className="mt-4 flex flex-col gap-2">
           {DAYS.map((day, weekday) => (
@@ -369,21 +494,23 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
               </span>
               {PARTS.map((part) => {
                 const key = `${weekday}_${part.id}`;
-                const on = slots.has(key);
+                const locked = fixedSlots.has(key);
+                const on = locked || slots.has(key);
                 return (
                   <label
                     key={part.id}
-                    className={`flex h-12 cursor-pointer flex-col items-center justify-center rounded-xl border-[1.5px] text-[13px] font-semibold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942] ${on ? "border-card bg-card text-white" : "border-line bg-white text-ink"}`}
+                    className={`flex h-12 ${locked ? "cursor-default" : "cursor-pointer"} flex-col items-center justify-center rounded-xl border-[1.5px] text-[13px] font-semibold transition-colors has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942] ${on ? "border-card bg-card text-white" : "border-line bg-white text-ink"}`}
                   >
                     <input
                       type="checkbox"
                       name={`slot_${key}`}
                       checked={on}
+                      disabled={locked}
                       onChange={() => toggleSlot(key)}
                       className="sr-only"
                     />
                     {part.label}
-                    <span className={`text-[11px] font-normal ${on ? "text-card-text" : "text-muted"}`}>{part.hint}</span>
+                    <span className={`text-[11px] font-normal ${on ? "text-card-text" : "text-muted"}`}>{locked ? "tu plan" : part.hint}</span>
                   </label>
                 );
               })}
@@ -392,13 +519,15 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
         </div>
       </section>
 
-      {/* 3. Frecuencia: la meta */}
+      {/* 4. Frecuencia: la meta */}
       <section className="px-6 pt-9" aria-labelledby="freq-title">
         <h2 id="freq-title" className="font-display text-[26px] font-extrabold leading-none">
           ¿Cuántos días a la semana?
         </h2>
         <p id="freq-help" className="mt-1.5 text-sm text-muted">
-          Tu meta. El plan los reparte entre tus horarios, dejando días para recuperarte.
+          {fixed.length > 0
+            ? `Tu plan ya tiene ${fixed.length} ${fixed.length === 1 ? "día" : "días"}. Si eliges más, la app agrega el resto en tus horarios.`
+            : "Tu meta. El plan los reparte entre tus horarios, dejando días para recuperarte."}
           {availableDays > 0 && ` Marcaste horarios en ${availableDays} ${availableDays === 1 ? "día" : "días"}.`}
         </p>
         <div
@@ -410,13 +539,14 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
           {[1, 2, 3, 4, 5, 6, 7].map((n) => (
             <label
               key={n}
-              className="flex h-12 cursor-pointer items-center justify-center rounded-xl border-[1.5px] border-line bg-white font-display text-xl font-bold has-[:checked]:border-card has-[:checked]:bg-card has-[:checked]:text-white has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942]"
+              className="flex h-12 cursor-pointer items-center justify-center rounded-xl border-[1.5px] border-line bg-white font-display text-xl font-bold has-[:checked]:border-card has-[:checked]:bg-card has-[:checked]:text-white has-[:disabled]:cursor-default has-[:disabled]:opacity-40 has-[:focus-visible]:outline has-[:focus-visible]:outline-[3px] has-[:focus-visible]:outline-[#f4b942]"
             >
               <input
                 type="radio"
                 name="targetDays"
                 value={n}
                 checked={targetDays === n}
+                disabled={n < fixed.length}
                 onChange={() => setTargetDays(n)}
                 aria-describedby={freqError ? "freq-help freq-error" : "freq-help"}
                 className="sr-only"
@@ -433,14 +563,15 @@ export function SetupForm({ catalog, initial, canSave, asksExperience, userId, w
         )}
       </section>
 
-      {/* 4. Deporte foco (opcional) */}
+      {/* 5. Deporte foco (opcional) */}
       <section className="px-6 pt-9" aria-labelledby="focus-title">
         <h2 id="focus-title" className="font-display text-[26px] font-extrabold leading-none">
           ¿En qué quieres progresar más?
         </h2>
         <p id="focus-help" className="mt-1.5 text-sm text-muted">
-          Ese deporte recibe la mayoría de las sesiones y las exigentes. Cuando tengas historial, una por semana será un
-          poco más larga. Los demás deportes suman base.
+          {ownPlan
+            ? "Ese deporte recibe las sesiones exigentes, como máximo 1 de cada 3. Tus días y tus minutos no cambian."
+            : "Ese deporte recibe la mayoría de las sesiones y las exigentes. Cuando tengas historial, una por semana será un poco más larga. Los demás deportes suman base."}
         </p>
         {chosen.length === 0 ? (
           <p className="mt-3 text-sm text-muted">Primero marca al menos un deporte.</p>

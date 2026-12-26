@@ -28,6 +28,18 @@ export function setupMessage(issue: SetupIssue): string {
       return `Quieres entrenar ${p.target} días, pero marcaste horarios en ${p.days} ${p.days === 1 ? "día" : "días"}. El plan llegará como máximo a ${p.days}: suma horarios o baja la meta.`;
     case "no_rest_day":
       return "Con 7 días no queda ninguno para recuperarte: el plan siempre deja 1 libre, así que te va a planificar 6.";
+    case "no_routine":
+      return "Elige qué días entrenas, o deja que la app arme tu semana.";
+    case "invalid_routine":
+      return "Hay un día de tu plan que no se entiende. Vuelve a elegirlo.";
+    case "routine_sport_not_chosen":
+      return "Los deportes de tu plan tienen que ser de los que marcaste.";
+    case "routine_no_rest":
+      return "Deja al menos un día de descanso en tu plan: hasta 6 días.";
+    case "target_below_routine":
+      return `Tu plan tiene ${p.days} ${p.days === 1 ? "día" : "días"}: tu meta no puede ser menor.`;
+    case "no_recovery_slots":
+      return "Si fallas una sesión, no hay otro día donde ponerla. Marca algún horario más para que la app te busque uno.";
     case "target_below_acsm":
       return `Para partir sirve. Para mejorar la condición física, la recomendación general es entrenar entre ${p.min} y ${p.max} días a la semana.`;
   }

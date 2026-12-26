@@ -3,7 +3,7 @@ import { restoreDraft, sameSetup, serializeDraft, type SetupValues } from "./set
 
 const IDS = ["swimming", "gym", "tennis"];
 const v = (extra: Partial<SetupValues> = {}): SetupValues => ({
-  experience: "regular", targetDays: 3, focus: null, durations: { swimming: 45, gym: null, tennis: null }, slots: ["0_morning", "2_evening"], ...extra,
+  experience: "regular", targetDays: 3, focus: null, durations: { swimming: 45, gym: null, tennis: null }, slots: ["0_morning", "2_evening"], routine: null, ...extra,
 });
 const restore = (raw: string | null, saved: SetupValues) => restoreDraft(raw, saved, IDS);
 
@@ -34,6 +34,16 @@ describe("restoreDraft", () => {
     expect(restore(serializeDraft(v(), v({ experience: "beginner" })), v())).toMatchObject({ experience: "beginner" });
     const old = JSON.stringify({ v: 1, base: { ...v(), experience: undefined }, values: { ...v({ targetDays: 4 }), experience: undefined } });
     expect(restore(old, v({ experience: "beginner" }))).toMatchObject({ experience: "beginner", targetDays: 4 });
+  });
+
+  it("recupera el plan fijo que no guardaste, sin los deportes que ya no están (ADR 0047)", () => {
+    const own = ["0_morning_swimming", "2_morning_gym"];
+    expect(restore(serializeDraft(v(), v({ routine: own })), v())).toMatchObject({ routine: ["0_morning_swimming"] });
+    // Un borrador de antes de esta opción no borra el plan guardado.
+    const old = JSON.stringify({ v: 1, base: { ...v(), routine: undefined }, values: { ...v({ targetDays: 4 }), routine: undefined } });
+    expect(restore(old, v({ routine: ["0_morning_swimming"] }))).toMatchObject({ routine: ["0_morning_swimming"], targetDays: 4 });
+    // Volver a "que la app lo arme" también es un cambio.
+    expect(restore(serializeDraft(v({ routine: own }), v()), v({ routine: own }))).toMatchObject({ routine: null });
   });
 
   it("sin diferencias con lo guardado no hay nada que recuperar", () => {

@@ -1,3 +1,4 @@
+import { ROUTINE_MAX_DAYS, withRoutineSlots, type RoutineSession } from "./routine";
 import { EXPERIENCES, type Experience } from "./starting";
 import type { AvailabilitySlot, SportId } from "./types";
 
@@ -10,7 +11,7 @@ export const DAY_PARTS: Record<DayPart, { startTime: string; endTime: string }> 
   evening: { startTime: "18:00", endTime: "22:00" },
 };
 
-const PART_ORDER: DayPart[] = ["morning", "afternoon", "evening"];
+export const PART_ORDER: DayPart[] = ["morning", "afternoon", "evening"];
 
 export const SETUP_LIMITS = {
   targetDaysMin: 1,
@@ -34,6 +35,8 @@ export interface SetupInput {
   availability: { weekday: number; parts: DayPart[] }[];
   /** Cómo parte (ADR 0045). null: aún no responde. Sin el campo, no se pregunta (base sin la migración 0026). */
   experience?: Experience | null;
+  /** Tu plan fijo (ADR 0047). null: la app arma la semana. Sin el campo, no se pregunta (base sin la migración 0027). */
+  routine?: RoutineSession[] | null;
 }
 
 export type SetupIssueCode =
@@ -49,11 +52,17 @@ export type SetupIssueCode =
   | "unknown_sport"
   | "target_days_exceed_availability"
   | "no_rest_day"
-  | "target_below_acsm";
+  | "target_below_acsm"
+  | "no_routine"
+  | "invalid_routine"
+  | "routine_sport_not_chosen"
+  | "routine_no_rest"
+  | "target_below_routine"
+  | "no_recovery_slots";
 
 export interface SetupIssue {
   code: SetupIssueCode;
-  field: "experience" | "sports" | "frequency" | "focus" | "availability";
+  field: "experience" | "sports" | "frequency" | "focus" | "availability" | "routine";
   params?: Record<string, number | string>;
 }
 
@@ -104,8 +113,24 @@ export function validateSetup(input: SetupInput, options: { knownSports?: SportI
     errors.push({ code: "focus_not_in_sports", field: "focus", params: { sportId: String(input.focusSportId) } });
   }
 
-  // Disponibilidad
   const isValidDay = (w: number) => Number.isInteger(w) && w >= 0 && w <= 6;
+
+  // Plan fijo (ADR 0047)
+  const routine = input.routine ?? null;
+  const fixedDays = new Set((routine ?? []).map((r) => r.weekday));
+  if (routine) {
+    if (routine.length === 0) errors.push({ code: "no_routine", field: "routine" });
+    if (routine.some((r) => !isValidDay(r.weekday) || !PART_ORDER.includes(r.part)) || fixedDays.size !== routine.length) {
+      errors.push({ code: "invalid_routine", field: "routine" });
+    }
+    if (routine.some((r) => !seen.has(r.sportId))) errors.push({ code: "routine_sport_not_chosen", field: "routine" });
+    if (fixedDays.size > ROUTINE_MAX_DAYS) errors.push({ code: "routine_no_rest", field: "routine" });
+    if (targetValid && target < fixedDays.size) {
+      errors.push({ code: "target_below_routine", field: "frequency", params: { days: fixedDays.size } });
+    }
+  }
+
+  // Disponibilidad: las franjas de tu plan fijo también son horarios tuyos.
   if (input.availability.some((d) => !isValidDay(d.weekday))) {
     errors.push({ code: "invalid_weekday", field: "availability" });
   }
@@ -113,10 +138,16 @@ export function validateSetup(input: SetupInput, options: { knownSports?: SportI
   if (new Set(weekdays).size !== weekdays.length) {
     errors.push({ code: "duplicate_weekday", field: "availability" });
   }
-  const availableDays = new Set(
-    input.availability.filter((d) => isValidDay(d.weekday) && d.parts.length > 0).map((d) => d.weekday),
-  ).size;
+  const openDays = new Set(
+    withRoutineSlots(input.availability, routine ?? []).filter((d) => isValidDay(d.weekday) && d.parts.length > 0).map((d) => d.weekday),
+  );
+  const availableDays = openDays.size;
   if (availableDays === 0) errors.push({ code: "no_availability", field: "availability" });
+
+  // Sin otros días con horario, una sesión fija que falles no tiene dónde ir.
+  if (fixedDays.size > 0 && [...openDays].every((d) => fixedDays.has(d))) {
+    warnings.push({ code: "no_recovery_slots", field: "availability" });
+  }
 
   // Advertencias honestas (no bloquean): solo con una frecuencia válida
   if (targetValid) {

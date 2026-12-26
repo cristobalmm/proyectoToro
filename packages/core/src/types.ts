@@ -120,6 +120,10 @@ export type ValidationResult = { ok: true } | { ok: false; violations: Violation
  * Solo describe lo que el motor realmente hizo.
  */
 export type PlanReason =
+  /** Es una sesión de tu plan fijo, en su día (ADR 0047). */
+  | { code: "routine"; sportId: SportId }
+  /** Sesión de tu plan fijo que no quedó en su día habitual (`weekday`, 0 = lunes): va en otro de tus horarios (ADR 0047). */
+  | { code: "routine_moved"; sportId: SportId; weekday: number }
   /** Se eligió entre tus horarios sin pegarlo a otra sesión de la semana (hay un día libre antes y después). */
   | { code: "spread" }
   /** Se eligió entre tus horarios, pero con tu meta y tus horarios quedó al lado de otra sesión. */

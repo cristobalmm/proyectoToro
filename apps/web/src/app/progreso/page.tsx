@@ -22,6 +22,7 @@ import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
 import { isSupabaseConfigured } from "@/lib/env";
 import { startedOnOf, todayIn } from "@/lib/plan/dates";
 import { progressHeadline } from "@/lib/progress-text";
+import { routineOf, weekdaysOf } from "@/lib/plan/routine";
 import { SPORT_THEMES, themeFor } from "@/lib/sport-theme";
 import { createClient } from "@/lib/supabase/server";
 import { ProgressView } from "./ProgressView";
@@ -123,7 +124,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
     const toLog = (l: { date: string; sport_id: string; duration_min: number }): SessionLog => ({
       date: l.date, sportId: l.sport_id, durationMin: l.duration_min, source: "tap",
     });
-    const [recentRes, firstRes, allRes, sportsRes, gymRes, weekAdjustRes] = await Promise.all([
+    const [recentRes, firstRes, allRes, sportsRes, gymRes, weekAdjustRes, routineRes] = await Promise.all([
       // Por páginas (fetchAll): PostgREST corta cada respuesta en su "Max rows" (1.000 por defecto).
       fetchAll(
         (from, to, withCount) =>
@@ -177,6 +178,7 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
       ),
       // Semanas con meta propia (ADR 0018 §4), como en Hoy: la misma racha en las dos pantallas. No crítico.
       supabase.from("weekly_plans").select("week_start, target_days_adjust").eq("is_current", true).neq("target_days_adjust", 0),
+      supabase.from("routine_sessions").select("weekday, sport_id, part"),
     ]);
     if (recentRes.error || firstRes.error || allRes.error || sportsRes.error) {
       console.error("[progreso]", recentRes.error ?? firstRes.error ?? allRes.error ?? sportsRes.error);
@@ -207,10 +209,12 @@ export default async function ProgressPage({ searchParams }: { searchParams: Pro
     }
     if (weekAdjustRes.error) console.error("[progreso] metas por semana", weekAdjustRes.error);
     const startedOn = startedOnOf(profile);
-    weekTargets = weekTargetsOf(targetDays, startedOn, (weekAdjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number })));
+    // Los días de tu plan fijo cuentan en la meta de la primera semana (ADR 0047).
+    const fixedWeekdays = weekdaysOf(routineOf(routineRes));
+    weekTargets = weekTargetsOf(targetDays, startedOn, (weekAdjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number })), fixedWeekdays);
     if (startedOn) {
       firstWeekStart = weekStartOf(startedOn);
-      const goal = firstWeekTargetDays(targetDays, startedOn);
+      const goal = firstWeekTargetDays(targetDays, startedOn, fixedWeekdays);
       if (goal !== targetDays && weekTargets[firstWeekStart] === goal) firstWeekTarget = goal;
     }
     firstActivity = firstRes.data?.date ?? undefined;

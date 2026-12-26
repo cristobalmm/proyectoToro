@@ -1,7 +1,8 @@
-import { fromAvailabilitySlots, type Experience, type SetupInput } from "@coach/core";
+import { fromAvailabilitySlots, withoutRoutineSlots, type Experience, type SetupInput } from "@coach/core";
 import Link from "next/link";
 import { isSupabaseConfigured } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
+import { routineOf } from "@/lib/plan/routine";
 import { BottomNav } from "@/components/nav/BottomNav";
 import { InstallCard } from "@/components/pwa/InstallCard";
 import { NotificationsCard } from "@/components/pwa/NotificationsCard";
@@ -33,15 +34,19 @@ export default async function SetupPage() {
   /** Sin la migración 0026 la pregunta no aparece (ADR 0045). */
   let asksExperience = !canSave;
 
+  /** Sin la migración 0027 no se ofrece el plan fijo (ADR 0047). */
+  let asksRoutine = !canSave;
+
   if (canSave) {
     const supabase = await createClient();
     // RLS: todas estas consultas solo pueden devolver filas del usuario actual (o el catálogo público).
-    const [sportsRes, profileRes, userSportsRes, availabilityRes, experienceRes] = await Promise.all([
+    const [sportsRes, profileRes, userSportsRes, availabilityRes, experienceRes, routineRes] = await Promise.all([
       supabase.from("sports").select("id, name, requirements, default_duration_min").order("name"),
       supabase.from("profiles").select("id, target_days_per_week, focus_sport_id, setup_completed_at").single(),
       supabase.from("user_sports").select("sport_id, typical_duration_min"),
       supabase.from("availability").select("weekday, start_time"),
       supabase.from("profiles").select("experience").single(),
+      supabase.from("routine_sessions").select("weekday, sport_id, part"),
     ]);
 
     // Si algo falla al cargar, NO se ofrece guardar: un formulario vacío pisaría la configuración real.
@@ -49,9 +54,11 @@ export default async function SetupPage() {
     const noExperience = experienceRes.error?.code === "42703";
     asksExperience = !experienceRes.error;
     const experienceError = noExperience ? null : experienceRes.error;
-    loadError = Boolean(sportsRes.error || profileRes.error || userSportsRes.error || availabilityRes.error || experienceError);
+    const routine = routineOf(routineRes);
+    asksRoutine = routine !== null && routine !== "error";
+    loadError = Boolean(routine === "error" || sportsRes.error || profileRes.error || userSportsRes.error || availabilityRes.error || experienceError);
     if (loadError) {
-      console.error("[setup] error al cargar", sportsRes.error ?? profileRes.error ?? userSportsRes.error ?? availabilityRes.error ?? experienceError);
+      console.error("[setup] error al cargar", sportsRes.error ?? profileRes.error ?? userSportsRes.error ?? availabilityRes.error ?? experienceError ?? routineRes.error);
       canSave = false;
     }
 
@@ -73,13 +80,15 @@ export default async function SetupPage() {
       focusSportId: (userSportsRes.data ?? []).some((u) => u.sport_id === profileRes.data?.focus_sport_id)
         ? (profileRes.data?.focus_sport_id ?? null)
         : null,
+      routine: Array.isArray(routine) && routine.length > 0 ? routine : null,
       sports: (userSportsRes.data ?? []).map((u) => ({
         sportId: u.sport_id,
         typicalDurationMin: u.typical_duration_min ?? 45,
       })),
-      availability: fromAvailabilitySlots(
+      // Sin las franjas del plan fijo: el formulario las suma solo, y si cambias un día la anterior no queda marcada.
+      availability: withoutRoutineSlots(fromAvailabilitySlots(
         (availabilityRes.data ?? []).map((a) => ({ weekday: a.weekday, startTime: a.start_time })),
-      ),
+      ), Array.isArray(routine) ? routine : []),
     };
   }
 
@@ -147,7 +156,7 @@ export default async function SetupPage() {
             </p>
           </div>
         ) : (
-          <SetupForm key={userId ?? "preview"} catalog={catalog} initial={initial} canSave={canSave} asksExperience={asksExperience} userId={userId} withNav={!firstTime} />
+          <SetupForm key={userId ?? "preview"} catalog={catalog} initial={initial} canSave={canSave} asksExperience={asksExperience} asksRoutine={asksRoutine} userId={userId} withNav={!firstTime} />
         )}
 
       </main>

@@ -115,6 +115,9 @@ y **explicar**. Si mañana cambias de modelo o de proveedor, las reglas no se to
 Igual que 4.3, pero con la semana completa: adherencia de la semana pasada
 → `core.nextWeekTargets()` decide si subir, mantener o bajar la carga.
 
+Quien ya tiene un plan lo registra en Ajustes (ADR 0047): `generateWeek` pone cada sesión en su día y solo busca otro
+horario para las que no se pudieron hacer.
+
 ## 5. Motor de reglas (`packages/core`)
 
 **Unidad de carga:** *session-RPE* = duración (min) × esfuerzo percibido (RPE 1–10).

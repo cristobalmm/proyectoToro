@@ -27,3 +27,4 @@ export * from "./muscles";
 export * from "./week-recap";
 export * from "./session-guide";
 export * from "./starting";
+export * from "./routine";

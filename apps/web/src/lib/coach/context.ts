@@ -27,6 +27,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { proposalLimiter, proposeDayContext } from "@/lib/coach/proposals";
 import { startedOnOf, todayIn, weekdayNameEs } from "@/lib/plan/dates";
 import { adjustmentLabel, adjustmentsOfWeek, type StoredRow } from "@/lib/plan/day-adjust";
+import { routineOf, weekdaysOf } from "@/lib/plan/routine";
 import { canStretchSession, parseReasons, whyLines } from "@/lib/plan/reason-text";
 import type { createClient } from "@/lib/supabase/server";
 import { fetchAll, type FetchPage } from "@/lib/supabase/fetch-all";
@@ -60,7 +61,7 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
   const weekStart = weekStartOf(today);
 
   const prevStart = addDays(weekStart, -7);
-  const [planRes, logsRes, sportsRes, adjustRes, overridesRes, prevPlanRes] = await Promise.all([
+  const [planRes, logsRes, sportsRes, adjustRes, overridesRes, prevPlanRes, routineRes] = await Promise.all([
     supabase
       .from("weekly_plans")
       .select("target_days_adjust, planned_sessions(id, date, sport_id, duration_min, intensity, status, reasons, alt_sport_id, alt_duration_min, edited_by_user)")
@@ -94,6 +95,8 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
       .eq("week_start", prevStart)
       .eq("is_current", true)
       .maybeSingle(),
+    // Plan fijo (ADR 0047): cuenta en la meta de la primera semana.
+    supabase.from("routine_sessions").select("weekday, sport_id, part").eq("user_id", userId),
   ]);
   if (planRes.error || logsRes.error || sportsRes.error) return null;
   // Sin los ajustes actuales, una propuesta podría decir mal qué reemplaza: el chat sigue, pero sin proponer.
@@ -104,15 +107,17 @@ export async function loadCoachData(supabase: Supabase, userId: string, userSaid
   const names = Object.fromEntries((sportsRes.data ?? []).map((s) => [s.id as string, s.name as string]));
   const name = (id: string) => names[id] ?? id;
   const base = effectiveTargetDays(profile.target_days_per_week ?? 3, 0);
+  const fixedWeekdays = weekdaysOf(routineOf(routineRes));
   const weekTargets = weekTargetsOf(
     base,
     startedOnOf(profile),
     (adjustRes.data ?? []).map((w) => ({ weekStart: w.week_start as string, adjust: w.target_days_adjust as number })),
+    fixedWeekdays,
   );
   const target = weekTargets[weekStart] ?? base;
   const startedOn = startedOnOf(profile);
   const adjusted = (adjustRes.data ?? []).some((w) => w.week_start === weekStart);
-  const startedLate = startedOn !== null && weekStartOf(startedOn) === weekStart && firstWeekTargetDays(base, startedOn) !== base;
+  const startedLate = startedOn !== null && weekStartOf(startedOn) === weekStart && firstWeekTargetDays(base, startedOn, fixedWeekdays) !== base;
   const goalReason = [
     ...(startedLate ? ["empezaste a usar la app con la semana ya partida"] : []),
     ...(adjusted ? ["quitaste o agregaste días esta semana"] : []),
